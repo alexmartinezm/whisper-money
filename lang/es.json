@@ -3759,5 +3759,10 @@
     "Split into parts": "Dividir en partes",
     "Divide :amount across categories": "Reparte :amount entre categorías",
     "Part of a split transaction": "Parte de una transacción dividida",
-    "Update the description, category and notes for this part of the split.": "Actualiza la descripción, la categoría y las notas de esta parte de la división."
+    "Update the description, category and notes for this part of the split.": "Actualiza la descripción, la categoría y las notas de esta parte de la división.",
+    "Buy · :name": "Compra · :name",
+    "Sell · :name": "Venta · :name",
+    "Dividend · :name": "Dividendo · :name",
+    "Interest": "Intereses",
+    "Saveback": "Saveback"
 }
