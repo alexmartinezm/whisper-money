@@ -51,6 +51,8 @@ export interface Features {
     fullImportSettings: boolean;
     /** Shows the custom dashboards UI (selector, grid, widget sizes). */
     customDashboards: boolean;
+    /** The header import drawer recognises Trade Republic and MyInvestor files. */
+    brokerImports: boolean;
 }
 
 /** A bank connection that stopped syncing until the user reconnects it. */
