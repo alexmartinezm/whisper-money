@@ -1,0 +1,120 @@
+import {
+    brokerBank,
+    isBankConnected,
+    writeBalanceSeries,
+} from '@/lib/broker-imports/broker-accounts';
+import { testAccount } from '@/lib/broker-imports/testing';
+import { isTradeRepublicBank } from '@/lib/broker-imports/trade-republic-import';
+import { type Account } from '@/types/account';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { post } = vi.hoisted(() => ({ post: vi.fn() }));
+
+vi.mock('axios', () => ({ default: { post } }));
+
+const tradeRepublicBank = {
+    id: 'bank-tr',
+    user_id: null,
+    name: 'Trade Republic',
+    logo: null,
+};
+
+function account(id: string, changes: Partial<Account> = {}): Account {
+    return testAccount({ id, name: id, ...changes });
+}
+
+const BALANCES = [{ balance_date: '2026-03-02', balance: 100 }];
+
+describe('writeBalanceSeries', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+    });
+
+    it("writes every account's series even when an earlier one fails, and reports the failure", async () => {
+        post.mockImplementation(async (url: string) => {
+            if (url.includes('cash')) {
+                throw new Error('Server said no');
+            }
+
+            return { data: { written: 1 } };
+        });
+
+        const written = await writeBalanceSeries([
+            { account: account('cash'), balances: BALANCES },
+            { account: account('portfolio'), balances: BALANCES },
+        ]);
+
+        expect(written).toBe(false);
+        expect(post.mock.calls.map(([url]) => String(url))).toEqual([
+            expect.stringContaining('cash'),
+            expect.stringContaining('portfolio'),
+        ]);
+    });
+
+    it('logs only the message of a refused series, never the balances it sent', async () => {
+        const failure = Object.assign(new Error('Server said no'), {
+            config: { data: JSON.stringify({ balances: BALANCES }) },
+        });
+        post.mockRejectedValue(failure);
+
+        await writeBalanceSeries([
+            { account: account('cash'), balances: BALANCES },
+        ]);
+
+        expect(console.error).toHaveBeenCalledWith(
+            'Failed to import broker balances:',
+            'Server said no',
+        );
+        expect(vi.mocked(console.error).mock.calls.flat()).not.toContain(
+            failure,
+        );
+    });
+
+    it('is true when every series was written', async () => {
+        post.mockResolvedValue({ data: { written: 1 } });
+
+        expect(
+            await writeBalanceSeries([
+                { account: account('cash'), balances: BALANCES },
+                { account: account('portfolio'), balances: BALANCES },
+            ]),
+        ).toBe(true);
+    });
+});
+
+describe('isBankConnected', () => {
+    it('is true only for an account with a banking connection', () => {
+        expect(
+            isBankConnected(account('a', { banking_connection_id: 'c-1' })),
+        ).toBe(true);
+        // A manual account later linked to a bank connection is the sync's too.
+        expect(
+            isBankConnected(
+                account('a', {
+                    banking_connection_id: 'c-1',
+                    linked_at: '2026-01-01T00:00:00Z',
+                }),
+            ),
+        ).toBe(true);
+        expect(isBankConnected(account('a'))).toBe(false);
+        expect(isBankConnected(undefined)).toBe(false);
+    });
+});
+
+describe('brokerBank', () => {
+    it("prefers the banks list, else finds the broker's bank on an account", () => {
+        const fromList = { ...tradeRepublicBank, id: 'bank-listed' };
+        const connected = account('tr', { bank: tradeRepublicBank });
+
+        expect(
+            brokerBank([fromList], [connected], isTradeRepublicBank)?.id,
+        ).toBe('bank-listed');
+        expect(brokerBank([], [connected], isTradeRepublicBank)?.id).toBe(
+            'bank-tr',
+        );
+        expect(brokerBank([], [account('other')], isTradeRepublicBank)).toBe(
+            null,
+        );
+    });
+});
