@@ -2,14 +2,15 @@
 
 namespace App\Http\Requests\Concerns;
 
-use App\Enums\AccountType;
 use App\Models\Account;
+use App\Services\Accounts\AccountBalanceRecorder;
 use Illuminate\Contracts\Validation\Validator;
 
 /**
- * For the requests that write a balance row on the route's account. A credit
+ * For the requests that write balance rows on the route's account. A credit
  * card has a limit and what is in use of it instead of a balance, so a balance
- * written for one is refused rather than stored and hidden.
+ * written for one is refused rather than stored and hidden. A connected
+ * account passes: these web surfaces let the user write its history.
  */
 trait RefusesCreditCardBalance
 {
@@ -27,9 +28,18 @@ trait RefusesCreditCardBalance
                 return;
             }
 
-            if (! $account->type->hasBalance()) {
-                $validator->errors()->add('balance', AccountType::NO_BALANCE_MESSAGE);
+            foreach (AccountBalanceRecorder::noBalanceErrors($account, $this->noBalanceErrorKey()) as $key => $message) {
+                $validator->errors()->add($key, $message);
             }
         }];
+    }
+
+    /**
+     * The field the refusal is reported under. A request carrying many
+     * balances overrides it with the name of its list.
+     */
+    protected function noBalanceErrorKey(): string
+    {
+        return 'balance';
     }
 }

@@ -2,23 +2,24 @@
 
 namespace App\Http\Requests;
 
-use App\Models\Account;
+use App\Http\Requests\Concerns\RefusesCreditCardBalance;
 use App\Rules\StorableDate;
-use App\Services\Accounts\AccountBalanceRecorder;
 use Illuminate\Contracts\Validation\ValidationRule;
-use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
  * Many daily balances for one account in a single request, for an import that
  * carries a balance per day (a broker export can hold years of them).
  *
- * Refuses the accounts a manual snapshot does not belong on: a credit card,
- * which has no balance, and a connected account, whose next sync would
- * overwrite every day written here.
+ * Refuses a credit card, which has no balance. A connected account is taken,
+ * as the web single-balance endpoint takes it: the "Import balances" drawer is
+ * offered on one to fill in its history. The broker import leaves connected
+ * accounts out on its own.
  */
 class StoreAccountBalancesBulkRequest extends FormRequest
 {
+    use RefusesCreditCardBalance;
+
     /** The most balances one request may carry. */
     private const int MAX_BALANCES = 5000;
 
@@ -41,22 +42,25 @@ class StoreAccountBalancesBulkRequest extends FormRequest
     }
 
     /**
-     * @return array<int, callable>
+     * Name the field rather than its position, since the drawer prefixes the
+     * row the message is about.
+     *
+     * @return array<string, string>
      */
-    public function after(): array
+    public function attributes(): array
     {
-        return [function (Validator $validator): void {
-            $account = $this->route('account');
+        return [
+            'balances.*.balance_date' => 'balance date',
+            'balances.*.balance' => 'balance',
+            'balances.*.invested_amount' => 'invested amount',
+        ];
+    }
 
-            // Someone else's account is the controller's 403 to give, so its
-            // type is not revealed by a validation error first.
-            if (! $account instanceof Account || $this->user()->cannot('update', $account)) {
-                return;
-            }
-
-            foreach (AccountBalanceRecorder::unwritableErrors($account, 'balances') as $key => $message) {
-                $validator->errors()->add($key, $message);
-            }
-        }];
+    /**
+     * A credit card's refusal is about the whole list, not one row.
+     */
+    protected function noBalanceErrorKey(): string
+    {
+        return 'balances';
     }
 }
