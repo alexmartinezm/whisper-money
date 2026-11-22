@@ -13,6 +13,11 @@ vi.mock('@inertiajs/react', async () => {
     return { usePage: () => ({ props: pageProps }) };
 });
 
+vi.mock('@/lib/pwa', () => ({
+    isInstalledPwa: () => false,
+    detectMobilePlatform: () => null,
+}));
+
 // The manual form pulls in the account form's own data fetching, which has
 // nothing to do with the plan intent.
 vi.mock('@/components/accounts/account-form', () => ({

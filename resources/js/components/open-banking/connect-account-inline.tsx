@@ -16,6 +16,7 @@ import {
     BetaConnectorBadge,
     BetaConnectorNotice,
 } from '@/components/open-banking/beta-connector';
+import { usePwaConnectNotice } from '@/components/open-banking/pwa-bank-redirect-notice';
 import { ReplaceConnectionWarning } from '@/components/open-banking/replace-connection-warning';
 import { Card, CardContent } from '@/components/ui/card';
 import { EmptyState, EmptyStateDescription } from '@/components/ui/empty-state';
@@ -81,6 +82,10 @@ export function ConnectAccountInline({
     const { openBankingEnabled } = usePage<SharedData>().props;
 
     const { trigger } = useWebHaptics();
+
+    const pwaNotice = usePwaConnectNotice();
+    // An API-key provider connects in place; only a bank redirect can get lost.
+    const warnPwa = pwaNotice.warn && !provider;
 
     const handleBack = useCallback(() => {
         if (step === 'country') {
@@ -248,6 +253,8 @@ export function ConnectAccountInline({
                         />
                     )}
 
+                    {!provider && pwaNotice.notice}
+
                     {isAlreadyConnected && (
                         <ReplaceConnectionWarning
                             existingConnectionId={existingConnection?.id}
@@ -268,7 +275,13 @@ export function ConnectAccountInline({
             ),
             action: (
                 <StepButton
-                    text={isSubmitting ? __('Connecting...') : __('Connect')}
+                    text={
+                        isSubmitting
+                            ? __('Connecting...')
+                            : warnPwa
+                              ? __('Connect here anyway')
+                              : __('Connect')
+                    }
                     onClick={handleAuthorize}
                     disabled={!canSubmit}
                 />

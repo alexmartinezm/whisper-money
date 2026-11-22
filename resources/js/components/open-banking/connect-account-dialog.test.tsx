@@ -4,6 +4,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConnectAccountDialog } from './connect-account-dialog';
 import { ConnectAccountInline } from './connect-account-inline';
 
+const pwa = vi.hoisted(() => ({ installed: false }));
+
+vi.mock('@/lib/pwa', () => ({
+    isInstalledPwa: () => pwa.installed,
+    detectMobilePlatform: () => 'android',
+}));
+
+const { leavePage } = vi.hoisted(() => ({ leavePage: vi.fn() }));
+
+vi.mock('@/lib/leave-page', () => ({ leavePage }));
+
 globalThis.ResizeObserver ??= class {
     observe() {}
     unobserve() {}
@@ -147,6 +158,7 @@ describe('ConnectAccountDialog', () => {
         vi.clearAllMocks();
         pageProps.openBankingEnabled = true;
         pageProps.betaProviders = ['kraken'];
+        pwa.installed = false;
     });
 
     it('names the countries in the active locale', () => {
@@ -418,6 +430,7 @@ describe('ConnectAccountInline', () => {
         vi.clearAllMocks();
         pageProps.openBankingEnabled = true;
         pageProps.betaProviders = ['kraken'];
+        pwa.installed = false;
     });
 
     // Onboarding's confirm step has to tell a new native integration from a
@@ -435,5 +448,66 @@ describe('ConnectAccountInline', () => {
         expect(
             screen.queryByText('This bank is still in beta'),
         ).not.toBeInTheDocument();
+    });
+
+    describe('in the installed app', () => {
+        it('suggests the browser before the bank redirect, without blocking it', async () => {
+            pwa.installed = true;
+            await reachBankStep([], [institution('BBVA')], 'inline');
+            global.fetch = vi.fn().mockResolvedValue({
+                ok: true,
+                json: async () => ({ redirect_url: 'https://bank.test/auth' }),
+            }) as unknown as typeof fetch;
+
+            fireEvent.click(screen.getByRole('button', { name: /BBVA/ }));
+            fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+            expect(
+                screen.getByText('Better from the browser'),
+            ).toBeInTheDocument();
+            expect(
+                screen.getByRole('button', { name: /Open in browser/ }),
+            ).toBeInTheDocument();
+
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Connect here anyway' }),
+            );
+
+            await waitFor(() =>
+                expect(leavePage).toHaveBeenCalledWith(
+                    'https://bank.test/auth',
+                ),
+            );
+        });
+
+        it('stays out of a browser tab', async () => {
+            await reachBankStep([], [institution('BBVA')], 'inline');
+
+            fireEvent.click(screen.getByRole('button', { name: /BBVA/ }));
+            fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+            expect(
+                screen.queryByText('Better from the browser'),
+            ).not.toBeInTheDocument();
+            expect(
+                screen.getByRole('button', { name: 'Connect' }),
+            ).toBeInTheDocument();
+        });
+
+        // An API-key provider connects in place, with no bank redirect to lose.
+        it('says nothing for an API-key provider', async () => {
+            pwa.installed = true;
+            await reachBankStep([], [institution('BBVA')], 'inline');
+
+            fireEvent.click(screen.getByRole('button', { name: /Kraken/ }));
+            fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+            expect(
+                screen.queryByText('Better from the browser'),
+            ).not.toBeInTheDocument();
+            expect(
+                screen.getByRole('button', { name: 'Connect' }),
+            ).toBeInTheDocument();
+        });
     });
 });
