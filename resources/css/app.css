@@ -299,6 +299,16 @@
         }
     }
 
+    /*
+     * Marketing pages only (the landing hero). Not part of the
+     * design system: never use it in the app (lib/marketing-serif-guard.test.ts).
+     *
+     * Fork: `.font-heading` is the old name, kept because the fork's landing
+     * (`pages/welcome.tsx`) still uses it and that page is never edited in
+     * upstream syncs. Nothing else may use it: the guard forbids it outside
+     * the marketing pages.
+     */
+    .font-marketing-serif,
     .font-heading {
         font-family: 'IBM Plex Serif', ui-serif, Georgia, serif;
         font-style: italic;
