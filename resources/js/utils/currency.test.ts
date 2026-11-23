@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { formatCurrency, toMinorUnits } from './currency';
+import {
+    formatAmountNumber,
+    formatCompactAmount,
+    formatCurrency,
+    maskDigits,
+    toMinorUnits,
+} from './currency';
 
 describe('formatCurrency', () => {
     it.each(['N/A', '---', '1!a', '', 'EURO'])(
@@ -146,5 +152,43 @@ describe('toMinorUnits', () => {
     it('rounds a fraction the stored scale cannot hold', () => {
         expect(toMinorUnits(0.015, 'EUR')).toBe(2);
         expect(toMinorUnits(10.004, 'EUR')).toBe(1000);
+    });
+});
+
+describe('maskDigits', () => {
+    it('hides every figure and keeps the symbol and separators', () => {
+        expect(maskDigits('€1,234.56')).toBe('€*,***.**');
+    });
+
+    // A locale that writes its own digits must not slip past privacy mode.
+    it('hides non-ASCII digits too', () => {
+        const formatted = formatCurrency(123456, 'EGP', 'ar-EG');
+
+        expect(maskDigits(formatted)).not.toMatch(/\p{Nd}/u);
+    });
+});
+
+describe('formatAmountNumber', () => {
+    it('formats the bare number in hundredths, two digits unless asked', () => {
+        expect(formatAmountNumber(123456, 'EUR', 'en-US')).toBe('1,234.56');
+        expect(formatAmountNumber(123456, 'EUR', 'en-US', 0)).toBe('1,235');
+    });
+
+    it('takes a code that is not a currency without throwing', () => {
+        expect(formatAmountNumber(123456, 'N/A', 'en-US')).toBe('1,234.56');
+    });
+});
+
+describe('formatCompactAmount', () => {
+    it('formats a short tick, with the symbol when asked', () => {
+        expect(formatCompactAmount(1234500, 'EUR', 'en-US')).toBe('12K');
+        expect(formatCompactAmount(1234500, 'EUR', 'en-US', true)).toBe('€12K');
+    });
+
+    it('puts a code that is not a currency after the number as text', () => {
+        expect(formatCompactAmount(1234500, 'N/A', 'en-US', true)).toBe(
+            '12K\u202FN/A',
+        );
+        expect(formatCompactAmount(1234500, 'N/A', 'en-US')).toBe('12K');
     });
 });
