@@ -6,6 +6,7 @@ import { StepScreen } from '@/components/onboarding/step-screen';
 import { CategorizerCard } from '@/components/transactions/categorizer-card';
 import { CategorizerCommand } from '@/components/transactions/categorizer-command';
 import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
 import { Kbd } from '@/components/ui/kbd';
 import {
     Popover,
@@ -280,32 +281,34 @@ export function StepCategorizeTransactions({
                 </div>
 
                 {/* Progress: makes the "categorize at least N" goal obvious */}
-                <div className="flex flex-col gap-2.5 rounded-lg border p-4">
-                    {canContinue ? (
-                        <div className="flex items-center gap-3">
-                            <Check className="size-5 shrink-0" />
-                            <p className="text-[15px] font-medium">
-                                {__(
-                                    'Done! You can continue now, or keep categorizing if you want.',
-                                )}
-                            </p>
-                        </div>
-                    ) : (
-                        <>
-                            <div className="flex items-baseline justify-between gap-3">
+                <Card size="sm">
+                    <CardContent className="flex flex-col gap-2.5">
+                        {canContinue ? (
+                            <div className="flex items-center gap-3">
+                                <Check className="size-5 shrink-0" />
                                 <p className="text-[15px] font-medium">
                                     {__(
-                                        'To continue, you need to categorize at least :count transactions.',
-                                        { count: minimumRequired },
+                                        'Done! You can continue now, or keep categorizing if you want.',
                                     )}
                                 </p>
-                                <span className="shrink-0 text-sm font-semibold tabular-nums">
-                                    {categorizedCount}/{minimumRequired}
-                                </span>
                             </div>
-                            <div className="flex gap-1.5">
-                                {Array.from({ length: minimumRequired }).map(
-                                    (_, i) => (
+                        ) : (
+                            <>
+                                <div className="flex items-baseline justify-between gap-3">
+                                    <p className="text-[15px] font-medium">
+                                        {__(
+                                            'To continue, you need to categorize at least :count transactions.',
+                                            { count: minimumRequired },
+                                        )}
+                                    </p>
+                                    <span className="shrink-0 text-sm font-semibold tabular-nums">
+                                        {categorizedCount}/{minimumRequired}
+                                    </span>
+                                </div>
+                                <div className="flex gap-1.5">
+                                    {Array.from({
+                                        length: minimumRequired,
+                                    }).map((_, i) => (
                                         <div
                                             key={i}
                                             className={`h-1 flex-1 rounded-full transition-colors ${
@@ -314,17 +317,17 @@ export function StepCategorizeTransactions({
                                                     : 'bg-border'
                                             }`}
                                         />
-                                    ),
-                                )}
-                            </div>
-                            <p className="text-[13px] text-muted-foreground">
-                                {__(
-                                    'You do not need to categorize all of them.',
-                                )}
-                            </p>
-                        </>
-                    )}
-                </div>
+                                    ))}
+                                </div>
+                                <p className="text-[13px] text-muted-foreground">
+                                    {__(
+                                        'You do not need to categorize all of them.',
+                                    )}
+                                </p>
+                            </>
+                        )}
+                    </CardContent>
+                </Card>
 
                 <CategorizerCard
                     transaction={currentTransaction}
