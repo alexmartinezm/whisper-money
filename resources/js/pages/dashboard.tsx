@@ -1,8 +1,8 @@
 import { CustomDashboardsView } from '@/components/dashboard/custom-dashboards/custom-dashboards-view';
 import { DashboardLayoutView } from '@/components/dashboard/widgets/dashboard-layout-view';
 import { SYSTEM_DASHBOARD_LAYOUT } from '@/components/dashboard/widgets/registry';
-import HeadingSmall from '@/components/heading-small';
 import { IntegrationRequestsDrawer } from '@/components/integration-requests/integration-requests-drawer';
+import { PageHeader } from '@/components/page-header';
 import UnlockMessageDialog from '@/components/unlock-message-dialog';
 import { useEncryptionKey } from '@/contexts/encryption-key-context';
 import AppSidebarLayout from '@/layouts/app/app-sidebar-layout';
@@ -53,13 +53,6 @@ export default function Dashboard() {
         setShowUnlockDialog(false);
     }
 
-    const heading = (
-        <HeadingSmall
-            title={__('Dashboard')}
-            description={__('Overview of your financial health')}
-        />
-    );
-
     return (
         <AppSidebarLayout breadcrumbs={breadcrumbs}>
             <Head title={__('Dashboard')} />
@@ -89,12 +82,18 @@ export default function Dashboard() {
                 {props.features.customDashboards ? (
                     <CustomDashboardsView
                         data={props}
-                        heading={heading}
+                        title={__('Dashboard')}
+                        description={__('Overview of your financial health')}
                         notice={null}
                     />
                 ) : (
                     <>
-                        {heading}
+                        <PageHeader
+                            title={__('Dashboard')}
+                            description={__(
+                                'Overview of your financial health',
+                            )}
+                        />
                         <DashboardLayoutView
                             layout={SYSTEM_DASHBOARD_LAYOUT}
                             data={props}
