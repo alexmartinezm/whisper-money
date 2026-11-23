@@ -1,4 +1,5 @@
 import { show } from '@/actions/App/Http/Controllers/AccountController';
+import { AccountBalanceStat } from '@/components/accounts/account-balance-stat';
 import { AccountName } from '@/components/accounts/account-name';
 import { CreditCardUsageSummary } from '@/components/accounts/credit-card-usage-summary';
 import { UpdateBalanceDialog } from '@/components/accounts/update-balance-dialog';
@@ -18,7 +19,6 @@ import { Link } from '@inertiajs/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Line, LineChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { AccountTypeIcon } from './account-type-icon';
-import { AmountTrendIndicator } from './amount-trend-indicator';
 
 interface LinkedLoanMetrics {
     currentBalance: number;
@@ -101,7 +101,6 @@ export function AccountBalanceCard({
         const prevMarketValue = account.previousBalance;
         const prevMortgageOwed = linkedLoanMetrics.previousBalance;
         const prevEquity = prevMarketValue - prevMortgageOwed;
-        const equityDiff = equity - prevEquity;
 
         // Build dual-line sparkline: market value (solid) + mortgage owed (dashed)
         const marketMap = new Map(
@@ -127,7 +126,6 @@ export function AccountBalanceCard({
         return {
             equity,
             prevEquity,
-            equityDiff,
             dualHistory,
         };
     }, [hasMortgage, account, linkedLoanMetrics]);
@@ -149,11 +147,9 @@ export function AccountBalanceCard({
     const displayBalance = equityData
         ? equityData.equity
         : account.currentBalance;
-    const displayDiff = equityData ? equityData.equityDiff : account.diff;
     const displayPreviousBalance = equityData
         ? equityData.prevEquity
         : account.previousBalance;
-    const isPositive = displayDiff >= 0;
     // A connected account's balance is the bank's to report and a credit
     // card has none, so neither offers its amount as an update-balance
     // button, even while a card's usage has not loaded yet.
@@ -216,44 +212,18 @@ export function AccountBalanceCard({
                         <CreditCardUsageSummary
                             usage={creditCardUsage}
                             currencyCode={currencyCode}
-                            weight="medium"
                         />
                     ) : (
-                        <div className="flex flex-col gap-1">
-                            {!ownsBalance ? (
-                                <div className="-ml-2 px-2 py-1">
-                                    <AmountDisplay
-                                        amountInCents={displayBalance}
-                                        currencyCode={currencyCode}
-                                        size="2xl"
-                                        weight="medium"
-                                    />
-                                </div>
-                            ) : (
-                                <button
-                                    type="button"
-                                    onClick={() => setUpdateBalanceOpen(true)}
-                                    className="-ml-2 cursor-pointer rounded-md px-2 py-1 text-left transition-colors hover:bg-muted"
-                                >
-                                    <AmountDisplay
-                                        amountInCents={displayBalance}
-                                        currencyCode={currencyCode}
-                                        size="2xl"
-                                        weight="medium"
-                                    />
-                                </button>
-                            )}
-                            <AmountTrendIndicator
-                                isPositive={isPositive}
-                                trend={Math.abs(displayDiff)}
-                                label={__('vs last month')}
-                                className="text-sm"
-                                previousAmount={displayPreviousBalance}
-                                currentAmount={displayBalance}
-                                tooltipSide="bottom"
-                                currencyCode={currencyCode}
-                            />
-                        </div>
+                        <AccountBalanceStat
+                            balance={displayBalance}
+                            previousBalance={displayPreviousBalance}
+                            currencyCode={currencyCode}
+                            onEditBalance={
+                                ownsBalance
+                                    ? () => setUpdateBalanceOpen(true)
+                                    : undefined
+                            }
+                        />
                     )}
                     <div
                         ref={chartWrapperRef}
