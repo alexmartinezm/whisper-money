@@ -17,6 +17,7 @@ import {
     BetaConnectorNotice,
 } from '@/components/open-banking/beta-connector';
 import { ReplaceConnectionWarning } from '@/components/open-banking/replace-connection-warning';
+import { EmptyState, EmptyStateDescription } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import {
     Select,
@@ -196,11 +197,13 @@ export function ConnectAccountInline({
                             })}
                         </StepList>
                     ) : (
-                        <p className="py-6 text-center text-sm text-muted-foreground">
-                            {openBankingEnabled
-                                ? __('No banks found.')
-                                : __('No providers found.')}
-                        </p>
+                        <EmptyState size="inline">
+                            <EmptyStateDescription>
+                                {openBankingEnabled
+                                    ? __('No banks found.')
+                                    : __('No providers found.')}
+                            </EmptyStateDescription>
+                        </EmptyState>
                     )}
                 </>
             ),

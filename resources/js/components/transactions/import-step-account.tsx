@@ -1,6 +1,7 @@
 import { AccountName } from '@/components/accounts/account-name';
 import { BankLogo } from '@/components/bank-logo';
 import { Button } from '@/components/ui/button';
+import { EmptyState, EmptyStateDescription } from '@/components/ui/empty-state';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import {
@@ -58,11 +59,11 @@ export function ImportStepAccount({
 
     if (accounts.length === 0) {
         return (
-            <div className="flex flex-col items-center justify-center py-8 text-center">
-                <p className="text-sm text-muted-foreground">
+            <EmptyState size="inline">
+                <EmptyStateDescription>
                     {__('No accounts found. Please create an account first.')}
-                </p>
-            </div>
+                </EmptyStateDescription>
+            </EmptyState>
         );
     }
 
