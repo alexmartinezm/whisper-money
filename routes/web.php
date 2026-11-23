@@ -35,7 +35,6 @@ use App\Http\Controllers\RealEstateDetailController;
 use App\Http\Controllers\RecurringDetectionController;
 use App\Http\Controllers\RecurringSeriesController;
 use App\Http\Controllers\ReEvaluateTransactionRulesController;
-use App\Http\Controllers\RoadmapController;
 use App\Http\Controllers\RobotsController;
 use App\Http\Controllers\SavingsGoalController;
 use App\Http\Controllers\SitemapController;
@@ -130,8 +129,6 @@ Route::get('design-system', function (Request $request): SymfonyResponse {
         ->toResponse($request)
         ->header('X-Robots-Tag', 'noindex, nofollow');
 })->middleware('auth')->name('design-system');
-
-Route::get('roadmap', [RoadmapController::class, 'index'])->name('roadmap');
 
 Route::get('llms.txt', [AgentDocsController::class, 'llms'])->name('llms');
 

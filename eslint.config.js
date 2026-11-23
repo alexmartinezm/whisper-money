@@ -61,7 +61,7 @@ export default [
             // Marketing and legal pages have their own look (docs/design-system.md).
             // This fork has no documentation pages, so upstream's
             // `documentation` entries are left out.
-            'resources/js/pages/{welcome,terms,privacy,comparison,roadmap,integrations}.tsx',
+            'resources/js/pages/{welcome,terms,privacy,comparison,integrations}.tsx',
             'resources/js/components/landing/**',
             'resources/js/components/marketing-page.tsx',
             // The color a user picks for a category or a label is user data.
