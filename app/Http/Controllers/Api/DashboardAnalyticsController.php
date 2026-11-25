@@ -151,7 +151,9 @@ class DashboardAnalyticsController extends Controller
 
     /**
      * The evolution of the accounts the chart draws: `include_excluded` adds
-     * the ones the user switched off in net worth.
+     * the ones the user switched off in net worth. The periods an account has
+     * no figure for are left empty, so they read null rather than a repeated
+     * balance.
      */
     private function netWorthEvolutionJson(Request $request, bool $daily): JsonResponse
     {
@@ -166,6 +168,7 @@ class DashboardAnalyticsController extends Controller
             Carbon::parse($validated['to']),
             $daily,
             $request->boolean('include_excluded'),
+            unknownAsNull: true,
         ));
     }
 

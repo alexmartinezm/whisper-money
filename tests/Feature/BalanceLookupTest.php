@@ -3,6 +3,7 @@
 use App\Enums\AccountType;
 use App\Models\Account;
 use App\Models\AccountBalance;
+use App\Models\Transaction;
 use App\Models\User;
 use App\Services\BalanceLookup;
 use Carbon\Carbon;
@@ -395,4 +396,54 @@ test('forAccounts reads balance rows without hydrating AccountBalance models', f
 
     expect($hydrated)->toBe(0)
         ->and($lookup->getBalanceAt($this->account->id, Carbon::parse('2026-01-25')))->toBe(100000);
+});
+
+/**
+ * Before an account's first balance nothing is known about it: the lookup
+ * carries balances forward only, so a movement does not start its history.
+ */
+test('hasHistoryOn starts at the first balance, whatever moved before it', function () {
+    AccountBalance::factory()->create([
+        'account_id' => $this->account->id,
+        'balance_date' => '2026-02-10',
+        'balance' => 100000,
+    ]);
+
+    Transaction::factory()->for($this->user)->create([
+        'account_id' => $this->account->id,
+        'transaction_date' => '2026-01-15',
+        'amount' => -10000,
+    ]);
+
+    $lookup = BalanceLookup::forAccounts(
+        [$this->account->id],
+        Carbon::parse('2026-01-01'),
+        Carbon::parse('2026-03-31'),
+    );
+
+    expect($lookup->hasHistoryOn($this->account->id, Carbon::parse('2026-01-31')))->toBeFalse()
+        ->and($lookup->hasHistoryOn($this->account->id, Carbon::parse('2026-02-09')))->toBeFalse()
+        ->and($lookup->hasHistoryOn($this->account->id, Carbon::parse('2026-02-10')))->toBeTrue()
+        ->and($lookup->hasHistoryOn($this->account->id, Carbon::parse('2026-03-31')))->toBeTrue();
+});
+
+test('hasHistoryOn covers the whole range for a seeded account and none of it for one with no balance', function () {
+    $empty = Account::factory()->create(['user_id' => $this->user->id]);
+
+    AccountBalance::factory()->create([
+        'account_id' => $this->account->id,
+        'balance_date' => '2025-12-15',
+        'balance' => 100000,
+    ]);
+
+    $lookup = BalanceLookup::forAccounts(
+        [$this->account->id, $empty->id],
+        Carbon::parse('2026-01-01'),
+        Carbon::parse('2026-03-31'),
+    );
+
+    expect($lookup->hasHistoryOn($this->account->id, Carbon::parse('2026-01-31')))->toBeTrue()
+        ->and($lookup->hasHistoryOn($empty->id, Carbon::parse('2026-01-31')))->toBeFalse()
+        ->and($lookup->hasHistoryOn('not-preloaded', Carbon::parse('2026-01-31')))->toBeFalse()
+        ->and($lookup->getBalanceAt($empty->id, Carbon::parse('2026-01-31')))->toBe(0);
 });
