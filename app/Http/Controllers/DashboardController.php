@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Models\WidgetDefinition;
 use App\Models\WidgetRevision;
 use App\Services\AccountMetricsService;
+use App\Services\BalanceLookup;
 use App\Services\CashflowSummaryService;
 use App\Services\CategorySpendingService;
 use App\Services\CreditCards\CreditCardStatementService;
@@ -224,11 +225,42 @@ class DashboardController extends Controller
         $accounts = Account::query()
             ->where('user_id', $user->id)
             ->with(['bank:id,name,logo', 'realEstateDetail:account_id,linked_loan_account_id'])
+            ->withMin('balances', 'balance_date')
             ->orderBy('position')
             ->orderBy('name')
             ->get();
 
-        return $this->accountMetricsService->getNetWorthEvolution($user->currency_code, $accounts, $start, $end, $today, unknownAsNull: true);
+        $evolution = $this->accountMetricsService->getNetWorthEvolution($user->currency_code, $accounts, $start, $end, $today, unknownAsNull: true);
+        $accountsById = $accounts->keyBy('id');
+        $evolution['accounts'] = collect($evolution['accounts'])
+            ->map(fn (array $config, string $id): array => [
+                ...$config,
+                'balance_since' => $this->dayOf($accountsById->get($id)?->balances_min_balance_date),
+                'tracked_since' => $this->trackedSince($accountsById->get($id)),
+            ]);
+
+        return $evolution;
+    }
+
+    /**
+     * The first day the account's balance is known for, so a card only
+     * compares against a month it has figures for. Balances are carried
+     * forward only ({@see BalanceLookup::hasHistoryOn()}), so that is the
+     * first recorded balance: movements older than it do not carry it back.
+     * Null when no balance was ever recorded: the card asks for one instead
+     * of showing 0.
+     */
+    private function trackedSince(?Account $account): ?string
+    {
+        return $this->dayOf($account?->balances_min_balance_date);
+    }
+
+    /**
+     * A `withMin()` date as `YYYY-MM-DD`, whatever the driver returned it as.
+     */
+    private function dayOf(mixed $value): ?string
+    {
+        return $value === null ? null : substr((string) $value, 0, 10);
     }
 
     /**

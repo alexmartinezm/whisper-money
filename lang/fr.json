@@ -2902,5 +2902,10 @@
     "Categorize these": "Les catégoriser",
     "Same period as Cashflow, so the rows add up to :amount.": "Même période que la Trésorerie : les lignes totalisent :amount.",
     "1 movement": "1 mouvement",
-    ":count movements": ":count mouvements"
+    ":count movements": ":count mouvements",
+    "No balance yet": "Pas encore de solde",
+    "Add what you still owe": "Ajouter ce qu'il reste à rembourser",
+    "Added today": "Ajouté aujourd'hui",
+    "Added :date": "Ajouté le :date",
+    "Add balance": "Ajouter un solde"
 }

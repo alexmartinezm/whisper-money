@@ -3857,5 +3857,10 @@
     "Spending this month": "Gasto de este mes",
     "Categorize these": "Categorizarlos",
     "Same period as Cashflow, so the rows add up to :amount.": "Mismo periodo que el Flujo de Caja, así que las filas suman :amount.",
-    "1 movement": "1 movimiento"
+    "1 movement": "1 movimiento",
+    "No balance yet": "Sin saldo todavía",
+    "Add what you still owe": "Añadir lo que aún debes",
+    "Added today": "Añadida hoy",
+    "Added :date": "Añadida el :date",
+    "Add balance": "Añadir saldo"
 }
