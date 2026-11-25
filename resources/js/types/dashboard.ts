@@ -1,3 +1,4 @@
+import { type TopCategoriesData } from '@/components/dashboard/top-categories-card';
 import { type LabelSpending } from '@/components/dashboard/top-labels-card';
 import {
     type WidgetHeight,
@@ -6,7 +7,6 @@ import {
 import { type NetWorthEvolutionData } from '@/hooks/use-dashboard-data';
 import { type SharedData } from '@/types';
 import { type CreditCardUsage } from '@/types/account';
-import { type Category } from '@/types/category';
 import { type NetWorthProjection } from '@/types/net-worth';
 import {
     type DashboardMonthlyGoal,
@@ -111,15 +111,7 @@ export interface DashboardProps extends SharedData {
     showEncryptionPrompt: boolean;
     netWorthEvolution?: NetWorthEvolutionData;
     netWorthProjection?: NetWorthProjection;
-    topCategories?: Array<{
-        category: Category | null;
-        category_id?: string | null;
-        amount: number;
-        previous_amount: number;
-        total_amount: number;
-        has_children?: boolean;
-        is_direct?: boolean;
-    }>;
+    topCategories?: TopCategoriesData;
     topLabels?: LabelSpending[];
     cashflowSummary?: {
         current: CashflowSummary;
