@@ -24,6 +24,11 @@ Schedule::command('budgets:generate-periods')->hourly()->withoutOverlapping(60);
 // idempotent: a month opens once on its (goal, month) key, and closing and the
 // reminder are each claimed on the period, so each happens once a month.
 Schedule::command('savings-goals:generate-periods')->hourly()->withoutOverlapping(60);
+// Hourly for the same reason: a forecast month opens at each owner's midnight,
+// so its plan is frozen within the hour of it. It also re-matches recent
+// transactions to forecast occurrences. Only users with the Forecast flag are
+// read, and every step is idempotent.
+Schedule::command('forecast:refresh')->hourly()->withoutOverlapping(60);
 Schedule::command('recurring:detect')->dailyAt('04:00');
 Schedule::command('recurring:remind')->dailyAt('08:00');
 Schedule::command('recurring:alert-shortfall')->dailyAt('08:15');
