@@ -1,8 +1,10 @@
 <?php
 
+use App\Features\Forecast;
 use App\Models\Import;
 use App\Models\User;
 use Inertia\Testing\AssertableInertia as Assert;
+use Laravel\Pennant\Feature;
 use Tests\Support\FullImportFixtures as Fixtures;
 
 // The master switch is off by default on this instance (nobody can start an
@@ -143,4 +145,14 @@ it('refuses rows for someone else\'s import before reading them against its plan
     ]])->assertForbidden();
 
     expect($import->chunks()->count())->toBe(0);
+});
+
+it('shares the Settings answer on every page behind the Forecast flag, for the user menu', function () {
+    $user = fullImportUserOnboarded(3);
+    Feature::for($user)->activate(Forecast::class);
+
+    $this->actingAs($user)
+        ->get(route('dashboard'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('features.fullImportSettings', true));
 });

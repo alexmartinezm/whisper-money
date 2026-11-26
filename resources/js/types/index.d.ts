@@ -51,6 +51,8 @@ export interface Features {
     fullImportSettings: boolean;
     /** Shows the custom dashboards UI (selector, grid, widget sizes). */
     customDashboards: boolean;
+    /** The cash-flow forecast and the reorganised user menu that ships with it. */
+    forecast: boolean;
 }
 
 /** A bank connection that stopped syncing until the user reconnects it. */

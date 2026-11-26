@@ -3938,5 +3938,22 @@
     "Savings goal": "Objetivo de ahorro",
     "Your plan": "Tu plan",
     "This account’s name is encrypted on your device, so a rule cannot match it. Pick another one, or leave contributions to be linked by hand.": "El nombre de esta cuenta está encriptado en tu dispositivo, así que una regla no puede reconocerla. Elige otra o vincula las aportaciones a mano.",
-    "This account already feeds another goal. Pick another one, or leave contributions to be linked by hand.": "Ya la usa otro objetivo. Elige otra cuenta o vincula las aportaciones a mano."
+    "This account already feeds another goal. Pick another one, or leave contributions to be linked by hand.": "Ya la usa otro objetivo. Elige otra cuenta o vincula las aportaciones a mano.",
+    "Organize": "Organizar",
+    "Privacy mode": "Modo privacidad",
+    "Help & community": "Ayuda y comunidad",
+    "Data": "Datos",
+    "Integrations": "Integraciones",
+    "Profile": "Perfil",
+    "Plan and billing": "Plan y facturación",
+    "AI Connector (MCP)": "Conector IA (MCP)",
+    "Theme": "Tema",
+    "Charts": "Gráficos",
+    "More appearance options…": "Más opciones de apariencia…",
+    "Community (Discord)": "Comunidad (Discord)",
+    "Ideas": "Ideas",
+    "Send feedback": "Enviar feedback",
+    "Version :version": "Versión :version",
+    "User menu": "Menú de usuario",
+    "Monthly summaries": "Resúmenes mensuales"
 }
