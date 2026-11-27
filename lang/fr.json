@@ -3242,5 +3242,17 @@
     "and": "et",
     "Review": "À vérifier",
     "API": "API",
-    "Admin": "Admin"
+    "Admin": "Admin",
+    ":month looks tight in your :account": ":month s’annonce serré sur :account",
+    "You could drop to :amount around :day :month because of :causes.": "Vous pourriez descendre à :amount vers le :day :month à cause de :causes.",
+    "You could drop to :amount around :day :month.": "Vous pourriez descendre à :amount vers le :day :month.",
+    "Your balance may not stretch that far that month.": "Ce mois-là, le solde pourrait ne pas suffire.",
+    "See forecast": "Voir la prévision",
+    "Remind me in :month": "Me le rappeler en :month",
+    "What is left of :month": "Ce qui reste de :month",
+    "forecasted": "prévu",
+    ":count more planned": ":count autres prévus",
+    ":count more": ":count de plus",
+    "Balance at the end of the month": "Solde en fin de mois",
+    "See the next 12 months": "Voir les 12 prochains mois"
 }

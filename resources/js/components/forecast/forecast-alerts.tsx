@@ -4,7 +4,12 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
-import { accountLabel, dayOf, monthLongName } from '@/lib/forecast/format';
+import {
+    accountLabel,
+    dayOf,
+    listOf,
+    monthLongName,
+} from '@/lib/forecast/format';
 import { type ForecastData } from '@/types/forecast';
 import { __ } from '@/utils/i18n';
 import {
@@ -16,14 +21,6 @@ import {
 interface ForecastAlertsProps {
     forecast: ForecastData;
     onShowMonth: (month: string) => void;
-}
-
-/** "A, B and C", in the reader's language. */
-export function listOf(items: string[], locale: string): string {
-    return new Intl.ListFormat(locale, {
-        style: 'long',
-        type: 'conjunction',
-    }).format(items);
 }
 
 function StrongAlert({ forecast, onShowMonth }: ForecastAlertsProps) {

@@ -4191,5 +4191,16 @@
     "There is no exchange rate for :currencies today, so those accounts are left out of the total.": "Hoy no hay tipo de cambio para :currencies, así que esas cuentas quedan fuera del total.",
     "Not now": "Ahora no",
     "See my forecast": "Ver mi previsión",
-    "and": "y"
+    "and": "y",
+    ":month looks tight in your :account": ":month viene justo en tu :account",
+    "You could drop to :amount around :day :month because of :causes.": "Podrías bajar a :amount hacia el :day de :month por :causes.",
+    "You could drop to :amount around :day :month.": "Podrías bajar a :amount hacia el :day de :month.",
+    "Your balance may not stretch that far that month.": "Ese mes el saldo podría no llegar.",
+    "See forecast": "Ver previsión",
+    "Remind me in :month": "Recordármelo en :month",
+    "What is left of :month": "Lo que queda de :month",
+    "forecasted": "previsto",
+    ":count more planned": ":count previstos más",
+    "Balance at the end of the month": "Saldo a fin de mes",
+    "See the next 12 months": "Ver los próximos 12 meses"
 }
