@@ -3260,8 +3260,6 @@
     "By your categories, from what came in and went out in your last 3 months. Tap a figure to change it.": "Par vos catégories, d’après ce qui est entré et sorti ces 3 derniers mois. Touchez un chiffre pour le modifier.",
     "Your categories adding up every account, from your last 3 months; tap a figure to change it on its account. Below, how each account closes.": "Vos catégories additionnant tous les comptes, d’après vos 3 derniers mois ; touchez un chiffre pour le modifier sur son compte. En dessous, la clôture de chaque compte.",
     "What repeats every month is already in its category's estimate: change that figure in your plan instead.": "Ce qui se répète chaque mois est déjà dans l’estimation de sa catégorie : modifiez plutôt ce chiffre dans votre plan.",
-    "What you pay every month": "Ce que vous payez chaque mois",
-    "What you pay every month · :amount/month": "Ce que vous payez chaque mois · :amount/mois",
     "Nothing repeats yet": "Rien ne se répète encore",
     "When a charge comes back every month, quarter or year, it shows up here.": "Quand un prélèvement revient chaque mois, trimestre ou année, il apparaît ici.",
     "last charged on :date": "dernier prélèvement le :date",
@@ -3305,5 +3303,7 @@
     "So far + forecast": "Réel + prévision",
     "Lowest balance": "Solde le plus bas",
     "Accounts with a warning": "Comptes avec alerte",
-    "every :weekday": "chaque :weekday"
+    "every :weekday": "chaque :weekday",
+    "Recurring transactions": "Transactions récurrentes",
+    ":amount/month": ":amount/mois"
 }
