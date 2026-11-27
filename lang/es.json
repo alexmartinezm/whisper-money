@@ -4250,5 +4250,6 @@
     "Actual": "Real",
     "So far + forecast": "Real + previsión",
     "Lowest balance": "Saldo mínimo",
-    "Accounts with a warning": "Cuentas con aviso"
+    "Accounts with a warning": "Cuentas con aviso",
+    "every :weekday": "cada :weekday"
 }

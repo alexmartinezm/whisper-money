@@ -188,7 +188,8 @@ themselves.
   investments, properties), `soft` when only
   `pessimistic_min` does, else `ok`; `alert.strong_month` is the worst strong
   month, and `soft_months` lists the soft ones. `alert_causes` names the largest
-  non-monthly charges of an alert month, what explains the dip. An account name
+  charges of an alert month that do not come every week or month, what
+  explains the dip. An account name
   still encrypted on the user's device comes back as an empty string. Without
   `account`, `all_accounts` adds them up in the user's `currency` at today's
   rate (accounts whose currency has no rate are left out and listed in

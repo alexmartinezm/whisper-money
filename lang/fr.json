@@ -3304,5 +3304,6 @@
     "Actual": "Réel",
     "So far + forecast": "Réel + prévision",
     "Lowest balance": "Solde le plus bas",
-    "Accounts with a warning": "Comptes avec alerte"
+    "Accounts with a warning": "Comptes avec alerte",
+    "every :weekday": "chaque :weekday"
 }
