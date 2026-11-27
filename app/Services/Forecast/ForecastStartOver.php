@@ -13,6 +13,7 @@ use App\Models\ForecastItemOverride;
 use App\Models\ForecastItemVersion;
 use App\Models\ForecastMatch;
 use App\Models\ForecastRecurringDrop;
+use App\Models\ForecastReviewCompletion;
 use App\Models\ForecastSnapshot;
 use App\Models\Transaction;
 use App\Models\User;
@@ -46,7 +47,7 @@ class ForecastStartOver
                 ->whereIn('account_id', Account::withTrashed()->select('id')->where('user_id', $user->id)->where('space_id', $spaceId))
                 ->delete();
 
-            foreach ([ForecastRecurringDrop::class, ForecastEstimateAdjustment::class, ForecastDismissal::class, ForecastSnapshot::class, ForecastAlert::class] as $model) {
+            foreach ([ForecastRecurringDrop::class, ForecastEstimateAdjustment::class, ForecastDismissal::class, ForecastSnapshot::class, ForecastAlert::class, ForecastReviewCompletion::class] as $model) {
                 $model::query()->where('user_id', $user->id)->forSpace($spaceId)->delete();
             }
         });
