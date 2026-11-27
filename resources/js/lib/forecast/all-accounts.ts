@@ -228,6 +228,7 @@ export function accountSheetForecast(
         scope: 'account',
         today: forecast.today,
         horizon: forecast.horizon,
+        accountChoices: forecast.accountChoices,
         currencyCode: account.currencyCode,
         account: summary,
         accounts: forecast.accounts,
