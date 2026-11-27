@@ -3305,5 +3305,13 @@
     "Accounts with a warning": "Comptes avec alerte",
     "every :weekday": "chaque :weekday",
     "Recurring transactions": "Transactions récurrentes",
-    ":amount/month": ":amount/mois"
+    ":amount/month": ":amount/mois",
+    "1 warning": "1 alerte",
+    ":count warnings": ":count alertes",
+    "1 with a warning": "1 avec alerte",
+    ":count with a warning": ":count avec alerte",
+    "Projection only": "Projection seule",
+    "Alert": "Alerte",
+    "Choose which accounts go into the forecast": "Choisir les comptes inclus dans la prévision",
+    "Your accounts": "Vos comptes"
 }
