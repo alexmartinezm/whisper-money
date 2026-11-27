@@ -4246,5 +4246,9 @@
     "Yearly payments found (:count new)": "Pagos anuales encontrados (:count nuevos)",
     "You have 1 uncategorized transaction in the last 3 months (:amount/month).": "Tienes 1 transacción sin categoría en los últimos 3 meses (:amount/mes).",
     "You have :count uncategorized transactions in the last 3 months (:amount/month).": "Tienes :count transacciones sin categoría en los últimos 3 meses (:amount/mes).",
-    "Your forecast is worked out by category": "Tu previsión se calcula por categoría"
+    "Your forecast is worked out by category": "Tu previsión se calcula por categoría",
+    "Actual": "Real",
+    "So far + forecast": "Real + previsión",
+    "Lowest balance": "Saldo mínimo",
+    "Accounts with a warning": "Cuentas con aviso"
 }
