@@ -1,5 +1,5 @@
 import { type ProjectedMonth } from '@/lib/forecast/types';
-import { type ForecastData } from '@/types/forecast';
+import { type ForecastAllData, type ForecastData } from '@/types/forecast';
 
 export type ChartMonthStatus = 'past' | 'current' | 'future';
 
@@ -34,7 +34,9 @@ function projectedPoint(
  * The chart's months: the real months before today's, today's (what really
  * happened so far plus what is still to come) and the projected months.
  */
-export function buildChartSeries(forecast: ForecastData): ForecastChartPoint[] {
+export function buildChartSeries(
+    forecast: ForecastData | ForecastAllData,
+): ForecastChartPoint[] {
     const [current, ...future] = forecast.projection;
     const today = forecast.past[forecast.past.length - 1];
 

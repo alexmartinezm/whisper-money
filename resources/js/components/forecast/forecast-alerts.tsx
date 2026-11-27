@@ -19,7 +19,7 @@ interface ForecastAlertsProps {
 }
 
 /** "A, B and C", in the reader's language. */
-function listOf(items: string[], locale: string): string {
+export function listOf(items: string[], locale: string): string {
     return new Intl.ListFormat(locale, {
         style: 'long',
         type: 'conjunction',
