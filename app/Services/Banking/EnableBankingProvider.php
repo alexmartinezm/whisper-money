@@ -9,10 +9,12 @@ use App\Exceptions\Banking\ExpiredBankingSessionException;
 use App\Exceptions\Banking\InaccessibleBankAccountException;
 use App\Exceptions\Banking\TransientBankingProviderException;
 use App\Exceptions\Banking\WrongTransactionsPeriodException;
+use App\Services\Banking\Concerns\TranslatesTransportFailures;
 use Firebase\JWT\JWT;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -20,6 +22,8 @@ use Illuminate\Support\Str;
 
 class EnableBankingProvider implements BankingProviderInterface
 {
+    use TranslatesTransportFailures;
+
     private const BASE_URL = 'https://api.enablebanking.com';
 
     /**
@@ -40,14 +44,17 @@ class EnableBankingProvider implements BankingProviderInterface
         private ?EnableBankingPsuContext $psuContext = null,
     ) {}
 
+    protected function provider(): BankingProvider
+    {
+        return BankingProvider::EnableBanking;
+    }
+
     public function getInstitutions(string $countryCode): array
     {
-        $response = $this->client()->get('/aspsps', [
+        $response = $this->translateTransportFailures(fn (): Response => $this->client()->get('/aspsps', [
             'country' => $countryCode,
             'psu_type' => 'personal',
-        ]);
-
-        $response->throw();
+        ])->throw(), operation: 'institutions');
 
         return collect($response->json('aspsps', []))
             ->map(fn (array $aspsp) => [
@@ -64,7 +71,7 @@ class EnableBankingProvider implements BankingProviderInterface
 
     public function startAuthorization(string $aspspName, string $countryCode, string $redirectUrl, string $state): array
     {
-        $response = $this->client()->post('/auth', [
+        $response = $this->translateTransportFailures(fn (): Response => $this->client()->post('/auth', [
             'access' => [
                 'valid_until' => now()->addDays(90)->toIso8601String(),
                 'balances' => true,
@@ -77,9 +84,7 @@ class EnableBankingProvider implements BankingProviderInterface
             'state' => $state,
             'redirect_url' => $redirectUrl,
             'psu_type' => 'personal',
-        ]);
-
-        $response->throw();
+        ])->throw(), operation: 'authorization');
 
         $data = $response->json();
 
@@ -320,7 +325,9 @@ class EnableBankingProvider implements BankingProviderInterface
      *
      * Note this also covers the interactive paths - the bank picker and the
      * authorization flow - where nothing parks anything and a user is watching.
-     * Those let the exception escape unwrapped, so it still reaches Sentry.
+     * Those let a 4xx escape unwrapped, so it still reaches Sentry; only an
+     * outage (a timeout or a 5xx) is translated, by
+     * `translateTransportFailures`, so the controllers can answer it with a 503.
      */
     private function isExpectedProviderOutcome(RequestException $e): bool
     {

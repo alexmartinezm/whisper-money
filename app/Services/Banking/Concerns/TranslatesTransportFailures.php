@@ -12,13 +12,16 @@ use Illuminate\Support\Facades\Http;
 
 /**
  * Shared transport handling for the API-key banking clients, mirroring the one
- * {@see WiseClient} already carries.
+ * {@see WiseClient} already carries, and for the calls of EnableBanking's
+ * connect flow (the bank picker and the authorization).
  *
  * An unattended sync can do nothing about a provider being down or slow, so a
  * timeout or a 5xx is reclassified as transient: the job logs it as a warning,
  * keeps it out of Sentry, and leaves the connection's budget of scheduled
- * retries alone rather than spending it on an outage. Statuses the caller acts
- * on - 401/403 auth failures, 429 rate limits - stay as they are.
+ * retries alone rather than spending it on an outage. A user waiting in the
+ * connect flow has nothing to retry with either: the controllers answer the
+ * same exception with a 503 and a "try again in a moment". Statuses the caller
+ * acts on - 401/403 auth failures, 429 rate limits - stay as they are.
  *
  * Consumers name themselves through {@see provider()}.
  */
@@ -53,9 +56,10 @@ trait TranslatesTransportFailures
      * @template TResult
      *
      * @param  callable(): TResult  $request
+     * @param  ?string  $operation  what the request was for, tagged on the exception
      * @return TResult
      */
-    protected function translateTransportFailures(callable $request): mixed
+    protected function translateTransportFailures(callable $request, ?string $operation = null): mixed
     {
         try {
             return $request();
@@ -63,6 +67,7 @@ trait TranslatesTransportFailures
             throw new TransientBankingProviderException(
                 "{$this->provider()->label()} did not respond in time.",
                 provider: $this->provider()->value,
+                operation: $operation,
                 previous: $e,
             );
         } catch (RequestException $e) {
@@ -74,6 +79,7 @@ trait TranslatesTransportFailures
                 "{$this->provider()->label()} could not serve the request right now.",
                 provider: $this->provider()->value,
                 statusCode: $e->response->status(),
+                operation: $operation,
                 previous: $e,
             );
         }
