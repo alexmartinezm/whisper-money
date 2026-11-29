@@ -3346,5 +3346,7 @@
     "Subscriptions": "Abonnements",
     "Move to Fixed": "Déplacer vers Fixes",
     "Move to Subscriptions": "Déplacer vers Abonnements",
-    "More for :name": "Plus d’options pour :name"
+    "More for :name": "Plus d’options pour :name",
+    "Subscription (charge)": "Abonnement",
+    "Fixed (charge)": "Fixe"
 }
