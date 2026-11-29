@@ -2,24 +2,17 @@
 
 namespace App\Services\Forecast;
 
-use App\Enums\ForecastSuggestionKind;
 use App\Models\Account;
-use App\Models\ForecastDismissal;
-use App\Models\ForecastRecurringDrop;
 use App\Models\ForecastRecurringKind;
 use App\Models\User;
 use App\Services\Forecast\Data\RecurringCharge;
 
 /**
- * The "Recurring transactions" card of one space: each recurring charge
- * (see RecurringCharges) with its account, whether the user is dropping it
- * (from which month, and how much that took off the forecast, which is
- * less than the charge when its category had less left) or keeping it,
- * and what they all cost a month and a year, per currency. Dropped and kept
- * charges stay listed. The Transactions page's "Recurring charges" panel
- * reads the same payload: the transactions each charge was detected from
- * mark its rows, and `unreviewedCount` (charges neither kept nor dropped)
- * is what its header button counts.
+ * The Transactions page's "Recurring charges" panel of one space: each
+ * recurring charge (see RecurringCharges) with its account, and what they
+ * all cost a month and a year, per currency. The transactions each charge
+ * was detected from mark its rows, and `unreviewedCount` (the charges not
+ * classified yet) is what its header button counts.
  *
  * A charge's `kind` (`subscription` or `fixed`) is the one the user moved it
  * to (see ForecastRecurringKindController), and `kindSource` says who set it;
@@ -33,10 +26,7 @@ use App\Services\Forecast\Data\RecurringCharge;
  */
 class RecurringChargesPresenter
 {
-    public function __construct(
-        private readonly RecurringCharges $charges,
-        private readonly RecurringChargeDrops $drops,
-    ) {}
+    public function __construct(private readonly RecurringCharges $charges) {}
 
     /**
      * `today` is the owner's day the charges were detected on, which the
@@ -51,16 +41,13 @@ class RecurringChargesPresenter
         $charges = $this->charges->for($user, $spaceId, $today);
         $accounts = Account::query()->whereKey(array_unique(array_map(fn (RecurringCharge $charge): string => $charge->accountId, $charges)))->get(['id', 'name', 'name_iv'])
             ->mapWithKeys(fn (Account $account): array => [$account->id => $account->readableName()]);
-        $expenseCategoryIds = $this->drops->expenseCategoryIds($user);
-        $drops = ForecastRecurringDrop::query()->where('user_id', $user->id)->forSpace($spaceId)->with('adjustment')->get()->keyBy('charge_key');
-        $kept = ForecastDismissal::query()->where('user_id', $user->id)->forSpace($spaceId)->where('kind', ForecastSuggestionKind::Kept)->pluck('fingerprint')->flip();
         $kinds = ForecastRecurringKind::query()->where('user_id', $user->id)->forSpace($spaceId)->get()->keyBy('charge_key');
-        $presented = array_map(fn (RecurringCharge $charge): array => $this->chargeOf($charge, $accounts->get($charge->accountId), $this->drops->canDrop($charge, $expenseCategoryIds), $kinds->get($charge->key), $drops->get($charge->key), $kept->has($charge->key)), $charges);
+        $presented = array_map(fn (RecurringCharge $charge): array => $this->chargeOf($charge, $accounts->get($charge->accountId), $kinds->get($charge->key)), $charges);
 
         return [
             'charges' => $presented,
             'totals' => $this->totals($charges),
-            'unreviewedCount' => count(array_filter($presented, fn (array $charge): bool => $charge['drop'] === null && ! $charge['kept'])),
+            'unreviewedCount' => count(array_filter($presented, fn (array $charge): bool => $charge['kind'] === null)),
             'today' => $today,
         ];
     }
@@ -68,7 +55,7 @@ class RecurringChargesPresenter
     /**
      * @return array<string, mixed>
      */
-    private function chargeOf(RecurringCharge $charge, ?string $accountName, bool $canDrop, ?ForecastRecurringKind $kind, ?ForecastRecurringDrop $drop, bool $kept): array
+    private function chargeOf(RecurringCharge $charge, ?string $accountName, ?ForecastRecurringKind $kind): array
     {
         return [
             'key' => $charge->key,
@@ -83,11 +70,8 @@ class RecurringChargesPresenter
             'lastChargedOn' => $charge->lastChargedOn,
             'nextChargeOn' => $charge->nextChargeOn,
             'transactionIds' => $charge->transactionIds,
-            'canDrop' => $canDrop,
             'kind' => $kind?->kind?->value,
             'kindSource' => $kind?->source->value,
-            'drop' => $this->dropOf($drop),
-            'kept' => $kept,
         ];
     }
 
@@ -108,21 +92,5 @@ class RecurringChargesPresenter
         }
 
         return array_values($totals);
-    }
-
-    /**
-     * @return array{id: string, month: string, reduction: int}|null
-     */
-    private function dropOf(?ForecastRecurringDrop $drop): ?array
-    {
-        if ($drop === null) {
-            return null;
-        }
-
-        return [
-            'id' => $drop->id,
-            'month' => ForecastCalendar::monthKey($drop->adjustment->starts_on->toDateString()),
-            'reduction' => $drop->reduction,
-        ];
     }
 }

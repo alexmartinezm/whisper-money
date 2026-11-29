@@ -1,4 +1,4 @@
-import { frequencyLabel } from '@/components/forecast/recurring-charge-row';
+import { frequencyLabel } from '@/components/transactions/recurring-charge-row';
 import {
     Tooltip,
     TooltipContent,
@@ -6,7 +6,6 @@ import {
 } from '@/components/ui/tooltip';
 import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
-import { monthWithYear } from '@/lib/forecast/format';
 import { nextChargeLabel } from '@/lib/recurring-charges';
 import { type ForecastRecurringCharge } from '@/types/forecast';
 import { __ } from '@/utils/i18n';
@@ -36,12 +35,7 @@ export function RecurringChargeMark({
         __('≈ :amount a month', {
             amount: formatAmount(charge.monthly, charge.currencyCode),
         }),
-        // A charge being dropped has no next one to look forward to.
-        charge.drop === null
-            ? nextChargeLabel(charge, locale, today)
-            : __('Dropped from :month', {
-                  month: monthWithYear(charge.drop.month, locale),
-              }),
+        nextChargeLabel(charge, locale, today),
     ].join(' · ');
 
     return (
