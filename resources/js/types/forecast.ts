@@ -441,6 +441,11 @@ export interface ForecastRecurringCharge {
     kind: 'subscription' | 'fixed' | null;
     /** Who set `kind`; null for a charge nobody looked at yet. */
     kindSource: 'user' | 'ai' | null;
+    /**
+     * The user never opened the panel with it in it. Opening the panel
+     * marks every charge in it as seen.
+     */
+    isNew: boolean;
 }
 
 export interface ForecastRecurringCharges {
@@ -448,7 +453,10 @@ export interface ForecastRecurringCharges {
     charges: ForecastRecurringCharge[];
     /** What they all cost a month and a year, per currency. */
     totals: { currencyCode: string; monthly: number; yearly: number }[];
-    /** The charges nobody classified yet (`kind` null). */
+    /**
+     * The charges nobody classified yet (`kind` null) or new to the user
+     * (`isNew`), each counted once: what the header button shows.
+     */
     unreviewedCount: number;
     /**
      * `YYYY-MM-DD`: the owner's day the charges were detected on, which
