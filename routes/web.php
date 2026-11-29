@@ -1,6 +1,7 @@
 <?php
 
 use App\Features\Forecast;
+use App\Features\RecurringChargesInTransactions;
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\AgentDocsController;
@@ -59,6 +60,7 @@ use App\Http\Controllers\Widgets\WidgetDataController;
 use App\Http\Controllers\Widgets\WidgetErrorController;
 use App\Http\Controllers\Widgets\WidgetRevisionController;
 use App\Http\Controllers\Widgets\WidgetStateController;
+use App\Http\Middleware\EnsureAnyFeatureIsActive;
 use App\Models\Bank;
 use App\Support\Marketing\ComparisonPages;
 use App\Support\Marketing\IntegrationsPage;
@@ -274,6 +276,11 @@ Route::middleware(['auth', 'verified', 'onboarded', 'subscribed'])->group(functi
         Route::post('forecast/review', [ForecastReviewController::class, 'store'])->name('forecast.review.store');
         Route::post('forecast/start-over', [ForecastStartOverController::class, 'store'])->name('forecast.start-over');
         Route::post('forecast/alerts/{alert}/snooze', [ForecastAlertSnoozeController::class, 'store'])->name('forecast.alerts.snooze');
+    });
+    // Keeping, dropping and classifying a recurring charge: the forecast's
+    // recurring-charges card and the Transactions page's panel both do it, so
+    // either flag opens them.
+    Route::middleware(EnsureAnyFeatureIsActive::using(Forecast::class, RecurringChargesInTransactions::class))->group(function () {
         Route::post('forecast/recurring-charges/drops', [ForecastRecurringDropController::class, 'store'])->name('forecast.recurring-charges.drops.store');
         Route::delete('forecast/recurring-charges/drops/{drop}', [ForecastRecurringDropController::class, 'destroy'])->name('forecast.recurring-charges.drops.destroy');
         Route::post('forecast/recurring-charges/keeps', [ForecastRecurringKeepController::class, 'store'])->name('forecast.recurring-charges.keeps.store');

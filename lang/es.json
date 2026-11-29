@@ -4293,5 +4293,6 @@
     "Subscription (charge)": "Suscripción",
     "Fixed (charge)": "Fijo",
     "Unclassified (charge)": "Sin clasificar",
-    "Classified by AI": "Clasificado por IA"
+    "Classified by AI": "Clasificado por IA",
+    "The charges that repeat in your accounts. Keep the ones you still pay and mark the ones you are dropping.": "Los cargos que se repiten en tus cuentas. Mantén los que sigues pagando y marca los que vas a dar de baja."
 }
