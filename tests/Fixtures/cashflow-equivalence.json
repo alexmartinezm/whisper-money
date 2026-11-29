@@ -593,21 +593,6 @@
                 "is_direct": false
             },
             {
-                "category_id": "category:Food",
-                "category": {
-                    "id": "category:Food",
-                    "name": "Food",
-                    "icon": "Tag",
-                    "color": "blue",
-                    "type": "expense",
-                    "cashflow_direction": "hidden",
-                    "parent_id": null
-                },
-                "amount": 12000,
-                "has_children": true,
-                "is_direct": false
-            },
-            {
                 "category_id": "category:Fun",
                 "category": {
                     "id": "category:Fun",
@@ -620,6 +605,21 @@
                 },
                 "amount": 5169,
                 "has_children": false,
+                "is_direct": false
+            },
+            {
+                "category_id": "category:Food",
+                "category": {
+                    "id": "category:Food",
+                    "name": "Food",
+                    "icon": "Tag",
+                    "color": "blue",
+                    "type": "expense",
+                    "cashflow_direction": "hidden",
+                    "parent_id": null
+                },
+                "amount": 12000,
+                "has_children": true,
                 "is_direct": false
             },
             {
