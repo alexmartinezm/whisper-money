@@ -115,9 +115,9 @@ themselves.
   is spending tracked by budgets marked fixed (rent, subscriptions),
   `variable_expense` by budgets marked variable (groceries, leisure), and
   `general_expense` the rest, which no budget tracks. Catch-all budgets do not
-  count. Each posting (a transaction, one part of a split included, or one line
-  of a transaction still split the old way) counts once, as fixed when budgets
-  of both kinds track it, so a split can be partly fixed, partly variable.
+  count. Each transaction (one part of a split included) counts once, as fixed
+  when budgets of both kinds track it, so a split can be partly fixed, partly
+  variable.
   The three add up to `expense`, and any can be negative in a month of
   refunds. Both `current` and `previous` carry the split; only `current`
   carries `reserved` and `budgets` (each with its `expense_type`).
@@ -167,10 +167,7 @@ themselves.
   each bucket's `currency`. Like the other analytics, amounts are the owner's
   share of the account, and an archived account stops counting from the day it
   was archived. One part of a split counts like any transaction, under its own
-  category, type and labels. A transaction still split the old way counts by
-  its lines: each line lands in its own category and type, a category or type
-  filter keeps only the lines it matches, and a label keeps every line. Every
-  type counts unless `types`
+  category, type and labels. Every type counts unless `types`
   narrows it, so pass `types: ["expense"]` for spending: otherwise transfers,
   savings and investments add in too. Grouped by a period, every period of the
   range comes back, zeros included; a request that would return more than 1000
@@ -180,8 +177,7 @@ themselves.
   the figures of the app's dashboard cards, across every space like
   `get_cashflow`. `spending_by_label` ranks the labels by expense over a range,
   each against the previous period; a transaction counts under every label it
-  carries (one still split the old way with its expense lines only), and savings goal labels are
-  left out. `get_credit_card_usage` gives each live card's `credit_card_usage`
+  carries, and savings goal labels are left out. `get_credit_card_usage` gives each live card's `credit_card_usage`
   (see below) plus `daily`, the running `used` from `period_from` to today, in
   the card's own currency. `get_monthly_savings` adds up the running monthly
   goals' month in progress (`saved` against `target`, a partial first month
@@ -196,10 +192,7 @@ themselves.
   `merge_transaction_splits` to put the original back, which deletes the parts
   and everything set on them. A part cannot be split again, deleted on its own,
   or have its amount, date, account or other core fields changed; categorizing,
-  labelling and editing its notes works as usual. A transaction still split
-  the old way shows `is_split: true` and its lines under `splits`: it reads as
-  before, but it cannot be split again, merged, or have its category or amount
-  changed until it is converted to parts; its notes and labels still change.
+  labelling and editing its notes works as usual.
 - Custom dashboards: the user can build their own dashboards from widgets you
   write as React components (TSX), drawn with their live data. Dashboards and
   widgets belong to the user, not to a space, and a widget reads only the

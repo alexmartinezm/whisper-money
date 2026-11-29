@@ -240,7 +240,7 @@ class CashflowAnalyticsService
 
     /**
      * One side of a trend month. Set-aside legs need no skipping here: neither
-     * side counts a savings or investment posting.
+     * side counts a savings or investment row.
      *
      * @param  Collection<int, CashflowAggregate>  $aggregates
      */
@@ -254,7 +254,7 @@ class CashflowAnalyticsService
     }
 
     /**
-     * The trend bar a posting adds to: the cashflow side it sits on, if any.
+     * The trend bar a transaction adds to: the cashflow side it sits on, if any.
      */
     private function trendSideOf(Transaction $transaction): ?CategoryType
     {
@@ -286,11 +286,10 @@ class CashflowAnalyticsService
 
     /**
      * Every transaction in the window, added up into groups the callers
-     * classify like single postings ({@see CashflowAggregateQuery}): a split
-     * transaction counts as one group per split line, so each line nets
-     * against its own category. Savings and investment postings on a savings,
-     * investment or retirement account are left out: the leg on the other
-     * account already counts that money.
+     * classify like single transactions ({@see CashflowAggregateQuery}).
+     * Savings and investment rows on a savings, investment or retirement
+     * account are left out: the leg on the other account already counts that
+     * money.
      *
      * @return Collection<int, CashflowAggregate>
      */
@@ -313,7 +312,7 @@ class CashflowAnalyticsService
     }
 
     /**
-     * Nets the groups whose posting $belongsToSide selects into one row per
+     * Nets the groups $belongsToSide selects into one row per
      * category, keeping the sign of the net: a category is worth what it nets
      * to, and it is the caller that decides what a net on the "wrong" side
      * means.

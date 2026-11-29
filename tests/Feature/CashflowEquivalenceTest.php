@@ -54,19 +54,19 @@ test('the pinned figures add up by hand', function () {
     $sankeyIncome = collect($outputs['sankey march']['income_categories'])->keyBy('category.name');
 
     // Income, March, in EUR (user Main only; the household partner's rows are not theirs):
-    //   salary 260000 + bonus 15001 + sublet split line 10000
+    //   salary 260000 + bonus 15001 + the sublet part of a split 10000
     //   + salary 1234 USD with no currency on the USD account: 1234 / 1.0873 = 1134.92 -> 1135
     //   + uncategorized inflow 1111 USD: 1111 / 1.0866 = 1022.46 -> 1022
     //   + gift 4321
     //   = 291479
     expect($march['income'])->toBe(260000 + 15001 + 10000 + 1135 + 1022 + 4321);
 
-    // Expense, March, signed (refunds net out). Lines of split transactions count on their own:
-    //   rent line 50000; groceries line 10000
-    //   USD split -10001 at 1.0837: parent -9229, dining -3076, fun -3076, shopping (residue) -3077
+    // Expense, March, signed (refunds net out). The parts of a split count on their own, as the rows they are:
+    //   rent part 50000; groceries part 10000
+    //   USD split -10001 at 1.0837: dining -3333 -> -3076, fun -3333 -> -3076, shopping -3335 -> -3077
     //   archived account before archiving 1111 (the archive day and after are out)
-    //   GBP 50% split -5001 at 0.8571: parent -5835, groceries -2918 -> 1459, dining (residue) -2917 -> -1458.5 -> 1459
-    //   33% account: groceries -1001 -> 330, fun -2999 -> 990, split lines -501 and -502 (residue) -> 165 + 166
+    //   GBP 50% split -5001 at 0.8571: groceries -2501 -> -2918 -> 1459, dining -2500 -> -2917 -> -1458.5 -> 1459
+    //   33% account: groceries -1001 -> 330, fun -2999 -> 990, split parts -501 and -502 -> 165 + 166
     //   shopping 2000 - refund 6500, subscription 1299, dining 4550, utilities 6789, home 1500
     //   uncategorized outflow 2345
     //   trashed account: -1000 with no currency reads as EUR, -2000 USD at 1.0873 -> 1839, both in full
@@ -82,25 +82,25 @@ test('the pinned figures add up by hand', function () {
         ->and($march['net'])->toBe($march['income'] - $march['expense']);
 
     // Fixed: what Housing (Home tree), Dining out (dining) and Subscriptions (label) track:
-    //   rent line 50000 + utilities 6789 + home 1500
-    //   + dining 4550 + USD split dining line 3076 + GBP split dining line 1459 + lowercase eur 321
+    //   rent part 50000 + utilities 6789 + home 1500
+    //   + dining 4550 + USD split dining part 3076 + GBP split dining part 1459 + lowercase eur 321
     //   (fixed beats Food's variable, and beats the Holiday label on the USD split)
     //   + subscription 1299 (fixed label beats Yearly fun's variable category)
     // Variable: Food budget (groceries) and Yearly fun (fun), and the Holiday label:
-    //   groceries line 10000 + archived 1111 + GBP line 1459 + 33% 330 + USD-on-EUR 2299 + joint 6000
+    //   groceries part 10000 + archived 1111 + GBP part 1459 + 33% 330 + USD-on-EUR 2299 + joint 6000
     //   - groceries refund 25000
-    //   + fun: USD split line 3076 + 33% 990 + 33% split line 166 + trashed account 1000 + 1839 + 1800
+    //   + fun: USD split part 3076 + 33% 990 + 33% split part 166 + trashed account 1000 + 1839 + 1800
     //   + coins 5 + 5
-    //   + the USD split's shopping residue line 3077, claimed by the Holiday label on its parent
+    //   + the USD split's shopping part 3077, claimed by the Holiday label it carries
     // General: what nothing tracks, the trashed label included:
-    //   shopping: 33% split line 165 + 2000 - 6500; uncategorized 2345; pharmacy 999
+    //   shopping: 33% split part 165 + 2000 - 6500; uncategorized 2345; pharmacy 999
     expect($march['fixed_expense'])->toBe(50000 + 6789 + 1500 + 4550 + 3076 + 1459 + 321 + 1299)
         ->and($march['variable_expense'])->toBe(10000 + 1111 + 1459 + 330 + 2299 + 6000 - 25000 + 3076 + 990 + 166 + 1000 + 1839 + 1800 + 5 + 5 + 3077)
         ->and($march['general_expense'])->toBe(165 + 2000 - 6500 + 2345 + 999)
         ->and($march['fixed_expense'] + $march['variable_expense'] + $march['general_expense'])->toBe($march['expense']);
 
     // Savings: the checking legs only (the savings-account legs are skipped):
-    //   split line 20000 + 25000 - withdrawal 5000 - car fund withdrawal 8000 = 32000
+    //   split part 20000 + 25000 - withdrawal 5000 - car fund withdrawal 8000 = 32000
     // Investments: 40000 out of checking; the brokerage leg is skipped.
     expect($march['savings'])->toBe(32000)
         ->and($march['investments'])->toBe(40000);

@@ -31,8 +31,7 @@ class CategorizeTransactions
     public function forTransactions(User $user, Collection $transactions): array
     {
         $transactions = $transactions->filter(
-            fn (Transaction $transaction): bool => $transaction->description_iv === null
-                && ! $transaction->splits()->exists(),
+            fn (Transaction $transaction): bool => $transaction->description_iv === null,
         )->values();
 
         if ($transactions->isEmpty()) {
@@ -150,10 +149,6 @@ class CategorizeTransactions
     {
         return DB::transaction(function () use ($transaction, $categoryId, $confidence, $applied, $model): bool {
             $locked = Transaction::query()->lockForUpdate()->findOrFail($transaction->id);
-
-            if ($locked->splits()->exists()) {
-                return false;
-            }
 
             $locked->ai_suggested_category_id = $categoryId;
             $locked->ai_confidence = $confidence;

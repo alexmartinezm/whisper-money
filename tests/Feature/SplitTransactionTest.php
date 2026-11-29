@@ -19,7 +19,6 @@ use App\Models\Space;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\BudgetTransactionService;
-use App\Services\Transactions\LegacySplits\LegacySplitConverter;
 use App\Services\Transactions\TransactionWriter;
 use App\Services\Transactions\TransactionWriteRules;
 use App\Services\TransactionSplitter;
@@ -369,22 +368,6 @@ function budgetAroundToday(): BudgetPeriod
     return $period;
 }
 
-it('refuses to split a transaction still split into the old lines', function () {
-    $original = splittableTransaction(-1000);
-    $original->splits()->createMany([
-        ['category_id' => $this->category->id, 'amount' => -700, 'position' => 0],
-        ['category_id' => $this->category->id, 'amount' => -300, 'position' => 1],
-    ]);
-
-    $this->actingAs($this->user)->postJson("/transactions/{$original->id}/split", [
-        'splits' => [['amount' => -600], ['amount' => -400]],
-    ])->assertJsonValidationErrors('transaction_id');
-
-    expect(Transaction::query()->find($original->id))->not->toBeNull()
-        ->and(Transaction::query()->where('split_parent_id', $original->id)->count())->toBe(0)
-        ->and($original->splits()->count())->toBe(2);
-});
-
 it('refuses a new split while splitting is switched off, and still merges one back', function () {
     $original = splittableTransaction();
 
@@ -542,8 +525,7 @@ it('lets a bulk category change file the parts of a split like any other row', f
         'transaction_ids' => $partIds->all(),
         'category_id' => $this->category->id,
     ])->assertSuccessful()
-        ->assertJsonPath('updated_count', 2)
-        ->assertJsonPath('skipped_split_count', 0);
+        ->assertJsonPath('updated_count', 2);
 
     expect(Transaction::query()->whereIn('id', $partIds)->pluck('category_id')->unique()->all())->toBe([$this->category->id]);
 });
@@ -808,20 +790,24 @@ it('shares an archived row the way the budget explains it when it can, and by pa
         ->and($held($byCategory))->toBe([null, 331]);
 });
 
-it('brings a converted split back as one uncategorized row without lines, which can be split again', function () {
+it('takes the old lines of a converted split away when it is merged back, and it can be split again', function () {
+    // A split converted from the fork's earlier model: parts, and the lines
+    // they were made from still on the trashed original.
     $original = splittableTransaction(-1000);
-    fileUnderLegacyLines($original, [
+    leaveLegacySplitLines($original, [
         ['category_id' => $this->category->id, 'amount' => -700],
         ['category_id' => $this->category->id, 'amount' => -300],
     ]);
-    app(LegacySplitConverter::class)->convert($original->fresh(['splits']));
-    $part = Transaction::query()->where('split_parent_id', $original->id)->firstOrFail();
+    $part = splitIntoParts($original, [
+        ['amount' => -700, 'category_id' => $this->category->id],
+        ['amount' => -300, 'category_id' => $this->category->id],
+    ])->first();
 
     app(TransactionSplitter::class)->merge($part);
 
     $merged = Transaction::query()->findOrFail($original->id);
 
-    expect($merged->splits()->count())->toBe(0)
+    expect($merged->legacySplitLines()->count())->toBe(0)
         ->and($merged->category_id)->toBeNull()
         ->and(Transaction::query()->where('split_parent_id', $original->id)->count())->toBe(0);
 

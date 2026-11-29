@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
     canSplit,
-    hasLegacySplitLines,
     isSplitBalanced,
     isSplitPart,
     movementIdOf,
@@ -10,7 +9,7 @@ import {
     toSplitPayload,
     type SplitDraft,
 } from '@/lib/transaction-splits';
-import type { Transaction, TransactionSplit } from '@/types/transaction';
+import type { Transaction } from '@/types/transaction';
 
 function draft(amount: number, categoryId: string | null = null): SplitDraft {
     return {
@@ -41,25 +40,6 @@ function transaction(overrides: Partial<Transaction> = {}): Transaction {
     };
 }
 
-const legacyLines = [
-    {
-        id: 'line-1',
-        transaction_id: 'txn-1',
-        category_id: 'cat-1',
-        category: null,
-        amount: -3000,
-        position: 0,
-    },
-    {
-        id: 'line-2',
-        transaction_id: 'txn-1',
-        category_id: 'cat-2',
-        category: null,
-        amount: -2340,
-        position: 1,
-    },
-] satisfies TransactionSplit[];
-
 describe('canSplit', () => {
     it('allows splitting a transaction that moved money', () => {
         expect(canSplit(transaction())).toBe(true);
@@ -75,14 +55,6 @@ describe('canSplit', () => {
             true,
         );
         expect(isSplitPart(transaction())).toBe(false);
-    });
-
-    it('refuses a transaction still split into lines until it is converted', () => {
-        const legacy = transaction({ splits: legacyLines });
-
-        expect(hasLegacySplitLines(legacy)).toBe(true);
-        expect(canSplit(legacy)).toBe(false);
-        expect(canSplit(transaction({ splits: [] }))).toBe(true);
     });
 });
 

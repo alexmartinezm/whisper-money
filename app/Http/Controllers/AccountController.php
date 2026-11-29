@@ -158,11 +158,10 @@ class AccountController extends Controller
             'transactions' => $account->type->hasTransactionLedger()
                 ? Inertia::defer(fn () => tap(
                     $account->transactions()
-                        ->with(['category', 'labels', 'splits.category'])
+                        ->with(['category', 'labels'])
                         ->orderBy('transaction_date', 'desc')
                         ->orderBy('id', 'desc')
-                        ->get()
-                        ->each->append(['is_split', 'split_count']),
+                        ->get(),
                     fn ($transactions) => Transaction::loadSplitSiblings($transactions)
                 ))
                 : [],

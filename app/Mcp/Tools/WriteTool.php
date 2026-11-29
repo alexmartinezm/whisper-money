@@ -220,7 +220,7 @@ abstract class WriteTool extends McpTool
      */
     protected function presentTransaction(Transaction $transaction): array
     {
-        $transaction->loadMissing(['account:id,name', 'category:id,name', 'labels:id,name', 'splits.category:id,name']);
+        $transaction->loadMissing(['account:id,name', 'category:id,name', 'labels:id,name']);
 
         return [
             'id' => $transaction->id,
@@ -248,15 +248,6 @@ abstract class WriteTool extends McpTool
             // Set on one part of a split, shared by its siblings: pass any of
             // them to merge_transaction_splits.
             'split_parent_id' => $transaction->split_parent_id,
-            // The old split lines, on a transaction not yet converted to parts.
-            'is_split' => $transaction->splits->isNotEmpty(),
-            'splits' => $transaction->splits->map(fn ($split): array => [
-                'id' => $split->id,
-                'category_id' => $split->category_id,
-                'category' => $split->category?->name,
-                'amount' => $split->amount,
-                'position' => $split->position,
-            ])->all(),
         ];
     }
 

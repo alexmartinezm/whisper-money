@@ -2,7 +2,6 @@
 
 use App\Enums\AccountType;
 use App\Enums\CategorySource;
-use App\Enums\CategoryType;
 use App\Models\Account;
 use App\Models\AutomationRule;
 use App\Models\Budget;
@@ -336,44 +335,6 @@ test('manual category updates return cleared AI provenance', function () {
         ->assertJsonPath('data.category_source', CategorySource::Manual->value)
         ->assertJsonPath('data.ai_confidence', null)
         ->assertJsonPath('data.ai_categorized', false);
-});
-
-// A transaction still split the old way keeps its lines in
-// transaction_splits, and the parent keeps the single date its lines follow,
-// so moving the parent moves the whole split with it. A part of a split made
-// the new way is a transaction of its own, and its date is locked (below).
-test('moving a split parent keeps its parts on the new date', function () {
-    $user = User::factory()->onboarded()->create();
-    $account = Account::factory()->create(['user_id' => $user->id]);
-    $category = Category::factory()->create([
-        'user_id' => $user->id,
-        'type' => CategoryType::Expense,
-    ]);
-
-    $transaction = Transaction::factory()->enableBanking()->create([
-        'user_id' => $user->id,
-        'account_id' => $account->id,
-        'transaction_date' => '2026-08-27',
-        'amount' => -10000,
-    ]);
-
-    fileUnderLegacyLines($transaction, [
-        ['category_id' => $category->id, 'amount' => -6000],
-        ['category_id' => $category->id, 'amount' => -4000],
-    ]);
-
-    actingAs($user)->patchJson(route('transactions.update', $transaction), [
-        'transaction_date' => '2026-09-01',
-    ])->assertSuccessful();
-
-    $this->assertDatabaseHas('transactions', [
-        'id' => $transaction->id,
-        'transaction_date' => '2026-09-01',
-        // The bank's own day is kept so the sync watermark does not move with it.
-        'source_date' => '2026-08-27',
-    ]);
-
-    expect($transaction->fresh()->splits)->toHaveCount(2);
 });
 
 test('a part of a split cannot have its date moved', function () {

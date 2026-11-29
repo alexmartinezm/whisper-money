@@ -13,16 +13,12 @@ use Illuminate\Database\Eloquent\Builder;
  * six months the filter ends in.
  *
  * Every figure stands on {@see TransactionDayTotals}, so it agrees with the
- * day headers: `count` is the rows the list shows, a split transaction once,
- * and `total` adds a split transaction's kept lines under a category, category
- * type, label or cashflow block filter, as the analysis drawer does. `average`
- * divides by the rows, so a split transaction listed for its own category with
- * no matching line weighs on it with nothing added. `kind` reads what each row adds, its
- * kept lines for a narrowed split transaction, so a refund line picked out of
- * a split expense reads as income.
+ * day headers: `count` is the rows the list shows, `total` what they add up
+ * to, `average` the total divided by the rows, and `kind` reads the sign of
+ * each row.
  *
- * Built from SQL aggregates, with only the narrowed split transactions read
- * as rows, so it is cheap enough for every load of the transactions page.
+ * Built from SQL aggregates, so it is cheap enough for every load of the
+ * transactions page.
  *
  * Amounts in another currency go through
  * {@see ExchangeRateService::convertManyOrNull()}, as the day headers do: a
@@ -52,7 +48,7 @@ class TransactionFilterSummary
         $signs = $this->signs($filters);
 
         $count = $signs['count'];
-        $total = $count === 0 ? 0 : $this->sumOfDays($this->dayTotals->forEveryDay($this->matching($filters), $currency, $filters));
+        $total = $count === 0 ? 0 : $this->sumOfDays($this->dayTotals->forEveryDay($this->matching($filters), $currency));
 
         return [
             'count' => $count,
@@ -77,8 +73,7 @@ class TransactionFilterSummary
 
     /**
      * How many rows there are and how many of them add an expense or an
-     * income: a narrowed split transaction counts by its kept lines, not by
-     * its own amount.
+     * income.
      *
      * @param  array<string, mixed>  $filters
      * @return array{count: int, expenses: int, incomes: int}
@@ -92,15 +87,7 @@ class TransactionFilterSummary
             ->selectRaw('sum(case when transactions.amount > 0 then 1 else 0 end) as incomes_count')
             ->first();
 
-        $expenses = (int) $signs->expenses_count;
-        $incomes = (int) $signs->incomes_count;
-
-        foreach ($this->dayTotals->narrowedSplitTransactions($this->matching($filters), $filters) as ['transaction' => $transaction, 'kept' => $kept]) {
-            $expenses += (int) ($kept < 0) - (int) ($transaction->amount < 0);
-            $incomes += (int) ($kept > 0) - (int) ($transaction->amount > 0);
-        }
-
-        return ['count' => (int) $signs->transactions_count, 'expenses' => $expenses, 'incomes' => $incomes];
+        return ['count' => (int) $signs->transactions_count, 'expenses' => (int) $signs->expenses_count, 'incomes' => (int) $signs->incomes_count];
     }
 
     /**
@@ -125,7 +112,7 @@ class TransactionFilterSummary
             'date_to' => $end->toDateString(),
         ];
 
-        $days = collect($this->dayTotals->forEveryDay($this->matching($window), $currency, $window));
+        $days = collect($this->dayTotals->forEveryDay($this->matching($window), $currency));
 
         $trend = [];
 

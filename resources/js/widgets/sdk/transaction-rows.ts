@@ -1,10 +1,8 @@
 import { type Account, type Bank } from '@/types/account';
-import { type Category } from '@/types/category';
 import {
     type CategorySource,
     type DecryptedTransaction,
     type TransactionSource,
-    type TransactionSplit,
 } from '@/types/transaction';
 import { safeLogoUrl } from './bank-logo';
 import { type WidgetAccount } from './context';
@@ -29,19 +27,10 @@ interface NamedRef {
     name: string;
 }
 
-/** A line of a split transaction, as `GET /transactions` nests it. */
-interface ApiSplitLine {
-    id: string;
-    category: NamedRef | null;
-    amount: number;
-    position: number;
-}
-
 /**
  * A row of `GET /transactions` (TransactionResource), the fields read here. A
- * part of a split carries the `split_parent_id` its siblings share; a
- * transaction still split the old way is one row with its lines under
- * `splits`; a field still encrypted on the device comes as ''.
+ * part of a split carries the `split_parent_id` its siblings share; a field
+ * still encrypted on the device comes as ''.
  */
 export interface ApiTransaction {
     /** The row as the API answered it, which the formatters receive. */
@@ -60,7 +49,6 @@ export interface ApiTransaction {
     creditor_name: string | null;
     debtor_name: string | null;
     split_parent_id: string | null;
-    splits: ApiSplitLine[];
 }
 
 function stringOrNull(value: unknown): string | null {
@@ -72,20 +60,6 @@ function namedRef(value: unknown): NamedRef | null {
         typeof value.id === 'string' &&
         typeof value.name === 'string'
         ? { id: value.id, name: value.name }
-        : null;
-}
-
-function splitLine(value: unknown): ApiSplitLine | null {
-    return isRecord(value) &&
-        typeof value.id === 'string' &&
-        typeof value.amount === 'number' &&
-        isFiniteNumber(value.amount)
-        ? {
-              id: value.id,
-              category: namedRef(value.category),
-              amount: value.amount,
-              position: typeof value.position === 'number' ? value.position : 0,
-          }
         : null;
 }
 
@@ -125,9 +99,6 @@ export function apiTransaction(value: unknown): ApiTransaction | null {
         creditor_name: stringOrNull(value.creditor_name),
         debtor_name: stringOrNull(value.debtor_name),
         split_parent_id: stringOrNull(value.split_parent_id),
-        splits: isArray(value.splits)
-            ? value.splits.map(splitLine).filter((line) => line !== null)
-            : [],
     };
 }
 
@@ -151,36 +122,16 @@ function bankOf(account: WidgetAccount | undefined): Bank | undefined {
         : undefined;
 }
 
-/** A split's lines as the app's table draws them, each with its category. */
-function splitsOf(
-    row: ApiTransaction,
-    categoryById: ReadonlyMap<string, Category>,
-): TransactionSplit[] {
-    return row.splits.map((line) => ({
-        id: line.id,
-        transaction_id: row.id,
-        category_id: line.category?.id ?? '',
-        category: line.category
-            ? (categoryById.get(line.category.id) ?? null)
-            : null,
-        amount: line.amount,
-        position: line.position,
-    }));
-}
-
 /**
  * An API row as the shape the app's own table holds its rows in: a part of a
  * split keeps its `split_parent_id` (its siblings come with the row a dialog
- * opens on), a transaction split the old way stays one row, at its own amount,
- * with its lines. Notes the server could not read ('') are left out.
+ * opens on). Notes the server could not read ('') are left out.
  */
 export function toHeldTransaction(
     row: ApiTransaction,
     accounts: Readonly<Record<string, WidgetAccount>>,
-    categoryById: ReadonlyMap<string, Category>,
 ): DecryptedTransaction {
     const notes = row.notes === '' ? null : row.notes;
-    const splits = splitsOf(row, categoryById);
 
     return {
         id: row.id,
@@ -202,9 +153,6 @@ export function toHeldTransaction(
         creditor_name: row.creditor_name,
         debtor_name: row.debtor_name,
         split_parent_id: row.split_parent_id,
-        splits,
-        is_split: splits.length > 0,
-        split_count: splits.length,
         created_at: '',
         updated_at: '',
         // The rows read only the name, the bank its logo and name.

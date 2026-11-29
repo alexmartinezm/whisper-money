@@ -16,7 +16,7 @@ use stdClass;
  * Adds a window of transactions up in SQL for the cashflow figures, instead of
  * hydrating every row and summing in PHP.
  *
- * Unsplit rows are grouped by everything the cashflow rules read: account,
+ * Rows are grouped by everything the cashflow rules read: account,
  * category, currency, for uncategorized rows the sign and, when the caller
  * asks for them, the tracked labels the row carries. The totals must still
  * match the row-by-row path to the cent, and two steps round per row: the
@@ -25,14 +25,6 @@ use stdClass;
  * identical rows collapse into one group whose single conversion is multiplied
  * by the count. Every other row is in the user's currency at full ownership,
  * where the sum is exact.
- *
- * Split transactions are the exception: they are still hydrated and expanded
- * into their postings by {@see ConvertsTransactionCurrency::effectiveTransactions()},
- * one per split line, and each posting is a group of its own. A line is
- * converted on its own and the last one takes whatever the converted parent
- * leaves, a residue SQL could only reproduce by repeating that walk; the owner's
- * share is then rounded per posting. Reusing the expansion keeps those figures
- * exact by construction, and split transactions are few next to the rest.
  */
 class CashflowAggregateQuery
 {
@@ -40,9 +32,8 @@ class CashflowAggregateQuery
 
     /**
      * Where a row sits in (transaction_date, id) order, as bytes: a group sorts
-     * by its earliest row, a split posting by its transaction. Both sides of
-     * the merge read the same expression, and PHP compares it with strcmp(),
-     * so MySQL's collation never orders two keys differently.
+     * by its earliest row. PHP compares the keys with strcmp(), so MySQL's
+     * collation never orders two of them differently.
      */
     private const FIRST_SEEN_SQL = "cast(concat(transactions.transaction_date, '|', transactions.id) as binary)";
 
@@ -52,13 +43,11 @@ class CashflowAggregateQuery
      * The groups of $transactions, ordered by where each group's first row sits
      * in (transaction_date, id) order, which is the order the row-by-row path
      * meets them in: callers that group further keep their first-seen order.
-     * The postings of a split transaction come in its place, in line order.
      *
      * With $trackedLabelIds, a group also holds only rows carrying the same
      * of those labels (trashed labels left out, as the `labels` relation leaves
      * them out), and its stand-in carries them as its `labels` relation, so
      * {@see CashflowBlockQuery::blockOf()} reads a group as it reads a row.
-     * A split posting carries its transaction's labels, as it always has.
      *
      * @param  Builder<Transaction>  $transactions  the window, before
      *                                              {@see Transaction::scopeCountingTowardsTotals()}
@@ -108,9 +97,7 @@ class CashflowAggregateQuery
     }
 
     /**
-     * Both kinds of group, merged in first-seen order. The sort is stable, so
-     * the lines of one split transaction, which share its key, keep their
-     * order.
+     * The groups in first-seen order.
      *
      * @param  Builder<Transaction>  $transactions
      * @param  list<string>  $trackedLabelIds
@@ -121,24 +108,21 @@ class CashflowAggregateQuery
     {
         $bucketSql = $bucket === null ? null : [$bucket, $bucketBindings];
 
-        return collect([
-            ...$this->unsplitAggregates((clone $transactions)->whereDoesntHave('splits'), $userCurrency, $trackedLabelIds, $bucketSql),
-            ...$this->splitPostingAggregates((clone $transactions)->whereHas('splits'), $userCurrency, $trackedLabelIds !== [], $bucketSql),
-        ])
+        return collect($this->groupAggregates(clone $transactions, $userCurrency, $trackedLabelIds, $bucketSql))
             ->sort(fn (array $left, array $right): int => strcmp($left[0], $right[0]))
             ->map(fn (array $keyed): CashflowAggregate => $keyed[1])
             ->values();
     }
 
     /**
-     * The unsplit rows, added up in SQL, each group with its first-seen key.
+     * The rows, added up in SQL, each group with its first-seen key.
      *
      * @param  Builder<Transaction>  $transactions
      * @param  list<string>  $trackedLabelIds
      * @param  array{0: string, 1: array<int, mixed>}|null  $bucket
      * @return list<array{0: string, 1: CashflowAggregate}>
      */
-    private function unsplitAggregates(Builder $transactions, string $userCurrency, array $trackedLabelIds, ?array $bucket): array
+    private function groupAggregates(Builder $transactions, string $userCurrency, array $trackedLabelIds, ?array $bucket): array
     {
         $groups = $this->groupedRows($transactions, $userCurrency, $trackedLabelIds, $bucket);
 
@@ -218,51 +202,6 @@ class CashflowAggregateQuery
             fn (string $position): ?Label => $labels->get($trackedLabelIds[(int) $position - 1]),
             $positions,
         ))));
-    }
-
-    /**
-     * The postings of the split transactions, read the way the row-by-row path
-     * always read them: hydrated with what the expansion and the cashflow
-     * rules need, and expanded by {@see ConvertsTransactionCurrency::effectiveTransactions()}.
-     * Each posting is its own group and its own stand-in, worth what
-     * {@see ConvertsTransactionCurrency::convertTransactionAmount()} makes of it.
-     *
-     * @param  Builder<Transaction>  $transactions
-     * @param  array{0: string, 1: array<int, mixed>}|null  $bucket
-     * @return list<array{0: string, 1: CashflowAggregate}>
-     */
-    private function splitPostingAggregates(Builder $transactions, string $userCurrency, bool $withLabels, ?array $bucket): array
-    {
-        $parents = $transactions
-            ->countingTowardsTotals()
-            ->selectRaw(self::FIRST_SEEN_SQL.' as cashflow_first_seen')
-            ->when($bucket !== null, fn (Builder $query) => $query->selectRaw("{$bucket[0]} as cashflow_bucket", $bucket[1]))
-            ->with(['account', 'category', 'splits.category', ...($withLabels ? ['labels:id'] : [])])
-            ->orderByRaw(self::FIRST_SEEN_SQL)
-            ->get();
-
-        $this->preloadExchangeRates($parents, $userCurrency);
-
-        $postings = [];
-
-        foreach ($parents as $parent) {
-            $firstSeen = (string) $parent->getAttribute('cashflow_first_seen');
-            $parentBucket = $parent->getAttribute('cashflow_bucket');
-            // Read off and dropped, so each posting is the same model it was
-            // before the aggregation existed.
-            $parent->offsetUnset('cashflow_first_seen');
-            $parent->offsetUnset('cashflow_bucket');
-
-            foreach ($this->effectiveTransactions(collect([$parent]), $userCurrency) as $posting) {
-                $postings[] = [$firstSeen, new CashflowAggregate(
-                    $posting,
-                    $this->convertTransactionAmount($posting, $userCurrency),
-                    $parentBucket === null ? null : (string) $parentBucket,
-                )];
-            }
-        }
-
-        return $postings;
     }
 
     /**

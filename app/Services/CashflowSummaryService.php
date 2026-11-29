@@ -37,7 +37,7 @@ class CashflowSummaryService
      * Whatever else a caller reads off the same figures goes through $extend,
      * so it neither loads nor converts them again. It gets each period's
      * groups as the summary adds them up (see {@see CashflowAggregateQuery}:
-     * unsplit rows grouped in SQL, and one group per split line), each already
+     * rows grouped in SQL), each already
      * worth its share in the user's currency, and returns the fields to append
      * to each period's summary. Groups carry the labels in $trackedLabelIds
      * for whoever classifies them by label.
@@ -71,9 +71,6 @@ class CashflowSummaryService
      * YYYY-MM. One query for the whole range instead of one per month: the
      * monthly analysis needs a year of savings rates to draw a streak and a
      * sparkline, and twelve round trips for that would be twelve too many.
-     *
-     * A split transaction counts as its parts here exactly as it does on the
-     * cashflow screen, each in the month of its transaction.
      *
      * @param  string|null  $spaceId  that space's transactions, whoever recorded
      *                                them, instead of the user's

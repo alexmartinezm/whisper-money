@@ -7,11 +7,11 @@ use App\Models\Category;
 use App\Models\ExchangeRate;
 use App\Models\Label;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Models\User;
 use App\Services\TransactionFilterSummary;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
 
 use function Pest\Laravel\actingAs;
@@ -44,22 +44,23 @@ function filterSummaryFor(array $query): array
 }
 
 /**
- * @param  list<array{0: Category, 1: int}>  $lines
+ * A transaction split into parts, each a category and an amount in cents,
+ * with every part carrying the given labels. Returns the parts.
+ *
+ * @param  list<array{0: Category, 1: int}>  $parts
+ * @param  list<Label>  $labels
+ * @return Collection<int, Transaction>
  */
-function summarySplitTransaction(string $date, array $lines, string $currency = 'EUR'): Transaction
+function summarySplitParts(string $date, array $parts, string $currency = 'EUR', array $labels = []): Collection
 {
-    $transaction = summaryTransaction($date, array_sum(array_column($lines, 1)), $currency, ['category_id' => null]);
+    $transaction = summaryTransaction($date, array_sum(array_column($parts, 1)), $currency, ['category_id' => null]);
+    $labelIds = array_map(fn (Label $label): string => $label->id, $labels);
 
-    foreach ($lines as $position => [$category, $amount]) {
-        TransactionSplit::factory()->create([
-            'transaction_id' => $transaction->id,
-            'category_id' => $category->id,
-            'amount' => $amount,
-            'position' => $position,
-        ]);
-    }
-
-    return $transaction;
+    return splitIntoParts($transaction, array_map(fn (array $part): array => [
+        'amount' => $part[1],
+        'category_id' => $part[0]->id,
+        'label_ids' => $labelIds,
+    ], $parts));
 }
 
 /**
@@ -212,22 +213,22 @@ test('without an end date the trend ends this month', function () {
         );
 });
 
-test('under a category filter a split transaction adds only its matching lines, and counts once', function () {
+test('under a category filter it counts and adds each matching part of a split', function () {
     $home = Category::factory()->create(['user_id' => $this->user->id]);
-    summarySplitTransaction('2025-11-12', [[$this->groceries, -3000], [$this->groceries, -1000], [$home, -7000]]);
+    summarySplitParts('2025-11-12', [[$this->groceries, -3000], [$this->groceries, -1000], [$home, -7000]]);
     summaryTransaction('2025-11-12', -500);
     summaryTransaction('2025-11-12', -9900, attributes: ['category_id' => $home->id]);
 
     expect(filterSummaryFor(['category_ids' => [$this->groceries->id]]))
-        ->count->toBe(2)
+        ->count->toBe(3)
         ->total->toBe(-4500)
-        ->average->toBe(-2250);
+        ->average->toBe(-1500);
 });
 
-test('the trend adds the same split lines month by month', function () {
+test('the trend adds the same split parts month by month', function () {
     $home = Category::factory()->create(['user_id' => $this->user->id]);
-    summarySplitTransaction('2025-10-12', [[$this->groceries, -3000], [$home, -7000]]);
-    summarySplitTransaction('2025-11-12', [[$this->groceries, -400], [$home, -600]]);
+    summarySplitParts('2025-10-12', [[$this->groceries, -3000], [$home, -7000]]);
+    summarySplitParts('2025-11-12', [[$this->groceries, -400], [$home, -600]]);
 
     $trend = filterSummaryFor([
         'category_ids' => [$this->groceries->id],
@@ -241,68 +242,62 @@ test('the trend adds the same split lines month by month', function () {
     ]);
 });
 
-test('a split transaction in another currency converts only its matching lines', function () {
+test('a split in another currency converts only its matching parts', function () {
     ExchangeRate::factory()->create([
         'base_currency' => 'eur',
         'date' => '2025-11-12',
         'rates' => ['eur' => 1.0, 'usd' => 2.0],
     ]);
     $home = Category::factory()->create(['user_id' => $this->user->id]);
-    summarySplitTransaction('2025-11-12', [[$this->groceries, -4000], [$home, -6000]], 'USD');
+    summarySplitParts('2025-11-12', [[$this->groceries, -4000], [$home, -6000]], 'USD');
 
     expect(filterSummaryFor(['category_ids' => [$this->groceries->id]]))
         ->count->toBe(1)
         ->total->toBe(-2000);
 });
 
-test('without a line filter a split transaction stands at its own amount', function () {
+test('without a category filter a split counts each part and adds up to the original', function () {
     $home = Category::factory()->create(['user_id' => $this->user->id]);
-    summarySplitTransaction('2025-11-12', [[$this->groceries, -3000], [$home, -7000]]);
+    summarySplitParts('2025-11-12', [[$this->groceries, -3000], [$home, -7000]]);
 
     expect(filterSummaryFor(['date_from' => '2025-11-01', 'date_to' => '2025-11-30']))
-        ->count->toBe(1)
+        ->count->toBe(2)
         ->total->toBe(-10000)
         ->kind->toBe('expense');
 });
 
-test('a label on a split transaction keeps all its lines', function () {
+test('a label on every part of a split keeps every part', function () {
     $home = Category::factory()->create(['user_id' => $this->user->id]);
     $trip = Label::factory()->create(['user_id' => $this->user->id]);
-    summarySplitTransaction('2025-11-12', [[$this->groceries, -3000], [$home, -7000]])->labels()->attach($trip);
-    summarySplitTransaction('2025-11-12', [[$this->groceries, -100], [$home, -200]]);
+    summarySplitParts('2025-11-12', [[$this->groceries, -3000], [$home, -7000]], labels: [$trip]);
+    summarySplitParts('2025-11-12', [[$this->groceries, -100], [$home, -200]]);
 
     expect(filterSummaryFor(['label_ids' => [$trip->id]]))
-        ->count->toBe(1)
+        ->count->toBe(2)
         ->total->toBe(-10000);
 });
 
-test('the kind reads the lines a split transaction keeps, not its own amount', function () {
+test('the kind reads the part the filter keeps, not the original it was split from', function () {
+    // A refund filed inside a purchase: the parts move money both ways, which
+    // the splitter refuses, so they are built by hand.
     $refunds = Category::factory()->create(['user_id' => $this->user->id]);
-    summarySplitTransaction('2025-11-12', [[$this->groceries, -5000], [$refunds, 1500]]);
+    $original = summaryTransaction('2025-11-12', -3500, attributes: ['category_id' => null]);
+    summaryTransaction('2025-11-12', -5000, attributes: ['split_parent_id' => $original->id]);
+    summaryTransaction('2025-11-12', 1500, attributes: ['category_id' => $refunds->id, 'split_parent_id' => $original->id]);
+    $original->deleteQuietly();
 
     expect(filterSummaryFor(['category_ids' => [$refunds->id]]))
+        ->count->toBe(1)
         ->total->toBe(1500)
         ->kind->toBe('income');
 });
 
-test('a split transaction listed for its own category counts but adds no line and no kind', function () {
-    $home = Category::factory()->create(['user_id' => $this->user->id]);
-    summarySplitTransaction('2025-11-12', [[$home, -7000]])->update(['category_id' => $this->groceries->id]);
-    summaryTransaction('2025-11-12', 500);
-
-    expect(filterSummaryFor(['category_ids' => [$this->groceries->id]]))
-        ->count->toBe(2)
-        ->total->toBe(500)
-        ->average->toBe(250)
-        ->kind->toBe('income');
-});
-
-test('the total agrees with the day headers and the analysis drawer on split lines', function (callable $filtersFor, int $expected) {
+test('the total agrees with the day headers and the analysis drawer on split parts', function (callable $filtersFor, int $expected) {
     $this->account->update(['type' => AccountType::Checking]);
     $this->groceries->update(['type' => CategoryType::Expense]);
     $home = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Savings]);
-    summarySplitTransaction('2025-11-12', [[$this->groceries, -3000], [$home, -7000]]);
-    summarySplitTransaction('2025-11-10', [[$this->groceries, -400], [$home, -600]]);
+    summarySplitParts('2025-11-12', [[$this->groceries, -3000], [$home, -7000]]);
+    summarySplitParts('2025-11-10', [[$this->groceries, -400], [$home, -600]]);
     summaryTransaction('2025-11-11', -500);
 
     $query = [...$filtersFor($this->groceries), 'date_from' => '2025-11-01', 'date_to' => '2025-11-30'];
@@ -320,12 +315,12 @@ test('the total agrees with the day headers and the analysis drawer on split lin
     'a category type filter' => [fn (): array => ['category_types' => ['expense']], -3900],
 ]);
 
-test('a cashflow block is read over the trend\'s whole window, each month on its lines', function () {
+test('a cashflow block is read over the trend\'s whole window, each month on its parts', function () {
     $this->account->update(['type' => AccountType::Checking]);
     $savings = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Savings]);
     $this->groceries->update(['type' => CategoryType::Expense]);
-    summarySplitTransaction('2025-10-12', [[$savings, -3000], [$this->groceries, -7000]]);
-    summarySplitTransaction('2025-11-12', [[$savings, -400], [$this->groceries, -600]]);
+    summarySplitParts('2025-10-12', [[$savings, -3000], [$this->groceries, -7000]]);
+    summarySplitParts('2025-11-12', [[$savings, -400], [$this->groceries, -600]]);
 
     $summary = filterSummaryFor(['date_from' => '2025-11-01', 'date_to' => '2025-11-30', 'cashflow_block' => 'saved']);
 
@@ -336,10 +331,10 @@ test('a cashflow block is read over the trend\'s whole window, each month on its
         ]);
 });
 
-test('under a category type filter a split transaction adds only the lines of that type', function () {
+test('under a category type filter it adds only the parts of that type', function () {
     $this->groceries->update(['type' => CategoryType::Expense]);
     $piggyBank = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Savings]);
-    summarySplitTransaction('2025-11-12', [[$this->groceries, -7000], [$piggyBank, -3000]]);
+    summarySplitParts('2025-11-12', [[$this->groceries, -7000], [$piggyBank, -3000]]);
     summaryTransaction('2025-11-12', -500, attributes: ['category_id' => $piggyBank->id]);
     summaryTransaction('2025-11-12', -9900);
 
@@ -383,7 +378,7 @@ test('a provider outage costs one bounded attempt per figure, and leaves those f
 test('the listed count is the rows the list shows, and asks nothing of the provider', function () {
     Http::fake(fn () => throw new ConnectionException('cURL error 28: Operation timed out'));
     $home = Category::factory()->create(['user_id' => $this->user->id]);
-    summarySplitTransaction('2025-11-12', [[$this->groceries, -3000], [$this->groceries, -1000], [$home, -7000]]);
+    summarySplitParts('2025-11-12', [[$this->groceries, -3000], [$this->groceries, -1000], [$home, -7000]]);
     summaryTransaction('2025-11-12', -1000, 'USD');
     $query = ['category_ids' => [$this->groceries->id]];
 
@@ -395,7 +390,7 @@ test('the listed count is the rows the list shows, and asks nothing of the provi
         ->assertOk()
         ->assertExactJson(['count' => count($listed)]);
 
-    expect($listed)->toHaveCount(2);
+    expect($listed)->toHaveCount(3);
     actingAs($this->user)->getJson(route('api.transactions.count', $query))->assertJsonPath('count', 3);
 });
 

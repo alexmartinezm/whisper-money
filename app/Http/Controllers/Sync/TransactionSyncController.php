@@ -23,12 +23,10 @@ class TransactionSyncController extends Controller
         }
 
         $transactions = $query
-            ->with(['labels', 'splits.category'])
+            ->with(['labels'])
             ->orderBy('transaction_date', 'desc')
             ->orderBy('updated_at', 'desc')
             ->get();
-
-        $transactions->each->append(['is_split', 'split_count']);
 
         return response()->json([
             'data' => $transactions,

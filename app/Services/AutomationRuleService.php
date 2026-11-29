@@ -43,7 +43,7 @@ class AutomationRuleService
      */
     public function applyRules(Transaction $transaction, bool $reassignBudgets = true): bool
     {
-        if ($transaction->description_iv !== null || $this->isSplit($transaction)) {
+        if ($transaction->description_iv !== null) {
             return false;
         }
 
@@ -73,7 +73,7 @@ class AutomationRuleService
      */
     public function ruleMatches(AutomationRule $rule, Transaction $transaction): bool
     {
-        if ($transaction->description_iv !== null || $this->isSplit($transaction)) {
+        if ($transaction->description_iv !== null) {
             return false;
         }
 
@@ -106,17 +106,7 @@ class AutomationRuleService
         }
 
         $rule->loadMissing('labels');
-        $transactions->loadMissing(['labels', 'splits']);
-
-        // A split transaction carries its categories on its postings, so a rule
-        // that would rewrite its category column has nothing to say about it.
-        $transactions = $transactions->reject(
-            fn (Transaction $transaction): bool => $transaction->splits->isNotEmpty(),
-        );
-
-        if ($transactions->isEmpty()) {
-            return 0;
-        }
+        $transactions->loadMissing(['labels']);
 
         if ($onlyUncategorized) {
             $transactions = $transactions->reject(
@@ -184,7 +174,6 @@ class AutomationRuleService
                 ->whereIn('id', $candidateIds)
                 ->orderBy('id')
                 ->lockForUpdate()
-                ->whereDoesntHave('splits')
                 ->where(fn ($query) => $query
                     ->whereNull('category_id')
                     ->orWhere('category_id', '!=', $rule->action_category_id))
@@ -290,7 +279,7 @@ class AutomationRuleService
     public function shouldSkipForOnlyUncategorized(AutomationRule $rule, Transaction $transaction): bool
     {
         if ($rule->action_category_id !== null) {
-            return $transaction->category_id !== null || $this->isSplit($transaction);
+            return $transaction->category_id !== null;
         }
 
         $ruleLabelIds = $rule->labels->pluck('id')->all();
@@ -302,18 +291,6 @@ class AutomationRuleService
         $transactionLabelIds = $transaction->labels->pluck('id')->all();
 
         return empty(array_diff($ruleLabelIds, $transactionLabelIds));
-    }
-
-    /**
-     * Whether the transaction is filed under postings rather than its own
-     * category column. Reads the loaded relation when there is one so a caller
-     * looping over a chunk does not query per row.
-     */
-    private function isSplit(Transaction $transaction): bool
-    {
-        return $transaction->relationLoaded('splits')
-            ? $transaction->splits->isNotEmpty()
-            : $transaction->splits()->exists();
     }
 
     public function eagerLoadsForRuleEvaluation(AutomationRule $rule): array
@@ -457,16 +434,11 @@ class AutomationRuleService
     }
 
     /**
-     * A split transaction is filed under its postings, so a rule must not
-     * overwrite the parent's category.
-     *
      * @return bool whether the category actually moved
      */
     private function applyCategoryAction(Transaction $locked, AutomationRule $rule): bool
     {
-        if ($rule->action_category_id === null
-            || $locked->category_id === $rule->action_category_id
-            || $locked->splits()->exists()) {
+        if ($rule->action_category_id === null || $locked->category_id === $rule->action_category_id) {
             return false;
         }
 

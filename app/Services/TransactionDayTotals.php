@@ -14,25 +14,10 @@ use stdClass;
  * Counted over every row the list's filters match, not over the page that was
  * served, so a day cut in two by the pagination shows its whole figure from
  * the first page on.
- *
- * `count` is the transactions the list shows that day: a split transaction is
- * one row of the list, so it counts once however many of its lines match, and
- * it counts even when the list holds it for its own category and no line
- * matches. It is not the export's row count, which is per line.
- *
- * `total` adds up postings. A split transaction stands at its own amount,
- * unless the filters name a category, a category type, a label or a cashflow
- * block: then it only adds the lines they keep, the ones the CSV export would
- * write ({@see TransactionCsvExporter::postings()}, which goes through
- * {@see CashflowBlockQuery::postingFilter()}), because the rest of it is not
- * what the list was asked for.
  */
 class TransactionDayTotals
 {
-    public function __construct(
-        private ExchangeRateService $exchangeRateService,
-        private TransactionCsvExporter $exporter,
-    ) {}
+    public function __construct(private ExchangeRateService $exchangeRateService) {}
 
     /**
      * One grouped query over the given days. Each currency's sum is converted
@@ -48,10 +33,9 @@ class TransactionDayTotals
      *
      * @param  Builder<Transaction>  $filtered  The list's query with its filters, without order or eager loads
      * @param  Collection<int, string>  $dates  Days as `Y-m-d`
-     * @param  array<string, mixed>  $filters  The filters applied to $filtered, as {@see Transaction::scopeApplyFilters()} takes them
      * @return array<string, array{count: int, total: ?int}>
      */
-    public function forDays(Builder $filtered, Collection $dates, string $currency, array $filters = []): array
+    public function forDays(Builder $filtered, Collection $dates, string $currency): array
     {
         $dates = $dates->unique()->values();
 
@@ -59,7 +43,7 @@ class TransactionDayTotals
             return [];
         }
 
-        return $this->forEveryDay($filtered->whereIn('transactions.transaction_date', $dates->all()), $currency, $filters);
+        return $this->forEveryDay($filtered->whereIn('transactions.transaction_date', $dates->all()), $currency);
     }
 
     /**
@@ -67,10 +51,9 @@ class TransactionDayTotals
      * reads them, for a summary that adds those days up rather than showing them.
      *
      * @param  Builder<Transaction>  $filtered  A query with its filters, without order or eager loads
-     * @param  array<string, mixed>  $filters  The filters applied to $filtered, as {@see Transaction::scopeApplyFilters()} takes them
      * @return array<string, array{count: int, total: ?int}>
      */
-    public function forEveryDay(Builder $filtered, string $currency, array $filters = []): array
+    public function forEveryDay(Builder $filtered, string $currency): array
     {
         $groups = (clone $filtered)
             ->toBase()
@@ -78,8 +61,6 @@ class TransactionDayTotals
             ->selectRaw('count(*) as transactions_count, sum(transactions.amount) as amount_sum')
             ->groupBy('transactions.transaction_date', 'transactions.currency_code')
             ->get();
-
-        $this->narrowSplitTransactions($groups, $filtered, $filters);
 
         $converted = $this->exchangeRateService->convertManyOrNull($groups
             ->map(fn (stdClass $group): array => [
@@ -97,60 +78,6 @@ class TransactionDayTotals
                 'total' => $this->addedUp($day->map(fn (Collection $group): ?int => $group->last())->all()),
             ])
             ->all();
-    }
-
-    /**
-     * The split transactions these filters narrow, each with what its kept
-     * lines add up to, in its own currency. Empty when no filter narrows
-     * lines, which keeps the whole list in the one grouped query.
-     *
-     * @param  Builder<Transaction>  $filtered
-     * @param  array<string, mixed>  $filters
-     * @return Collection<int, array{transaction: Transaction, kept: int}>
-     */
-    public function narrowedSplitTransactions(Builder $filtered, array $filters): Collection
-    {
-        if (! $this->narrowsLines($filters)) {
-            return collect();
-        }
-
-        return $this->exporter
-            ->withRowRelations((clone $filtered)->whereHas('splits'), $filters)
-            ->get()
-            ->toBase()
-            ->map(fn (Transaction $transaction): array => [
-                'transaction' => $transaction,
-                'kept' => (int) collect($this->exporter->postings([$transaction], $filters))->sum('amount'),
-            ]);
-    }
-
-    /**
-     * @param  array<string, mixed>  $filters
-     */
-    private function narrowsLines(array $filters): bool
-    {
-        return collect(['category_ids', 'category_types', 'label_ids', 'cashflow_block'])
-            ->contains(fn (string $filter): bool => ! empty($filters[$filter]));
-    }
-
-    /**
-     * Swaps each split transaction's amount in its group's sum for the lines
-     * the filters keep. A split transaction's lines are in its own currency,
-     * so it stays in its group.
-     *
-     * @param  Collection<int, stdClass>  $groups
-     * @param  Builder<Transaction>  $filtered
-     * @param  array<string, mixed>  $filters
-     */
-    private function narrowSplitTransactions(Collection $groups, Builder $filtered, array $filters): void
-    {
-        $byDayAndCurrency = $groups->keyBy(fn (stdClass $group): string => $this->dayOf($group).strtoupper($group->currency_code));
-
-        foreach ($this->narrowedSplitTransactions($filtered, $filters) as ['transaction' => $transaction, 'kept' => $kept]) {
-            $group = $byDayAndCurrency[$transaction->transaction_date->toDateString().strtoupper($transaction->currency_code)];
-
-            $group->amount_sum += $kept - $transaction->amount;
-        }
     }
 
     /**

@@ -100,10 +100,6 @@ class UpdateTransaction extends WriteTool
      */
     private function refuseUneditable(Request $request, Transaction $transaction): ?Response
     {
-        if ($transaction->splits()->exists() && $request->hasAny(['category_id', 'amount'])) {
-            return Response::error('This transaction is still split into lines the old way, so its category and amount belong to those lines until it is converted to the new split model. Notes and labels can still be changed.');
-        }
-
         if ($transaction->isSplitPart()) {
             $error = TransactionWriteRules::lockedCoreFieldError($transaction, array_keys($request->all()), ', and label_transaction handles its labels');
 

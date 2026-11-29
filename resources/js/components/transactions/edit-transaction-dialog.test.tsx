@@ -945,74 +945,17 @@ describe('EditTransactionDialog', () => {
         },
     );
 
-    // A transaction still split the old way keeps one date its lines follow,
-    // so it moves like any other; only a part of a split keeps its date (see
-    // 'locks the amount, account and date of a part of a split').
-    it('lets a transaction still split into lines move its date', () => {
-        render(
-            <EditTransactionDialog
-                transaction={{
-                    ...importedTransaction,
-                    splits: [
-                        { category_id: 'cat-1', amount: -600 },
-                        { category_id: 'cat-2', amount: -400 },
-                    ],
-                }}
-                categories={[]}
-                accounts={[checkingAccount]}
-                banks={[]}
-                labels={[]}
-                open
-                onOpenChange={vi.fn()}
-                onSuccess={vi.fn()}
-                mode="edit"
-            />,
-        );
-
-        const dateInput = document.querySelector(
-            'input[type="date"]',
-        ) as HTMLInputElement;
-
-        expect(dateInput).toHaveValue('2026-05-27');
-
-        fireEvent.change(dateInput, { target: { value: '2026-06-01' } });
-
-        expect(
-            screen.getByTestId('original-transaction-date'),
-        ).toHaveTextContent('Original date: May 27');
-    });
-
-    it('omits unchanged split, category, and amount fields from a notes-only edit', async () => {
+    it('omits unchanged category and amount fields from a notes-only edit', async () => {
         const categories = [
             { id: 'food', name: 'Food', type: 'expense' },
             { id: 'home', name: 'Home', type: 'expense' },
         ] as Category[];
         const transaction = {
             ...manualTransaction,
-            id: 'tx-split',
+            id: 'tx-imported',
             category_id: null,
             amount: -1200,
             source: 'imported',
-            is_split: true,
-            split_count: 2,
-            splits: [
-                {
-                    id: 'split-1',
-                    transaction_id: 'tx-split',
-                    category_id: 'food',
-                    category: categories[0],
-                    amount: -700,
-                    position: 0,
-                },
-                {
-                    id: 'split-2',
-                    transaction_id: 'tx-split',
-                    category_id: 'home',
-                    category: categories[1],
-                    amount: -500,
-                    position: 1,
-                },
-            ],
         } as DecryptedTransaction;
 
         render(
@@ -1043,7 +986,6 @@ describe('EditTransactionDialog', () => {
             .calls[0][1];
 
         expect(payload).toMatchObject({ notes: 'Receipt checked' });
-        expect(payload).not.toHaveProperty('splits');
         expect(payload).not.toHaveProperty('category_id');
         expect(payload).not.toHaveProperty('amount');
     });
@@ -1309,55 +1251,6 @@ describe('EditTransactionDialog', () => {
             });
         });
 
-        it('sends no balance update when a card transaction still split into lines saves', async () => {
-            const categories = [
-                { id: 'food', name: 'Food', type: 'expense' },
-                { id: 'home', name: 'Home', type: 'expense' },
-            ] as Category[];
-
-            renderCardDialog({
-                mode: 'edit',
-                initialAccountId: null,
-                categories,
-                transaction: {
-                    ...manualTransaction,
-                    account_id: 'account-card',
-                    is_split: true,
-                    split_count: 2,
-                    splits: [
-                        {
-                            id: 'split-1',
-                            transaction_id: manualTransaction.id,
-                            category_id: 'food',
-                            category: categories[0],
-                            amount: -700,
-                            position: 0,
-                        },
-                        {
-                            id: 'split-2',
-                            transaction_id: manualTransaction.id,
-                            category_id: 'home',
-                            category: categories[1],
-                            amount: -500,
-                            position: 1,
-                        },
-                    ],
-                } as DecryptedTransaction,
-            });
-
-            fireEvent.click(
-                screen.getByRole('button', { name: 'Save Changes' }),
-            );
-
-            await waitFor(() => {
-                expect(transactionSyncService.update).toHaveBeenCalledWith(
-                    'tx-manual',
-                    expect.not.objectContaining({ splits: expect.anything() }),
-                    { updateBalance: false },
-                );
-            });
-        });
-
         function moveOntoCardAndSave() {
             const cardOption = screen
                 .getByTestId('account-value')
@@ -1430,110 +1323,6 @@ describe('EditTransactionDialog', () => {
         expect(
             screen.queryByRole('button', { name: /Split/ }),
         ).not.toBeInTheDocument();
-    });
-
-    // A manual row split the old way, before the conversion turns its lines
-    // into parts.
-    const manualTransactionInLines = {
-        ...manualTransaction,
-        is_split: true,
-        split_count: 2,
-        splits: [
-            {
-                id: 'split-1',
-                transaction_id: manualTransaction.id,
-                category_id: 'food',
-                category: null,
-                amount: -700,
-                position: 0,
-            },
-            {
-                id: 'split-2',
-                transaction_id: manualTransaction.id,
-                category_id: 'home',
-                category: null,
-                amount: -500,
-                position: 1,
-            },
-        ],
-    } as DecryptedTransaction;
-
-    function renderEditDialog(transaction: DecryptedTransaction) {
-        return render(
-            <EditTransactionDialog
-                transaction={transaction}
-                categories={[]}
-                accounts={[checkingAccount]}
-                banks={[]}
-                labels={[]}
-                open
-                onOpenChange={vi.fn()}
-                onSuccess={vi.fn()}
-                onSplit={vi.fn()}
-                mode="edit"
-            />,
-        );
-    }
-
-    it('shows a transaction still split into lines read-only, saying it will be converted', () => {
-        renderEditDialog(manualTransactionInLines);
-
-        const lines = screen.getByTestId('legacy-split-lines');
-
-        expect(lines).toHaveTextContent('Split · 2');
-        expect(lines).toHaveTextContent(
-            'This split is in the old format and will be converted into parts. Until then its lines, its category and its amount cannot be changed.',
-        );
-        // Nothing to pick or change for it until it is converted, and it
-        // cannot be split the new way either.
-        expect(screen.queryByTestId('category-select')).not.toBeInTheDocument();
-        // The server refuses a new amount too, so the amount and its sign
-        // stay as they are on this manual row.
-        expect(
-            [
-                screen.getByLabelText('Amount'),
-                screen.getByTestId('transaction-type-expense'),
-                screen.getByTestId('transaction-type-income'),
-            ].map((control) => (control as HTMLButtonElement).disabled),
-        ).toEqual([true, true, true]);
-        expect(
-            screen.queryByTestId('split-transaction'),
-        ).not.toBeInTheDocument();
-        expect(
-            screen.queryByRole('button', { name: 'Remove split' }),
-        ).not.toBeInTheDocument();
-    });
-
-    it('saves notes, labels and date on a manual row still split into lines without its amount or category', async () => {
-        vi.mocked(transactionSyncService.update).mockResolvedValue({} as never);
-        renderEditDialog({
-            ...manualTransactionInLines,
-            label_ids: ['label-1'],
-        });
-
-        fireEvent.click(screen.getByRole('button', { name: 'Add note' }));
-        fireEvent.change(screen.getByLabelText('Notes'), {
-            target: { value: 'Receipt checked' },
-        });
-        fireEvent.change(
-            document.querySelector('input[type="date"]') as HTMLInputElement,
-            { target: { value: '2026-06-01' } },
-        );
-        fireEvent.click(screen.getByTestId('submit-transaction'));
-
-        await waitFor(() =>
-            expect(transactionSyncService.update).toHaveBeenCalledOnce(),
-        );
-        const payload = vi.mocked(transactionSyncService.update).mock
-            .calls[0][1];
-
-        expect(payload).toMatchObject({
-            notes: 'Receipt checked',
-            label_ids: ['label-1'],
-            transaction_date: '2026-06-01',
-        });
-        expect(payload).not.toHaveProperty('amount');
-        expect(payload).not.toHaveProperty('category_id');
     });
 
     it('closes the dialog and asks the parent to split when the split row is clicked', () => {
@@ -2055,11 +1844,6 @@ describe('EditTransactionDialog', () => {
             name: 'Savings',
         };
 
-        const splitCategories = [
-            { id: 'food', name: 'Food', type: 'expense' },
-            { id: 'home', name: 'Home', type: 'expense' },
-        ] as Category[];
-
         const monthlyRent: DecryptedTransaction = {
             ...manualTransaction,
             id: 'tx-rent',
@@ -2073,38 +1857,6 @@ describe('EditTransactionDialog', () => {
             source: 'enablebanking',
             decryptedDescription: 'Rent',
             decryptedNotes: 'Flat on Main St',
-        };
-
-        // A transaction split the old way carries no category of its own; its
-        // lines do, and a copy never takes them.
-        const splitShopping: DecryptedTransaction = {
-            ...monthlyRent,
-            id: 'tx-shopping',
-            description: 'Hypermarket',
-            decryptedDescription: 'Hypermarket',
-            amount: -2500,
-            currency_code: 'EUR',
-            category_id: null,
-            is_split: true,
-            split_count: 2,
-            splits: [
-                {
-                    id: 'split-2',
-                    transaction_id: 'tx-shopping',
-                    category_id: 'home',
-                    category: null,
-                    amount: -1000,
-                    position: 1,
-                },
-                {
-                    id: 'split-1',
-                    transaction_id: 'tx-shopping',
-                    category_id: 'food',
-                    category: null,
-                    amount: -1500,
-                    position: 0,
-                },
-            ],
         };
 
         beforeEach(() => {
@@ -2189,38 +1941,6 @@ describe('EditTransactionDialog', () => {
             ]);
         });
 
-        it('duplicates a transaction still split into lines as one whole transaction', async () => {
-            renderCreateDialog({
-                accounts: [checkingAccount, savingsAccount],
-                categories: splitCategories,
-                duplicateFrom: splitShopping,
-            });
-
-            // Nothing split to show: the copy opens collapsed like any other.
-            expect(
-                screen.getByTestId('toggle-more-options'),
-            ).toBeInTheDocument();
-
-            fireEvent.click(screen.getByTestId('submit-transaction'));
-
-            await waitFor(() => {
-                expect(transactionSyncService.create).toHaveBeenCalledOnce();
-            });
-            const payload = vi.mocked(transactionSyncService.create).mock
-                .calls[0][0];
-            expect(payload).toMatchObject({
-                account_id: 'account-2',
-                description: 'Hypermarket',
-                amount: -2500,
-                category_id: null,
-                // The lines stay behind; the labels and the note come along.
-                label_ids: ['label-1'],
-                notes: 'Flat on Main St',
-                transaction_date: todayDateString(),
-            });
-            expect(payload).not.toHaveProperty('splits');
-        });
-
         it('sends no balance update when the original sits on a credit card', async () => {
             const creditCard = {
                 ...checkingAccount,
@@ -2231,9 +1951,8 @@ describe('EditTransactionDialog', () => {
 
             renderCreateDialog({
                 accounts: [checkingAccount, creditCard],
-                categories: splitCategories,
                 duplicateFrom: {
-                    ...splitShopping,
+                    ...monthlyRent,
                     account_id: 'account-card',
                 },
             });

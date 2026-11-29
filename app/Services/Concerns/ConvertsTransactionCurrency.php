@@ -4,7 +4,6 @@ namespace App\Services\Concerns;
 
 use App\Models\Account;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Services\ExchangeRateService;
 use Illuminate\Support\Collection;
 
@@ -73,51 +72,5 @@ trait ConvertsTransactionCurrency
         }
 
         $this->exchangeRateService->preloadRates($currency, $dates);
-    }
-
-    /**
-     * Expand split parents into category-bearing clones. Converted line amounts
-     * reconcile to the converted parent; final line receives rounding residue.
-     *
-     * Amounts here are converted but NOT reduced to the owner's share: every
-     * caller sums the postings through {@see self::convertTransactionAmount()},
-     * which applies the share itself. Weighing the parent here as well charged
-     * a shared account's split rows the percentage twice — a 50%-owned account
-     * counted a split €100 as €25.
-     *
-     * @param  Collection<int, Transaction>  $transactions
-     * @return Collection<int, Transaction>
-     */
-    protected function effectiveTransactions(Collection $transactions, string $currency): Collection
-    {
-        return $transactions->flatMap(function (Transaction $transaction) use ($currency): array {
-            $transaction->loadMissing(['category', 'splits.category']);
-            if ($transaction->splits->isEmpty()) {
-                return [$transaction];
-            }
-
-            $convertedParent = $this->exchangeRateService->convert(
-                $this->sourceCurrency($transaction->currency_code, $transaction->account, $currency),
-                $currency,
-                $transaction->amount,
-                $transaction->transaction_date->toDateString(),
-            );
-            $allocated = 0;
-            $lastPosition = $transaction->splits->count() - 1;
-
-            return $transaction->splits->values()->map(function (TransactionSplit $split, int $position) use ($transaction, $currency, $convertedParent, &$allocated, $lastPosition): Transaction {
-                $amount = $position === $lastPosition
-                    ? $convertedParent - $allocated
-                    : $this->exchangeRateService->convert(
-                        $this->sourceCurrency($transaction->currency_code, $transaction->account, $currency),
-                        $currency,
-                        $split->amount,
-                        $transaction->transaction_date->toDateString(),
-                    );
-                $allocated += $amount;
-
-                return $transaction->splitPosting($split, $amount, $currency);
-            })->all();
-        })->values();
     }
 }

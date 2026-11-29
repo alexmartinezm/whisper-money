@@ -18,7 +18,7 @@ class CategoryTree
         Transaction::query()
             ->where(fn ($query) => $query
                 ->whereIn('category_id', $ids)
-                ->orWhereHas('splits', fn ($splits) => $splits->whereIn('category_id', $ids)))
+                ->orWhereHas('legacySplitLines', fn ($lines) => $lines->whereIn('category_id', $ids)))
             ->orderBy('id')
             ->lockForUpdate()
             ->get();

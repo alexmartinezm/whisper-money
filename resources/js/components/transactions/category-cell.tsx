@@ -1,10 +1,6 @@
 import { destroy } from '@/actions/App/Http/Controllers/Settings/AutomationRuleController';
 import { showsAiUpsell } from '@/components/transactions/ai-upsell-sample';
 import { CategorySelect } from '@/components/transactions/category-select';
-import {
-    buildSplitBreakdown,
-    SplitBreakdown,
-} from '@/components/transactions/split-breakdown';
 import { AiSparkleIcon } from '@/components/ui/ai-sparkle-icon';
 import { Spinner } from '@/components/ui/spinner';
 import {
@@ -13,7 +9,6 @@ import {
     TooltipProvider,
     TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { useLocale } from '@/hooks/use-locale';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { mergeAuthoritativeTransactions } from '@/lib/transaction-bulk-update';
 import { cn } from '@/lib/utils';
@@ -23,7 +18,6 @@ import { type SharedData } from '@/types';
 import { type Account, type Bank } from '@/types/account';
 import { type Category } from '@/types/category';
 import { type DecryptedTransaction } from '@/types/transaction';
-import { formatCurrency } from '@/utils/currency';
 import { __ } from '@/utils/i18n';
 import { router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
@@ -44,8 +38,6 @@ interface CategoryCellProps {
     withoutChevronIcon?: boolean;
     /** AI is currently categorizing this row in the background. */
     isCategorizing?: boolean;
-    onEdit?: (transaction: DecryptedTransaction) => void;
-    categoryFilterIds?: ReadonlySet<string>;
 }
 
 /** The dashed circle a row without a category shows, asking to be picked. */
@@ -65,19 +57,15 @@ export function CategoryCell({
     className,
     withoutChevronIcon,
     isCategorizing,
-    onEdit,
-    categoryFilterIds,
 }: CategoryCellProps) {
     const [isUpdating, setIsUpdating] = useState(false);
     const isMobile = useIsMobile();
-    const locale = useLocale();
     const { auth, subscriptionsEnabled, aiCategorizationUpsellRate } =
         usePage<SharedData>().props;
 
     // Free-plan nudge: AI could categorize this row. Sampled to a configurable
     // share of rows so it stays subtle instead of marking every uncategorized one.
     const showAiUpsell =
-        !transaction.splits?.length &&
         !transaction.category_id &&
         subscriptionsEnabled &&
         !auth.hasProPlan &&
@@ -209,42 +197,6 @@ export function CategoryCell({
                 <Spinner className="size-4 shrink-0" />
                 <span className="truncate text-sm">{__('Categorizing…')}</span>
             </div>
-        );
-    }
-
-    if (transaction.splits?.length) {
-        const breakdown = buildSplitBreakdown(
-            transaction.splits,
-            categoryFilterIds,
-        );
-        const accessibleSummary = breakdown
-            .map((line) => {
-                const name = line.isRest
-                    ? __('Rest')
-                    : (line.category?.name ?? __('Unknown'));
-                const amount = formatCurrency(
-                    line.amount,
-                    transaction.currency_code,
-                    locale,
-                );
-
-                return `${name}: ${amount}`;
-            })
-            .join(', ');
-
-        return (
-            <button
-                type="button"
-                className={cn('w-full text-left', className)}
-                onClick={() => onEdit?.(transaction)}
-                aria-label={`${__('Edit split transaction')}: ${accessibleSummary}`}
-            >
-                <SplitBreakdown
-                    lines={breakdown}
-                    count={transaction.splits.length}
-                    currencyCode={transaction.currency_code}
-                />
-            </button>
         );
     }
 

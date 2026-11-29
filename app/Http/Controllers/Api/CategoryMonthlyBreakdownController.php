@@ -60,18 +60,16 @@ class CategoryMonthlyBreakdownController extends Controller
 
         $transactions = Transaction::query()
             ->where('transactions.user_id', $user->id)
-            ->where(function ($query) use ($subtreeIds): void {
-                $query->whereIn('transactions.category_id', $subtreeIds)
-                    ->orWhereHas('splits', fn ($splitQuery) => $splitQuery->whereIn('category_id', $subtreeIds));
-            })
+            ->whereIn('transactions.category_id', $subtreeIds)
             ->where('transactions.transaction_date', '>=', $start->toDateString())
             ->countingTowardsTotals()
-            ->with(['account', 'category', 'splits.category'])
+            ->with('account')
             ->get();
 
         $this->preloadExchangeRates($transactions, $currency);
-        $transactions = $this->effectiveTransactions($transactions, $currency)
-            ->whereIn('category_id', $subtreeIds);
+        // Again as PHP compares ids, byte for byte: the database's collation
+        // ignores case, and the segments below are keyed by the ids as stored.
+        $transactions = $transactions->whereIn('category_id', $subtreeIds);
 
         // Outflow categories store spending as negative amounts; flip the sign so
         // the expected direction reads as a positive bar. A transaction that runs

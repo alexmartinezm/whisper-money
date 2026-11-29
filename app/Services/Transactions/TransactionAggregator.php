@@ -30,12 +30,6 @@ use stdClass;
  * account ({@see Transaction::OWNED_AMOUNT_SQL}) and an archived account stops
  * counting from the day it was archived.
  *
- * A split transaction counts by its lines, as every other figure here reads
- * it: each line lands in its own category and type, and a category or type
- * filter keeps only the lines it matches. Labels live on the transaction, so
- * a label keeps every line. Inside a bucket the transaction is one item, its
- * lines there added up: it counts once, and avg/min/max read that sum.
- *
  * The API reads only the caller's own transactions in the space; the MCP tool
  * reads every member's, as the other MCP tools do. The API also reads an
  * account name still encrypted on the device as '' (never its ciphertext, nor
@@ -72,10 +66,10 @@ class TransactionAggregator
     private const LIST_PARAMETERS = ['group_by', 'metrics', 'types', 'category_ids', 'label_ids', 'account_ids'];
 
     /**
-     * The type of a posting as the cashflow reads it: its category's type, or
-     * the sign of the amount when it has none (or its category was deleted).
+     * The type of a row as the cashflow reads it: its category's type, or the
+     * sign of the amount when it has none (or its category was deleted).
      */
-    private const TYPE_SQL = 'case when categories.id is not null then categories.type when '.Transaction::POSTING_AMOUNT_SQL." < 0 then 'expense' else 'income' end";
+    private const TYPE_SQL = "case when categories.id is not null then categories.type when transactions.amount < 0 then 'expense' else 'income' end";
 
     private const CURRENCY_SQL = "upper(coalesce(nullif(transactions.currency_code, ''), accounts.currency_code))";
 
@@ -101,7 +95,7 @@ class TransactionAggregator
     ];
 
     /**
-     * Over the transactions of a bucket, each already its lines there added up.
+     * Over the transactions of a bucket, each at the owner's share.
      */
     private const METRIC_SQL = [
         'sum' => 'sum(amount)',
@@ -208,7 +202,7 @@ class TransactionAggregator
             : $this->spaces->ownedInSpace(Transaction::query(), $user, $space);
         $categoryIds = $this->categoryIds($user, $space, $parameters, $everyMember);
 
-        $buckets = $this->buckets($this->postings($transactions, $parameters, $categoryIds, $groupBy, $rawAccountNames), $groupBy, $metrics)
+        $buckets = $this->buckets($this->grouped($transactions, $parameters, $categoryIds, $groupBy, $rawAccountNames), $groupBy, $metrics)
             ->limit(self::MAX_BUCKETS + 1)
             ->get()
             ->map(fn (stdClass $row): array => $this->bucket($row, $groupBy, $metrics))
@@ -232,9 +226,9 @@ class TransactionAggregator
     }
 
     /**
-     * One row per transaction and group it falls in, with the dimensions it
-     * is grouped by, its currency and `amount`: the owner's share of the lines
-     * that land there (the whole amount for an unsplit row).
+     * One row per transaction and group it falls in (one per label it
+     * carries, when grouped by label), with the dimensions it is grouped by,
+     * its currency and `amount`, the owner's share of it.
      *
      * @param  Builder<Transaction>  $transactions
      * @param  array<string, mixed>  $parameters
@@ -242,7 +236,7 @@ class TransactionAggregator
      * @param  list<string>  $groupBy
      * @return Builder<Transaction>
      */
-    private function postings(Builder $transactions, array $parameters, array $categoryIds, array $groupBy, bool $rawAccountNames): Builder
+    private function grouped(Builder $transactions, array $parameters, array $categoryIds, array $groupBy, bool $rawAccountNames): Builder
     {
         $labelIds = array_values($parameters['label_ids'] ?? []);
         $types = array_values($parameters['types'] ?? []);
@@ -256,11 +250,10 @@ class TransactionAggregator
             ->when($text !== '', fn (Builder $query) => $this->search->matchReadableText($query, '%'.$text.'%'))
             ->joinOwningAccount()
             ->withoutArchivedAccountActivity()
-            ->joinPostingLines()
             ->leftJoin('categories', fn (JoinClause $join) => $join
-                ->on('categories.id', '=', DB::raw(Transaction::POSTING_CATEGORY_SQL))
+                ->on('categories.id', '=', 'transactions.category_id')
                 ->whereNull('categories.deleted_at'))
-            ->when($categoryIds !== [], fn (Builder $query) => $query->whereIn(DB::raw(Transaction::POSTING_CATEGORY_SQL), $categoryIds))
+            ->when($categoryIds !== [], fn (Builder $query) => $query->whereIn('transactions.category_id', $categoryIds))
             ->when($types !== [], fn (Builder $query) => $query->whereIn(DB::raw(self::TYPE_SQL), $types))
             ->when(in_array('label', $groupBy, true), fn (Builder $query) => $query->leftJoinSub(
                 $this->labelsOfTransactions($labelIds),
@@ -279,20 +272,20 @@ class TransactionAggregator
             $query->selectRaw("{$sql} as {$alias}")->groupByRaw($sql);
         }
 
-        return $query->selectRaw('sum('.Transaction::OWNED_POSTING_AMOUNT_SQL.') as amount');
+        return $query->selectRaw('sum('.Transaction::OWNED_AMOUNT_SQL.') as amount');
     }
 
     /**
-     * The groups the postings add up to, one per value of the dimensions and
+     * The groups those rows add up to, one per value of the dimensions and
      * currency, with the metrics asked for.
      *
-     * @param  Builder<Transaction>  $postings
+     * @param  Builder<Transaction>  $grouped  as {@see self::grouped()} builds it
      * @param  list<string>  $groupBy
      * @param  list<string>  $metrics
      */
-    private function buckets(Builder $postings, array $groupBy, array $metrics): QueryBuilder
+    private function buckets(Builder $grouped, array $groupBy, array $metrics): QueryBuilder
     {
-        $query = DB::query()->fromSub($postings, 'postings');
+        $query = DB::query()->fromSub($grouped, 'grouped_transactions');
 
         foreach (array_keys($this->columns($groupBy)) as $alias) {
             $query->addSelect($alias)->groupBy($alias);

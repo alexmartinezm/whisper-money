@@ -5,7 +5,6 @@ import {
     createTransactionCategoryFilter,
     createTransactionCategoryTypeFilter,
 } from '@/lib/transaction-category-filter';
-import { createRowTotalAmount } from '@/lib/transaction-day-groups';
 import { FILTER_FACETS } from '@/lib/transaction-filter-facets';
 import { type Category } from '@/types/category';
 import {
@@ -137,8 +136,7 @@ function matchesFilters(
 
 /**
  * The category, label and type filters, the way the server reads them: a row
- * in a wanted category or carrying a wanted label, split lines included, that
- * also has a wanted type.
+ * in a wanted category or carrying a wanted label, that also has a wanted type.
  */
 function categoryMatcher(
     filters: Pick<Filters, 'categoryIds' | 'categoryTypes' | 'labelIds'>,
@@ -298,17 +296,11 @@ export function useInMemoryTransactionSource({
         [orderedTransactions, displayedCount],
     );
 
-    const rowTotalAmount = useMemo(
-        () => createRowTotalAmount(filters, categories),
-        [filters, categories],
-    );
-
     // Over every row the filters keep, not only the drawn slice, so a day cut
     // by "load more" still says what it holds in full.
     const daySummaryOf = useInMemoryDaySummaries(filteredTransactions, {
         // The slice bounds the days.
         drawn: displayedTransactions,
-        rowTotalAmount,
     });
 
     const loadMore = useCallback(() => {

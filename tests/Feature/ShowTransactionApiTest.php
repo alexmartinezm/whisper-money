@@ -6,7 +6,6 @@ use App\Models\Category;
 use App\Models\Label;
 use App\Models\Space;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Models\User;
 use Illuminate\Support\Str;
 
@@ -36,28 +35,9 @@ it('answers one of the user\'s transactions as the transactions table holds it',
         ->assertJsonPath('data.category.name', 'Moto')
         ->assertJsonPath('data.labels.0.id', $label->id)
         ->assertJsonPath('data.ai_categorized', false)
-        ->assertJsonPath('data.is_split', false)
-        ->assertJsonPath('data.splits', []);
-});
-
-it('carries the lines of a split transaction, each with its category', function () {
-    $user = User::factory()->create();
-    $account = Account::factory()->for($user)->create();
-    $transaction = Transaction::factory()->for($user)->for($account)->create(['amount' => -5000, 'category_id' => null]);
-    $fuel = Category::factory()->for($user)->create(['name' => 'Fuel']);
-    $parts = Category::factory()->for($user)->create(['name' => 'Parts']);
-    TransactionSplit::factory()->create(['transaction_id' => $transaction->id, 'category_id' => $fuel->id, 'amount' => -3000, 'position' => 0]);
-    TransactionSplit::factory()->create(['transaction_id' => $transaction->id, 'category_id' => $parts->id, 'amount' => -2000, 'position' => 1]);
-
-    $this->actingAs($user)
-        ->getJson("/api/transactions/{$transaction->id}")
-        ->assertOk()
-        ->assertJsonPath('data.amount', -5000)
-        ->assertJsonPath('data.is_split', true)
-        ->assertJsonPath('data.split_count', 2)
-        ->assertJsonCount(2, 'data.splits')
-        ->assertJsonPath('data.splits.0.category.name', 'Fuel')
-        ->assertJsonPath('data.splits.1.amount', -2000);
+        ->assertJsonMissingPath('data.is_split')
+        ->assertJsonMissingPath('data.split_count')
+        ->assertJsonMissingPath('data.splits');
 });
 
 it('carries the siblings of a split part', function () {

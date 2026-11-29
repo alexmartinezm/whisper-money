@@ -22,7 +22,6 @@ use App\Models\ExchangeRate;
 use App\Models\Label;
 use App\Models\Space;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Models\User;
 use Illuminate\Support\Str;
 use Laravel\Mcp\Server\Testing\TestResponse as McpTestResponse;
@@ -154,11 +153,16 @@ final class AnalyticsPinWorld
 
         $holiday = Label::factory()->create(['id' => $id(), 'user_id' => $user->id, 'space_id' => $personal->id, 'name' => 'Holiday', 'color' => 'teal']);
 
+        $splits = [];
+
         /**
-         * @param  list<array{0: Category, 1: int}>  $lines
+         * A row with $parts is a split: see {@see CashflowEquivalenceWorld::splitIntoParts()},
+         * which replaces it with its parts once the budgets below are in place.
+         *
+         * @param  list<array{0: Category, 1: int}>  $parts  the parts of a split, adding up to $amount
          * @param  list<Label>  $labels
          */
-        $transaction = function (Account $on, ?Category $in, int $amount, string $date, array $lines = [], array $labels = [], ?string $currency = null) use ($id): Transaction {
+        $transaction = function (Account $on, ?Category $in, int $amount, string $date, array $parts = [], array $labels = [], ?string $currency = null) use ($id, &$splits): Transaction {
             $transaction = Transaction::factory()->plaintext()->create([
                 'id' => $id(),
                 'user_id' => $on->user_id,
@@ -170,17 +174,12 @@ final class AnalyticsPinWorld
                 'transaction_date' => $date,
             ]);
 
-            foreach ($lines as $position => [$lineCategory, $lineAmount]) {
-                TransactionSplit::factory()->create([
-                    'transaction_id' => $transaction->id,
-                    'category_id' => $lineCategory->id,
-                    'amount' => $lineAmount,
-                    'position' => $position,
-                ]);
-            }
-
             foreach ($labels as $label) {
                 $transaction->labels()->attach($label);
+            }
+
+            if ($parts !== []) {
+                $splits[] = [$transaction, $parts, $labels];
             }
 
             return $transaction;
@@ -195,9 +194,9 @@ final class AnalyticsPinWorld
         $transaction($checking, null, -1234, '2026-02-20');
         $transaction($checking, null, 777, '2026-02-20');
         $transaction($checking, $salary, 260000, '2026-03-02');
-        $marSplit = $transaction($checking, null, -40000, '2026-03-02', lines: [[$rent, -50000], [$salary, 10000]]);
-        $marFood = $transaction($checking, null, -30000, '2026-03-03', lines: [[$groceries, -10000], [$fund, -20000]], labels: [$holiday]);
-        $transaction($dollars, $dining, -10001, '2026-03-04', lines: [[$dining, -3333], [$fun, -3333], [$groceries, -3333]]);
+        $marSplit = $transaction($checking, null, -40000, '2026-03-02', parts: [[$rent, -50000], [$salary, 10000]]);
+        $marFood = $transaction($checking, null, -30000, '2026-03-03', parts: [[$groceries, -10000], [$fund, -20000]], labels: [$holiday]);
+        $transaction($dollars, $dining, -10001, '2026-03-04', parts: [[$dining, -3333], [$fun, -3333], [$groceries, -3335]]);
         $transaction($third, $fun, -2999, '2026-03-07');
         $transaction($archived, $groceries, -1111, '2026-03-04');
         $transaction($archived, $groceries, -3333, '2026-03-12');
@@ -257,6 +256,10 @@ final class AnalyticsPinWorld
         $period($catchAll, '2026-03-01', '2026-03-31', 20000);
         $yearly = $budget('Yearly fun', BudgetPeriodType::Yearly, BudgetExpenseType::Variable, categories: [$fun]);
         $period($yearly, '2026-01-01', '2026-12-31', 60000);
+
+        foreach ($splits as [$original, $parts, $labels]) {
+            CashflowEquivalenceWorld::splitIntoParts($original, $parts, $labels, fn (int $number): string => $id());
+        }
 
         $trashed->delete();
 

@@ -456,7 +456,7 @@ test('account show includes the account transactions and excludes other accounts
         );
 });
 
-test('account show serializes split transaction details', function () {
+test('account show lists each part of a split as a row of its own', function () {
     $account = Account::factory()->create([
         'user_id' => $this->user->id,
         'type' => AccountType::Checking,
@@ -478,18 +478,22 @@ test('account show serializes split transaction details', function () {
         'space_id' => $account->space_id,
         'type' => CategoryType::Expense,
     ]);
-    fileUnderLegacyLines($transaction, [
-        ['category_id' => $food->id, 'amount' => -6000],
-        ['category_id' => $home->id, 'amount' => -4000],
+    splitIntoParts($transaction, [
+        ['amount' => -6000, 'category_id' => $food->id],
+        ['amount' => -4000, 'category_id' => $home->id],
     ]);
 
     $this->get(route('accounts.show', $account))
         ->assertOk()
         ->assertInertia(fn ($page) => $page
             ->loadDeferredProps(fn ($reload) => $reload
-                ->where('transactions.0.is_split', true)
-                ->where('transactions.0.split_count', 2)
-                ->where('transactions.0.splits.0.category.id', $food->id)
+                ->has('transactions', 2)
+                ->where('transactions', fn ($rows) => collect($rows)->pluck('category_id')->sort()->values()->all()
+                    === collect([$food->id, $home->id])->sort()->values()->all()
+                    && collect($rows)->every(fn ($row) => $row['split_parent_id'] === $transaction->id
+                        && ! array_key_exists('is_split', $row)
+                        && ! array_key_exists('splits', $row)
+                        && ! array_key_exists('split_count', $row)))
             )
         );
 });

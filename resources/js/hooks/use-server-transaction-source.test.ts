@@ -96,7 +96,6 @@ function renderSource(
             transactions,
             dayTotals,
             appliedFilters,
-            categories: [],
         }),
     );
 }

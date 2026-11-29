@@ -51,8 +51,7 @@ class SplitTransactionRequest extends FormRequest
 
     /**
      * Refuse unknown fields, a transaction that is already one part of a
-     * split or is still split into the old lines, and parts that do not add
-     * up to it. The parts are only checked once their shape is valid.
+     * split, and parts that do not add up to it. The parts are only checked once their shape is valid.
      *
      * @return array<int, callable(Validator): void>
      */
@@ -62,7 +61,7 @@ class SplitTransactionRequest extends FormRequest
 
         return [
             ...$this->refusingUnknownFieldsAnd(fn (): array => [
-                'transaction' => TransactionSplitter::splitPartError($transaction) ?? TransactionSplitter::legacyLinesError($transaction),
+                'transaction' => TransactionSplitter::splitPartError($transaction),
             ]),
             function (Validator $validator) use ($transaction): void {
                 if ($validator->errors()->isEmpty()) {

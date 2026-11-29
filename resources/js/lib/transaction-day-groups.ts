@@ -1,9 +1,4 @@
-import {
-    categoriesOfTypes,
-    expandCategorySelection,
-} from '@/lib/transaction-category-filter';
-import { type Category } from '@/types/category';
-import { type Transaction, type TransactionFilters } from '@/types/transaction';
+import { type Transaction } from '@/types/transaction';
 import { formatDate, toLocalDate } from '@/utils/date';
 import { __ } from '@/utils/i18n';
 import { isToday, isValid, isYesterday } from 'date-fns';
@@ -89,91 +84,22 @@ export type AmountInUserCurrency = (
 ) => number | null | undefined;
 
 /**
- * What a row adds to its day's total under the list's filters, in its own
- * currency: its amount, or null when only the server can tell.
- */
-export type RowTotalAmount = (transaction: Transaction) => number | null;
-
-const wholeAmount: RowTotalAmount = (transaction) => transaction.amount;
-
-/**
- * What a row adds to its day's total, the way `TransactionDayTotals` adds it on
- * the server. A split transaction stands at its own amount unless the filters
- * narrow its lines: a label it carries keeps them all, labels living on the
- * transaction, and otherwise it adds only the lines in a wanted category. A
- * wanted type narrows on top of that: only lines whose category has it stay.
- *
- * A cashflow block is decided by the budgets the page does not hold, so under
- * one a split transaction has no amount here.
- */
-export function createRowTotalAmount(
-    filters: Pick<
-        TransactionFilters,
-        'categoryIds' | 'categoryTypes' | 'labelIds' | 'cashflowBlock'
-    >,
-    categories: Category[],
-): RowTotalAmount {
-    const { categoryIds, categoryTypes, labelIds, cashflowBlock } = filters;
-    const narrowsByCategoryOrLabel =
-        categoryIds.length > 0 || labelIds.length > 0;
-    const narrowsByType = categoryTypes.length > 0;
-
-    if (!narrowsByCategoryOrLabel && !narrowsByType && !cashflowBlock) {
-        return wholeAmount;
-    }
-
-    const wantedCategoryIds = expandCategorySelection(categoryIds, categories);
-    const categoriesOfWantedTypes = categoriesOfTypes(
-        categoryTypes,
-        categories,
-    );
-
-    return (transaction) => {
-        if (!transaction.splits?.length) {
-            return transaction.amount;
-        }
-
-        if (cashflowBlock) {
-            return null;
-        }
-
-        const keepsEveryCategory =
-            !narrowsByCategoryOrLabel ||
-            transaction.label_ids?.some((id) => labelIds.includes(id));
-
-        return transaction.splits
-            .filter(
-                (line) =>
-                    (keepsEveryCategory ||
-                        wantedCategoryIds.has(line.category_id)) &&
-                    (!narrowsByType ||
-                        categoriesOfWantedTypes.has(line.category_id)),
-            )
-            .reduce((sum, line) => sum + line.amount, 0);
-    };
-}
-
-/**
  * A day's rows added up per currency, the way the server totals a day before
  * converting: each currency converts once, so its rows' rounding never adds
  * up to a cent the server's figure does not have.
  */
-export function sumPerCurrency(
-    transactions: Transaction[],
-    rowTotalAmount: RowTotalAmount = wholeAmount,
-): DatedAmount[] {
+export function sumPerCurrency(transactions: Transaction[]): DatedAmount[] {
     const sums = new Map<string, DatedAmount>();
 
     for (const transaction of transactions) {
         const currency = transaction.currency_code.toUpperCase();
         const sum = sums.get(currency);
-        const amount = rowTotalAmount(transaction) ?? transaction.amount;
 
         if (sum) {
-            sum.amount += amount;
+            sum.amount += transaction.amount;
         } else {
             sums.set(currency, {
-                amount,
+                amount: transaction.amount,
                 currency_code: currency,
                 transaction_date: transaction.transaction_date,
             });
@@ -284,27 +210,16 @@ export type DaySummaryOf = (date: string) => DaySummary;
 export function summarizeDay(
     transactions: Transaction[],
     amountInUserCurrency: AmountInUserCurrency,
-    rowTotalAmount: RowTotalAmount = wholeAmount,
 ): DaySummary {
     return {
         count: transactions.length,
-        total: sumDayTotal(
-            sumPerCurrency(transactions, rowTotalAmount),
-            amountInUserCurrency,
-        ),
+        total: sumDayTotal(sumPerCurrency(transactions), amountInUserCurrency),
     };
 }
 
 /** A row and what it adds to its day: a change to either moves the total. */
-function rowFingerprint(
-    transaction: Transaction,
-    rowTotalAmount: RowTotalAmount,
-): string {
-    const lines = transaction.splits
-        ?.map((line) => `${line.category_id}:${line.amount}`)
-        .join();
-
-    return `${transaction.id}|${transaction.currency_code}|${transaction.amount}|${rowTotalAmount(transaction) ?? lines}`;
+function rowFingerprint(transaction: Transaction): string {
+    return `${transaction.id}|${transaction.currency_code}|${transaction.amount}`;
 }
 
 /**
@@ -312,8 +227,7 @@ function rowFingerprint(
  * served the day's rows: a deleted row, an edited amount, a row moved in from
  * another day. Rows the page has not touched cancel out, so only the changed
  * ones need a rate; one in another currency leaves the total out, as a missing
- * rate does, and so does a changed row the page cannot value (see
- * `createRowTotalAmount`).
+ * rate does.
  *
  * @param served The day's rows as the server handed them over.
  * @param loaded The day's rows as the page holds them now.
@@ -323,7 +237,6 @@ export function reconcileDaySummary(
     served: Transaction[],
     loaded: Transaction[],
     userCurrency: string,
-    rowTotalAmount: RowTotalAmount = wholeAmount,
 ): DaySummary {
     // Served without a figure: the answer that carries one is still on its way.
     if (server === undefined && served.length > 0) {
@@ -331,23 +244,22 @@ export function reconcileDaySummary(
     }
 
     const count = (server?.count ?? 0) - served.length + loaded.length;
-    const fingerprint = (row: Transaction) =>
-        rowFingerprint(row, rowTotalAmount);
-    const servedKeys = new Set(served.map(fingerprint));
-    const loadedKeys = new Set(loaded.map(fingerprint));
-    const removed = served.filter((row) => !loadedKeys.has(fingerprint(row)));
-    const added = loaded.filter((row) => !servedKeys.has(fingerprint(row)));
+    const servedKeys = new Set(served.map(rowFingerprint));
+    const loadedKeys = new Set(loaded.map(rowFingerprint));
+    const removed = served.filter(
+        (row) => !loadedKeys.has(rowFingerprint(row)),
+    );
+    const added = loaded.filter((row) => !servedKeys.has(rowFingerprint(row)));
 
     const canMoveTotal = (row: Transaction) =>
-        row.currency_code.toUpperCase() === userCurrency.toUpperCase() &&
-        rowTotalAmount(row) !== null;
+        row.currency_code.toUpperCase() === userCurrency.toUpperCase();
 
     if (server?.total === null || ![...removed, ...added].every(canMoveTotal)) {
         return { count, total: { status: 'missing' } };
     }
 
     const addUp = (rows: Transaction[]) =>
-        rows.reduce((sum, row) => sum + (rowTotalAmount(row) ?? 0), 0);
+        rows.reduce((sum, row) => sum + row.amount, 0);
     const amount = (server?.total ?? 0) + addUp(added) - addUp(removed);
 
     return { count, total: { status: 'ready', amount } };

@@ -45,36 +45,13 @@ class TransactionAnalysisController extends Controller
 
         $transactions = Transaction::query()
             ->where('user_id', $user->id)
-            ->with(['account.bank', 'category', 'labels', 'splits.category'])
+            ->with(['account.bank', 'category', 'labels'])
             ->applyFilters($filters)
             ->get();
 
         $this->preloadExchangeRates($transactions, $currency);
 
-        $analysisTransactions = $this->effectiveTransactions($transactions, $currency);
-        $requestedCategoryIds = $filters['category_ids'] ?? [];
-        $includeUncategorized = in_array('uncategorized', $requestedCategoryIds, true);
-        $categoryIds = array_values(array_filter(
-            $requestedCategoryIds,
-            fn (string $categoryId): bool => $categoryId !== 'uncategorized',
-        ));
-        $categoryIds = $this->tree->expand($user->id, $categoryIds);
-
-        // A split parent enters the set through any one of its parts, so the
-        // postings are narrowed back down to the categories that were asked for.
-        // Not when a label filter is active, though: labels are ORed with
-        // categories, so the set deliberately holds transactions from outside
-        // the subtree and narrowing here would drop them from the breakdown
-        // while they still count towards the totals.
-        if ($requestedCategoryIds !== [] && empty($filters['label_ids'])) {
-            $analysisTransactions = $analysisTransactions
-                ->filter(fn (Transaction $transaction): bool => in_array($transaction->category_id, $categoryIds, true)
-                    || ($includeUncategorized && $transaction->category_id === null))
-                ->values();
-        }
-
-        $analysisTransactions = $this->postingsOfCategoryTypes($analysisTransactions, $filters);
-        $analysisTransactions = $this->postingsInCashflowBlock($analysisTransactions, $filters);
+        $analysisTransactions = $this->inCashflowBlock($this->inRequestedCategories($transactions, $filters, $user->id), $filters);
 
         $byCategory = $this->categoryBreakdown($analysisTransactions, $currency, $user->id, $this->drillParentId($filters));
         $byTag = $this->tagBreakdown($analysisTransactions, $currency);
@@ -100,40 +77,52 @@ class TransactionAnalysisController extends Controller
     }
 
     /**
-     * A split transaction enters a category type's list through any one of its
-     * lines, so the postings are narrowed back to the lines of those types, as
-     * the day totals and the CSV export narrow them.
+     * The transactions in the categories asked for, read the way PHP compares
+     * ids: byte for byte. The query already narrowed by category, but the
+     * database's collation ignores case and a filter left with no usable id
+     * narrows nothing there, so the breakdown keeps to what was asked for.
+     * Not when a label filter is active: labels are ORed with categories, so
+     * the set deliberately holds transactions from outside the subtree.
      *
-     * @param  Collection<int, Transaction>  $postings
+     * @param  Collection<int, Transaction>  $transactions
      * @param  array<string, mixed>  $filters
      * @return Collection<int, Transaction>
      */
-    private function postingsOfCategoryTypes(Collection $postings, array $filters): Collection
+    private function inRequestedCategories(Collection $transactions, array $filters, string $userId): Collection
     {
-        if (empty($filters['category_types'])) {
-            return $postings;
+        $requested = $filters['category_ids'] ?? [];
+
+        if ($requested === [] || ! empty($filters['label_ids'])) {
+            return $transactions;
         }
 
-        return $postings
-            ->filter(fn (Transaction $posting): bool => in_array($posting->category?->type?->value, $filters['category_types'], true))
+        $includeUncategorized = in_array('uncategorized', $requested, true);
+        $categoryIds = $this->tree->expand($userId, array_values(array_filter(
+            $requested,
+            fn (string $categoryId): bool => $categoryId !== 'uncategorized',
+        )));
+
+        return $transactions
+            ->filter(fn (Transaction $transaction): bool => in_array($transaction->category_id, $categoryIds, true)
+                || ($includeUncategorized && $transaction->category_id === null))
             ->values();
     }
 
     /**
-     * A split transaction enters a cashflow block's list through any one of
-     * its lines, so the postings are narrowed back to the ones in the block:
-     * the ones its cashflow figure counts. The CSV export narrows its rows
-     * through the same {@see CashflowBlockQuery::postingFilter()}.
+     * Under a cashflow block filter, the transactions
+     * {@see CashflowBlockQuery::blockFilter()} keeps: the ones the block's
+     * cashflow figure counts. The CSV export reads its rows through the same
+     * filter.
      *
-     * @param  Collection<int, Transaction>  $postings
+     * @param  Collection<int, Transaction>  $transactions
      * @param  array<string, mixed>  $filters
      * @return Collection<int, Transaction>
      */
-    private function postingsInCashflowBlock(Collection $postings, array $filters): Collection
+    private function inCashflowBlock(Collection $transactions, array $filters): Collection
     {
-        $inBlock = $this->blocks->postingFilter($filters);
+        $inBlock = $this->blocks->blockFilter($filters);
 
-        return $inBlock === null ? $postings : $postings->filter($inBlock)->values();
+        return $inBlock === null ? $transactions : $transactions->filter($inBlock)->values();
     }
 
     /**
@@ -164,7 +153,7 @@ class TransactionAnalysisController extends Controller
             'income' => $income,
             'expense' => $expense,
             'net' => $income - $expense,
-            'count' => $transactions->pluck('id')->unique()->count(),
+            'count' => $transactions->count(),
             'days' => $days,
             'average_expense_per_day' => $days > 0 ? intdiv($expense, $days) : $expense,
             // The day the series starts, so a monthly average can tell a whole
@@ -372,15 +361,11 @@ class TransactionAnalysisController extends Controller
                 'date' => $transaction->transaction_date->toDateString(),
                 'description' => $transaction->description,
                 'amount' => abs($this->convertTransactionAmount($transaction, $currency)),
-                'category' => $transaction->splits->isNotEmpty() ? [
-                    'name' => __('Split'),
-                    'color' => 'gray',
-                    'icon' => 'Split',
-                ] : ($transaction->category ? [
+                'category' => $transaction->category ? [
                     'name' => $transaction->category->name,
                     'color' => $transaction->category->color,
                     'icon' => $transaction->category->icon,
-                ] : null),
+                ] : null,
                 'account' => [
                     'name' => $transaction->account->name,
                     'bank' => $transaction->account->bank ? [

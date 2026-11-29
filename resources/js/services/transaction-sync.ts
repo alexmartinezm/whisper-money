@@ -28,13 +28,10 @@ export type UpdatedTransaction = ServerTransaction & {
     learned_rule?: LearnedRuleNotice | null;
 };
 
-/**
- * A split is made and undone through split() and unsplit(), never through an
- * update, so the lines of the old model are not part of it.
- */
+/** A split is made and undone through split() and unsplit(), never through an update. */
 export interface TransactionUpdateData extends Omit<
     Partial<Transaction>,
-    'splits' | 'split_parent_id' | 'split_siblings'
+    'split_parent_id' | 'split_siblings'
 > {
     label_ids?: string[];
 }
@@ -49,19 +46,12 @@ export type BulkTransactionUpdateData = TransactionUpdateData & {
 
 export type TransactionCreateData = Omit<
     Transaction,
-    | 'id'
-    | 'created_at'
-    | 'updated_at'
-    | 'splits'
-    | 'split_parent_id'
-    | 'split_siblings'
+    'id' | 'created_at' | 'updated_at' | 'split_parent_id' | 'split_siblings'
 >;
 
 export interface BulkUpdateResult {
     updated_count: number;
-    skipped_split_count: number;
     updated_ids: string[];
-    skipped_split_ids: string[];
     transactions: ServerTransaction[];
 }
 
@@ -72,7 +62,7 @@ export function transformTransactionFromServer(
     const label_ids = Array.isArray(serverLabels)
         ? serverLabels.map((label) => String((label as { id: unknown }).id))
         : [];
-    // Relations other than labels (including embedded splits) remain intact.
+    // Relations other than labels remain intact.
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { labels, ...rest } = data;
 
@@ -248,9 +238,6 @@ class TransactionSyncService {
             ...(data as unknown as BulkUpdateResult),
             updated_ids: Array.isArray(data.updated_ids)
                 ? data.updated_ids.map(String)
-                : [],
-            skipped_split_ids: Array.isArray(data.skipped_split_ids)
-                ? data.skipped_split_ids.map(String)
                 : [],
             transactions,
         };

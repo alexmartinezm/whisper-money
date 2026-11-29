@@ -14,28 +14,20 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Which block of a cashflow period each posting belongs to, and which
- * transactions the list shows for a block. A posting is an element of
- * `effectiveTransactions()`: an unsplit transaction, or one split line
- * carrying its parent's labels.
+ * Which block of a cashflow period each transaction belongs to, and which
+ * transactions the list shows for a block.
  *
- * - `saved` / `invested`: a posting in a Savings / Investment category that is
- *   not a set-aside account leg, exactly what the summary adds up as savings
- *   and investments.
- * - `fixed`, `variable`, `general`: an expense-side posting, by the expense
- *   type of the budgets tracking it, read the way the fork's budgets read a
- *   transaction ({@see BudgetTransactionService}): a label a budget tracks on
- *   the transaction claims all of it, otherwise each posting goes by its own
- *   category. Fixed wins an overlap with variable; what no budget tracks is
- *   general.
+ * - `saved` / `invested`: a transaction in a Savings / Investment category
+ *   that is not a set-aside account leg, exactly what the summary adds up as
+ *   savings and investments.
+ * - `fixed`, `variable`, `general`: an expense-side transaction, by the
+ *   expense type of the budgets tracking it, read the way the fork's budgets
+ *   read a transaction ({@see BudgetTransactionService}): a label a budget
+ *   tracks claims it, otherwise it goes by its category. Fixed wins an overlap
+ *   with variable; what no budget tracks is general.
  *
- * The per-posting classifier ({@see self::blockOf()}) adds up the figures, and
- * its SQL twin ({@see self::apply()}) filters the list; both share the tracked
- * ids. The SQL side works at transaction level: a transaction is listed under
- * a block when it, or any of its split lines, falls in it. So every posting
- * the figure counts belongs to a listed transaction, and a split transaction
- * is listed under each block one of its lines falls in, while only those lines
- * count towards each figure.
+ * The classifier ({@see self::blockOf()}) adds up the figures, and its SQL
+ * twin ({@see self::apply()}) filters the list; both share the tracked ids.
  *
  * @phpstan-type TrackedIds array{categories: array<int, string>, labels: array<int, string>}
  */
@@ -51,28 +43,27 @@ class CashflowBlockQuery
     public function __construct(private CategoryTree $tree) {}
 
     /**
-     * The block $posting falls in, or null when it is in none (income, a
-     * transfer, a set-aside account leg). Needs the posting's `category` and
-     * `account` loaded, and its `labels` only when the tracked ids include any
-     * label; a split line shares its parent's labels.
+     * The block $transaction falls in, or null when it is in none (income, a
+     * transfer, a set-aside account leg). Needs its `category` and `account`
+     * loaded, and its `labels` only when the tracked ids include any label.
      *
      * @param  array<string, TrackedIds>  $trackedByType  as {@see self::trackedIds()} returns it
      */
-    public function blockOf(Transaction $posting, array $trackedByType): ?CashflowBlock
+    public function blockOf(Transaction $transaction, array $trackedByType): ?CashflowBlock
     {
-        if ($posting->isExpenseSide()) {
-            return match ($this->expenseTypeOf($posting, $trackedByType)) {
+        if ($transaction->isExpenseSide()) {
+            return match ($this->expenseTypeOf($transaction, $trackedByType)) {
                 BudgetExpenseType::Fixed => CashflowBlock::Fixed,
                 BudgetExpenseType::Variable => CashflowBlock::Variable,
                 null => CashflowBlock::General,
             };
         }
 
-        if ($posting->isSetAsideAccountLeg()) {
+        if ($transaction->isSetAsideAccountLeg()) {
             return null;
         }
 
-        return match ($posting->categoryType()) {
+        return match ($transaction->categoryType()) {
             CategoryType::Savings => CashflowBlock::Saved,
             CategoryType::Investment => CashflowBlock::Invested,
             default => null,
@@ -80,16 +71,17 @@ class CashflowBlockQuery
     }
 
     /**
-     * What keeps a posting under the transactions page's cashflow block
+     * What keeps a transaction under the transactions page's cashflow block
      * filter, or null when $filters name no block. {@see self::apply()} lists
-     * a split transaction when any one of its lines is in the block, so whoever
-     * reads that list posting by posting (the analysis drawer, the CSV export)
-     * narrows it back to the postings in the block: the ones its figure counts.
+     * the rows its SQL puts in the block, and whoever adds that list up or
+     * writes it out (the analysis drawer, the CSV export) reads each row
+     * through {@see self::blockOf()} again, so it shows exactly what the
+     * block's figure counts.
      *
      * @param  array<string, mixed>  $filters  as {@see Transaction::scopeApplyFilters()} takes them
      * @return (Closure(Transaction): bool)|null
      */
-    public function postingFilter(array $filters): ?Closure
+    public function blockFilter(array $filters): ?Closure
     {
         if (empty($filters['cashflow_block'])) {
             return null;
@@ -101,12 +93,12 @@ class CashflowBlockQuery
             PeriodComparator::fromRequest(['from' => $filters['date_from'], 'to' => $filters['date_to']]),
         );
 
-        return fn (Transaction $posting): bool => $this->blockOf($posting, $tracked) === $block;
+        return fn (Transaction $transaction): bool => $this->blockOf($transaction, $tracked) === $block;
     }
 
     /**
-     * Narrow $query to the transactions with a posting in $block over $period,
-     * among the rows counting towards totals: the SQL twin of
+     * Narrow $query to the transactions in $block over $period, among the
+     * rows counting towards totals: the SQL twin of
      * {@see self::blockOf()}.
      *
      * The condition runs as an id subquery, so it composes with any other
@@ -128,9 +120,9 @@ class CashflowBlockQuery
         match ($block) {
             CashflowBlock::Saved => $rows->setAsideInto(CategoryType::Savings),
             CashflowBlock::Invested => $rows->setAsideInto(CategoryType::Investment),
-            CashflowBlock::Fixed => $this->whereHasExpensePosting($rows, $fixed, []),
-            CashflowBlock::Variable => $this->whereHasExpensePosting($rows, $variable, [$fixed]),
-            CashflowBlock::General => $this->whereHasExpensePosting($rows, null, [$fixed, $variable]),
+            CashflowBlock::Fixed => $this->whereExpenseTrackedBy($rows, $fixed, []),
+            CashflowBlock::Variable => $this->whereExpenseTrackedBy($rows, $variable, [$fixed]),
+            CashflowBlock::General => $this->whereExpenseTrackedBy($rows, null, [$fixed, $variable]),
         };
 
         // Wrapped in a derived table, which MySQL materializes, so a bulk
@@ -235,15 +227,15 @@ class CashflowBlockQuery
     }
 
     /**
-     * The expense type of the budgets tracking $posting, or null when none
-     * does. Fixed wins an overlap, so a posting is only ever counted once.
+     * The expense type of the budgets tracking $transaction, or null when
+     * none does. Fixed wins an overlap, so a row is only ever counted once.
      *
      * @param  array<string, TrackedIds>  $trackedByType
      */
-    private function expenseTypeOf(Transaction $posting, array $trackedByType): ?BudgetExpenseType
+    private function expenseTypeOf(Transaction $transaction, array $trackedByType): ?BudgetExpenseType
     {
         foreach ([BudgetExpenseType::Fixed, BudgetExpenseType::Variable] as $type) {
-            if ($this->isTrackedBy($posting, $trackedByType[$type->value])) {
+            if ($this->isTrackedBy($transaction, $trackedByType[$type->value])) {
                 return $type;
             }
         }
@@ -252,62 +244,50 @@ class CashflowBlockQuery
     }
 
     /**
-     * Rows with an expense-side posting that $trackedBy tracks (any
-     * expense-side posting when null) and none of $outrankedBy does: the SQL
-     * twin of {@see self::blockOf()} for the expense blocks, posting by
-     * posting. A label sits on the row and reaches every posting, so it is
-     * checked on the row; a category is checked on each posting, the row's own
-     * or a split line's. A split row with lines in several blocks matches
-     * each of them.
+     * Expense-side rows that $trackedBy tracks (any expense-side row when
+     * null) and none of $outrankedBy does: the SQL twin of
+     * {@see self::blockOf()} for the expense blocks. A row is tracked by a
+     * label it carries or by its category.
      *
      * @param  Builder<Transaction>  $rows
      * @param  TrackedIds|null  $trackedBy
      * @param  list<TrackedIds>  $outrankedBy  what the types that win an overlap track
      * @return Builder<Transaction>
      */
-    private function whereHasExpensePosting(Builder $rows, ?array $trackedBy, array $outrankedBy): Builder
+    private function whereExpenseTrackedBy(Builder $rows, ?array $trackedBy, array $outrankedBy): Builder
     {
+        $rows->expenseSide();
+
         foreach ($outrankedBy as $tracked) {
-            $rows->whereDoesntHave('labels', fn (Builder $labelQuery) => $labelQuery->whereIn('labels.id', $tracked['labels']));
+            $rows
+                ->whereDoesntHave('labels', fn (Builder $labelQuery) => $labelQuery->whereIn('labels.id', $tracked['labels']))
+                // Spelled out rather than as a negated whereIn(): an
+                // uncategorized row's `category_id IN (...)` is NULL, and
+                // negating NULL would drop it instead of keeping it.
+                ->where(fn (Builder $category) => $category
+                    ->whereNull('transactions.category_id')
+                    ->orWhereNotIn('transactions.category_id', $tracked['categories']));
         }
 
-        // Spelled out rather than as a negated whereIn(): an uncategorized
-        // row's `category_id IN (...)` is NULL, and negating NULL would drop it
-        // instead of keeping it.
-        $outranked = function (Builder $posting, string $categoryColumn) use ($outrankedBy): void {
-            foreach ($outrankedBy as $tracked) {
-                $posting->where(fn (Builder $category) => $category
-                    ->whereNull($categoryColumn)
-                    ->orWhereNotIn($categoryColumn, $tracked['categories']));
-            }
-        };
-
         if ($trackedBy === null) {
-            return $rows->expenseSide($outranked);
+            return $rows;
         }
 
         return $rows->where(fn (Builder $reached) => $reached
-            ->where(fn (Builder $byLabel) => $byLabel
-                ->whereHas('labels', fn (Builder $labelQuery) => $labelQuery->whereIn('labels.id', $trackedBy['labels']))
-                ->expenseSide($outranked))
-            ->orWhere(fn (Builder $byCategory) => $byCategory
-                ->expenseSide(function (Builder $posting, string $categoryColumn) use ($outranked, $trackedBy): void {
-                    $outranked($posting, $categoryColumn);
-                    $posting->whereIn($categoryColumn, $trackedBy['categories']);
-                })));
+            ->whereHas('labels', fn (Builder $labelQuery) => $labelQuery->whereIn('labels.id', $trackedBy['labels']))
+            ->orWhereIn('transactions.category_id', $trackedBy['categories']));
     }
 
     /**
-     * Whether $tracked reaches $posting: its category (a split line's own) is
-     * tracked, or the transaction carries a tracked label. Needs the posting's
-     * `labels` loaded when $tracked has any; a split line shares its parent's.
+     * Whether $tracked reaches $transaction: its category is tracked, or it
+     * carries a tracked label. Needs its `labels` loaded when $tracked has any.
      *
      * @param  TrackedIds  $tracked
      */
-    private function isTrackedBy(Transaction $posting, array $tracked): bool
+    private function isTrackedBy(Transaction $transaction, array $tracked): bool
     {
-        return in_array($posting->category_id, $tracked['categories'], true)
-            || ($tracked['labels'] !== [] && $posting->labels->pluck('id')->intersect($tracked['labels'])->isNotEmpty());
+        return in_array($transaction->category_id, $tracked['categories'], true)
+            || ($tracked['labels'] !== [] && $transaction->labels->pluck('id')->intersect($tracked['labels'])->isNotEmpty());
     }
 
     /**

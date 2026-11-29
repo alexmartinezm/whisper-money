@@ -9,7 +9,6 @@ use App\Models\BudgetPeriod;
 use App\Models\Category;
 use App\Models\Label;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Models\User;
 use App\Services\CashflowBlockQuery;
 use App\Services\Concerns\ConvertsTransactionCurrency;
@@ -19,9 +18,9 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
 
 /*
- * The fork's split lines in the cashflow block filter: a transaction is listed
- * under a block when it, or any of its split lines, falls in it, while each
- * block's figure counts only the postings in it.
+ * Split parts in the cashflow block filter: each part is a row of its own,
+ * listed under the block its own category and labels put it in, and each
+ * block's figure counts the rows listed under it.
  */
 
 beforeEach(function () {
@@ -46,30 +45,21 @@ function splitBlockBudget(Budget $budget): void
 }
 
 /**
- * An October transaction. With $lines it is split the old way, into lines with
- * no category of its own on the parent, one line per [category, amount].
+ * An October transaction, unsplit.
  *
- * @param  list<array{0: Category, 1: int}>  $lines
+ * @param  array<string, mixed>  $attributes
  */
-function splitBlockTransaction(?Category $category, int $amount, array $lines = [], ?Label $label = null, ?Account $account = null): Transaction
+function splitBlockTransaction(?Category $category, int $amount, ?Label $label = null, ?Account $account = null, string $date = '2026-10-10', array $attributes = []): Transaction
 {
     $transaction = Transaction::factory()->create([
         'user_id' => test()->user->id,
         'account_id' => ($account ?? test()->checking)->id,
         'category_id' => $category?->id,
-        'amount' => $lines === [] ? $amount : array_sum(array_column($lines, 1)),
+        'amount' => $amount,
         'currency_code' => 'EUR',
-        'transaction_date' => '2026-10-10',
+        'transaction_date' => $date,
+        ...$attributes,
     ]);
-
-    foreach (array_values($lines) as $position => [$lineCategory, $lineAmount]) {
-        TransactionSplit::factory()->create([
-            'transaction_id' => $transaction->id,
-            'category_id' => $lineCategory->id,
-            'amount' => $lineAmount,
-            'position' => $position,
-        ]);
-    }
 
     if ($label) {
         $transaction->labels()->attach($label);
@@ -79,8 +69,47 @@ function splitBlockTransaction(?Category $category, int $amount, array $lines = 
 }
 
 /**
- * A month of split and unsplit transactions over every block, with fixed and
- * variable budgets tracking categories and labels.
+ * An October transaction split into parts, one per [category, amount], each
+ * part carrying $label when one is given. Returns the parts, in that order.
+ *
+ * @param  list<array{0: Category, 1: int}>  $parts
+ * @return list<Transaction>
+ */
+function splitBlockParts(array $parts, ?Label $label = null, ?Account $account = null, string $date = '2026-10-10'): array
+{
+    $original = splitBlockTransaction(null, array_sum(array_column($parts, 1)), account: $account, date: $date);
+
+    return splitIntoParts($original, array_map(fn (array $part): array => [
+        'amount' => $part[1],
+        'category_id' => $part[0]->id,
+        'label_ids' => $label ? [$label->id] : [],
+    ], $parts))->all();
+}
+
+/**
+ * A split whose parts move money both ways, which the splitter refuses, built
+ * row by row: the parts point at the original, which is then soft-deleted.
+ * Returns the parts, in that order.
+ *
+ * @param  list<array{0: Category, 1: int}>  $parts
+ * @return list<Transaction>
+ */
+function splitBlockPartsByHand(array $parts, ?Label $label = null): array
+{
+    $original = splitBlockTransaction(null, array_sum(array_column($parts, 1)));
+    $made = array_map(
+        fn (array $part): Transaction => splitBlockTransaction($part[0], $part[1], $label, attributes: ['split_parent_id' => $original->id]),
+        $parts,
+    );
+    $original->deleteQuietly();
+
+    return $made;
+}
+
+/**
+ * A month of split parts and unsplit transactions over every block, with
+ * fixed and variable budgets tracking categories and labels. Each part is
+ * keyed by its split's name and its own category.
  *
  * @return array<string, Transaction>
  */
@@ -102,14 +131,19 @@ function seedSplitCashflowMonth(): array
     splitBlockBudget(Budget::factory()->monthly()->forLabels($holidays)->create(['user_id' => $userId]));
     splitBlockBudget(Budget::factory()->monthly()->catchAll()->create(['user_id' => $userId]));
 
+    $named = fn (string $split, array $names, array $parts): array => array_combine(
+        array_map(fn (string $name): string => "{$split}.{$name}", $names),
+        $parts,
+    );
+
     return [
-        'rent_and_shopping' => splitBlockTransaction(null, 0, [[$rent, -60000], [$shopping, -4000]]),
-        'savings_and_food' => splitBlockTransaction(null, 0, [[$savings, -10000], [$food, -2000]]),
-        'holiday_salary_and_shopping' => splitBlockTransaction(null, 0, [[$salary, 20000], [$shopping, -3000]], $holidays),
-        'subscription_food_and_shopping' => splitBlockTransaction(null, 0, [[$food, -1500], [$shopping, -500]], $subscriptions),
-        'rent_and_food' => splitBlockTransaction(null, 0, [[$rent, -1000], [$food, -1000]]),
-        'investments_and_shopping' => splitBlockTransaction(null, 0, [[$investments, -2000], [$shopping, -1000]]),
-        'savings_account_legs' => splitBlockTransaction(null, 0, [[$savings, 5000], [$investments, 3000]], account: test()->savingsAccount),
+        ...$named('rent_and_shopping', ['rent', 'shopping'], splitBlockParts([[$rent, -60000], [$shopping, -4000]])),
+        ...$named('savings_and_food', ['savings', 'food'], splitBlockParts([[$savings, -10000], [$food, -2000]])),
+        ...$named('holiday_salary_and_shopping', ['salary', 'shopping'], splitBlockPartsByHand([[$salary, 20000], [$shopping, -3000]], $holidays)),
+        ...$named('subscription_food_and_shopping', ['food', 'shopping'], splitBlockParts([[$food, -1500], [$shopping, -500]], $subscriptions)),
+        ...$named('rent_and_food', ['rent', 'food'], splitBlockParts([[$rent, -1000], [$food, -1000]])),
+        ...$named('investments_and_shopping', ['investments', 'shopping'], splitBlockParts([[$investments, -2000], [$shopping, -1000]])),
+        ...$named('savings_account_legs', ['savings', 'investments'], splitBlockParts([[$savings, 5000], [$investments, 3000]], account: test()->savingsAccount)),
         'rent' => splitBlockTransaction($rent, -80000),
         'food' => splitBlockTransaction($food, -5000),
         'uncategorized_out' => splitBlockTransaction(null, -600),
@@ -140,8 +174,8 @@ function splitSeededIds(array $seeded, string ...$names): array
 }
 
 /**
- * The postings the cashflow summary reads for the given transactions (a split
- * transaction as its lines), each with the amount it adds to a figure.
+ * The rows the cashflow summary reads among the given transactions, each with
+ * the amount it adds to a figure.
  *
  * @param  list<string>  $ids
  * @return Collection<int, array{posting: Transaction, amount: int}>
@@ -160,15 +194,16 @@ function cashflowPostingsOf(array $ids): Collection
          */
         public function read(Collection $transactions): Collection
         {
-            return $this->effectiveTransactions($transactions, 'EUR')
-                ->map(fn (Transaction $posting): array => ['posting' => $posting, 'amount' => $this->convertTransactionAmount($posting, 'EUR')]);
+            return $transactions
+                ->map(fn (Transaction $posting): array => ['posting' => $posting, 'amount' => $this->convertTransactionAmount($posting, 'EUR')])
+                ->values();
         }
     };
 
     return $reader->read(Transaction::query()
         ->whereIn('transactions.id', $ids)
         ->countingTowardsTotals()
-        ->with(['account', 'category', 'splits.category', 'labels:id'])
+        ->with(['account', 'category', 'labels:id'])
         ->get());
 }
 
@@ -183,33 +218,27 @@ function postingsInBlock(Collection $postings, CashflowBlock $block): Collection
     return $postings->filter(fn (array $row): bool => $blocks->blockOf($row['posting'], $tracked) === $block)->values();
 }
 
-test('a split transaction with a fixed line and a general line is listed under fixed and general, not variable', function () {
+test('each part of a split is listed under its own block, not under its sibling\'s', function () {
     $seeded = seedSplitCashflowMonth();
-    $id = $seeded['rent_and_shopping']->id;
+    $rentPart = $seeded['rent_and_shopping.rent']->id;
+    $shoppingPart = $seeded['rent_and_shopping.shopping']->id;
 
-    expect(idsListedInBlock(CashflowBlock::Fixed))->toContain($id)
-        ->and(idsListedInBlock(CashflowBlock::General))->toContain($id)
-        ->and(idsListedInBlock(CashflowBlock::Variable))->not->toContain($id);
+    expect(idsListedInBlock(CashflowBlock::Fixed))->toContain($rentPart)->not->toContain($shoppingPart)
+        ->and(idsListedInBlock(CashflowBlock::General))->toContain($shoppingPart)->not->toContain($rentPart)
+        ->and(idsListedInBlock(CashflowBlock::Variable))->not->toContain($rentPart)->not->toContain($shoppingPart);
 });
 
-test('a split transaction with a savings line is listed under saved', function () {
+test('each block lists every row that falls in it, each part on its own category and labels', function () {
     $seeded = seedSplitCashflowMonth();
 
-    expect(idsListedInBlock(CashflowBlock::Saved))->toBe(splitSeededIds($seeded, 'savings_and_food'))
-        ->and(idsListedInBlock(CashflowBlock::Variable))->toContain($seeded['savings_and_food']->id);
+    expect(idsListedInBlock(CashflowBlock::Fixed))->toBe(splitSeededIds($seeded, 'rent_and_shopping.rent', 'subscription_food_and_shopping.food', 'subscription_food_and_shopping.shopping', 'rent_and_food.rent', 'rent'))
+        ->and(idsListedInBlock(CashflowBlock::Variable))->toBe(splitSeededIds($seeded, 'savings_and_food.food', 'holiday_salary_and_shopping.shopping', 'rent_and_food.food', 'food'))
+        ->and(idsListedInBlock(CashflowBlock::General))->toBe(splitSeededIds($seeded, 'rent_and_shopping.shopping', 'investments_and_shopping.shopping', 'uncategorized_out', 'shopping_refund'))
+        ->and(idsListedInBlock(CashflowBlock::Saved))->toBe(splitSeededIds($seeded, 'savings_and_food.savings'))
+        ->and(idsListedInBlock(CashflowBlock::Invested))->toBe(splitSeededIds($seeded, 'investments_and_shopping.investments', 'to_investments'));
 });
 
-test('each block lists every transaction one of whose postings falls in it', function () {
-    $seeded = seedSplitCashflowMonth();
-
-    expect(idsListedInBlock(CashflowBlock::Fixed))->toBe(splitSeededIds($seeded, 'rent_and_shopping', 'subscription_food_and_shopping', 'rent_and_food', 'rent'))
-        ->and(idsListedInBlock(CashflowBlock::Variable))->toBe(splitSeededIds($seeded, 'savings_and_food', 'holiday_salary_and_shopping', 'rent_and_food', 'food'))
-        ->and(idsListedInBlock(CashflowBlock::General))->toBe(splitSeededIds($seeded, 'rent_and_shopping', 'investments_and_shopping', 'uncategorized_out', 'shopping_refund'))
-        ->and(idsListedInBlock(CashflowBlock::Saved))->toBe(splitSeededIds($seeded, 'savings_and_food'))
-        ->and(idsListedInBlock(CashflowBlock::Invested))->toBe(splitSeededIds($seeded, 'investments_and_shopping', 'to_investments'));
-});
-
-test('the SQL filter and the classifier agree on which transactions have a posting in each block', function () {
+test('the SQL filter and the classifier agree on which rows fall in each block', function () {
     $seeded = seedSplitCashflowMonth();
     $postings = cashflowPostingsOf(collect($seeded)->pluck('id')->all());
 
@@ -220,7 +249,7 @@ test('the SQL filter and the classifier agree on which transactions have a posti
     }
 });
 
-test('the postings in a block of its listed transactions add up to the block figure in the cashflow summary', function () {
+test('the rows listed under a block add up to the block figure in the cashflow summary', function () {
     seedSplitCashflowMonth();
 
     $summary = $this->getJson('/api/cashflow/summary?'.http_build_query(['from' => '2026-10-01', 'to' => '2026-10-31']))
@@ -241,7 +270,7 @@ test('the postings in a block of its listed transactions add up to the block fig
         ->and($summary['investments'])->toBe(2000 + 7000);
 });
 
-test('the block query and the classifier agree on a single split transaction', function () {
+test('the block query and the classifier agree on the parts of a single split', function () {
     $rent = splitBlockCategory(CategoryType::Expense);
     $food = splitBlockCategory(CategoryType::Expense);
     $shopping = splitBlockCategory(CategoryType::Expense);
@@ -249,18 +278,17 @@ test('the block query and the classifier agree on a single split transaction', f
     splitBlockBudget(Budget::factory()->monthly()->fixed()->forCategories($rent)->create(['user_id' => $this->user->id]));
     splitBlockBudget(Budget::factory()->monthly()->forCategories($food)->create(['user_id' => $this->user->id]));
 
-    $split = splitBlockTransaction(null, 0, [[$rent, -30000], [$shopping, -2000], [$savings, -5000]]);
+    $parts = collect(splitBlockParts([[$rent, -30000], [$shopping, -2000], [$savings, -5000]]));
 
     $blocks = app(CashflowBlockQuery::class);
     $period = PeriodComparator::fromRequest(['from' => '2026-10-01', 'to' => '2026-10-31']);
-    $tracked = $blocks->trackedIds($this->user->id, $period);
-    $postings = cashflowPostingsOf([$split->id]);
+    $postings = cashflowPostingsOf($parts->pluck('id')->all());
 
     foreach (CashflowBlock::cases() as $block) {
-        $listed = $blocks->apply(Transaction::query(), $block, $this->user->id, $period)->pluck('id')->all();
-        $classified = $postings->contains(fn (array $row): bool => $blocks->blockOf($row['posting'], $tracked) === $block);
+        $listed = $blocks->apply(Transaction::query(), $block, $this->user->id, $period)->pluck('id')->sort()->values()->all();
+        $classified = postingsInBlock($postings, $block)->pluck('posting.id')->sort()->values()->all();
 
-        expect($listed === [$split->id])->toBe($classified, "block {$block->value}");
+        expect($listed)->toBe($classified, "block {$block->value}");
     }
 
     expect(postingsInBlock($postings, CashflowBlock::Fixed)->sum('amount'))->toBe(-30000)
@@ -269,7 +297,7 @@ test('the block query and the classifier agree on a single split transaction', f
         ->and(postingsInBlock($postings, CashflowBlock::Variable))->toBeEmpty();
 });
 
-test('the analysis of a block counts only the split lines in it', function () {
+test('the analysis of a block counts the parts listed under it', function () {
     seedSplitCashflowMonth();
 
     $analysis = $this->getJson('/api/transactions/analysis?'.http_build_query([
@@ -279,40 +307,40 @@ test('the analysis of a block counts only the split lines in it', function () {
     ]))->assertOk();
 
     expect($analysis->json('summary.expense'))->toBe(60000 + 1500 + 500 + 1000 + 80000)
-        ->and($analysis->json('summary.count'))->toBe(4);
+        ->and($analysis->json('summary.count'))->toBe(5);
 });
 
-test('a select-all bulk edit over a block reaches the split transactions listed under it and nothing else', function () {
+test('a select-all bulk edit over a block reaches the parts listed under it and nothing else', function () {
     $seeded = seedSplitCashflowMonth();
     $note = 'Reviewed fixed costs';
-    $fixed = splitSeededIds($seeded, 'rent_and_shopping', 'subscription_food_and_shopping', 'rent_and_food', 'rent');
+    $fixed = splitSeededIds($seeded, 'rent_and_shopping.rent', 'subscription_food_and_shopping.food', 'subscription_food_and_shopping.shopping', 'rent_and_food.rent', 'rent');
 
     $this->patchJson(route('transactions.bulk-update'), [
         'filters' => ['cashflow_block' => 'fixed', 'date_from' => '2026-10-01', 'date_to' => '2026-10-31'],
         'notes' => $note,
-    ])->assertOk()->assertJsonPath('count', 4);
+    ])->assertOk()->assertJsonPath('count', 5);
 
     expect(Transaction::query()->where('notes', $note)->pluck('id')->sort()->values()->all())
         ->toBe($fixed)
         ->toBe(idsListedInBlock(CashflowBlock::Fixed));
 });
 
-test('a select-all category change over a block leaves the general transactions alone', function () {
+test('a select-all category change over a block recategorizes the parts listed under it and leaves the general rows alone', function () {
     $seeded = seedSplitCashflowMonth();
     $newCategory = splitBlockCategory(CategoryType::Expense);
     $food = $seeded['food']->category_id;
+    $fixed = splitSeededIds($seeded, 'rent_and_shopping.rent', 'subscription_food_and_shopping.food', 'subscription_food_and_shopping.shopping', 'rent_and_food.rent', 'rent');
 
     $response = $this->patchJson(route('transactions.bulk-update'), [
         'filters' => ['cashflow_block' => 'fixed', 'date_from' => '2026-10-01', 'date_to' => '2026-10-31'],
         'category_id' => $newCategory->id,
     ])->assertOk();
 
-    expect($response->json('updated_ids'))->toBe([$seeded['rent']->id])
-        ->and(collect($response->json('skipped_split_ids'))->sort()->values()->all())
-        ->toBe(splitSeededIds($seeded, 'rent_and_shopping', 'subscription_food_and_shopping', 'rent_and_food'))
+    expect(collect($response->json('updated_ids'))->sort()->values()->all())->toBe($fixed)
         ->and($seeded['uncategorized_out']->fresh()->category_id)->toBeNull()
         ->and($seeded['food']->fresh()->category_id)->toBe($food)
-        ->and(Transaction::query()->where('category_id', $newCategory->id)->pluck('id')->all())->toBe([$seeded['rent']->id]);
+        ->and($seeded['rent_and_shopping.shopping']->fresh()->category_id)->not->toBe($newCategory->id)
+        ->and(Transaction::query()->where('category_id', $newCategory->id)->pluck('id')->sort()->values()->all())->toBe($fixed);
 });
 
 /**
@@ -343,50 +371,48 @@ test('an uncategorized outflow carrying a fixed budget label is fixed on both fa
         ->and($summary['general_expense'])->toBe(0);
 });
 
-test('a split transaction on an archived account after its archive date is in no block', function () {
+test('the parts of a split on an archived account after its archive date are in no block', function () {
     $rent = splitBlockCategory(CategoryType::Expense);
     $shopping = splitBlockCategory(CategoryType::Expense);
     splitBlockBudget(Budget::factory()->monthly()->fixed()->forCategories($rent)->create(['user_id' => $this->user->id]));
     $archived = Account::factory()->create(['user_id' => $this->user->id, 'currency_code' => 'EUR', 'type' => AccountType::Checking, 'archived_at' => '2026-10-05']);
 
-    $split = splitBlockTransaction(null, 0, [[$rent, -30000], [$shopping, -2000]], account: $archived);
+    $partIds = collect(splitBlockParts([[$rent, -30000], [$shopping, -2000]], account: $archived))->pluck('id')->all();
 
     $summary = octoberCashflowSummary();
 
-    expect(cashflowPostingsOf([$split->id]))->toBeEmpty()
+    expect(cashflowPostingsOf($partIds))->toBeEmpty()
         ->and($summary['expense'])->toBe(0)
         ->and($summary['fixed_expense'])->toBe(0)
         ->and($summary['general_expense'])->toBe(0);
 
     foreach (CashflowBlock::cases() as $block) {
-        expect(idsListedInBlock($block))->not->toContain($split->id, "block {$block->value}");
+        expect(array_intersect(idsListedInBlock($block), $partIds))->toBe([], "block {$block->value}");
     }
 });
 
-test('a split transaction is listed under the blocks of its lines only when it is dated in the period', function () {
+test('a split part is listed under its block only when it is dated in the period', function () {
     $rent = splitBlockCategory(CategoryType::Expense);
     $shopping = splitBlockCategory(CategoryType::Expense);
     splitBlockBudget(Budget::factory()->monthly()->fixed()->forCategories($rent)->create(['user_id' => $this->user->id]));
 
-    $lines = [[$rent, -30000], [$shopping, -2000]];
-    $inPeriod = splitBlockTransaction(null, 0, $lines);
-    $lastDay = splitBlockTransaction(null, 0, $lines);
-    $lastDay->update(['transaction_date' => '2026-10-31']);
-    $before = splitBlockTransaction(null, 0, $lines);
-    $before->update(['transaction_date' => '2026-09-30']);
-    $after = splitBlockTransaction(null, 0, $lines);
-    $after->update(['transaction_date' => '2026-11-01']);
+    $parts = [[$rent, -30000], [$shopping, -2000]];
+    $inPeriod = splitBlockParts($parts);
+    $lastDay = splitBlockParts($parts, date: '2026-10-31');
+    splitBlockParts($parts, date: '2026-09-30');
+    splitBlockParts($parts, date: '2026-11-01');
 
-    $inside = collect([$inPeriod->id, $lastDay->id])->sort()->values()->all();
+    $insideFixed = collect([$inPeriod[0]->id, $lastDay[0]->id])->sort()->values()->all();
+    $insideGeneral = collect([$inPeriod[1]->id, $lastDay[1]->id])->sort()->values()->all();
     $blocks = app(CashflowBlockQuery::class);
     $period = PeriodComparator::fromRequest(['from' => '2026-10-01', 'to' => '2026-10-31']);
     $applied = fn (CashflowBlock $block): array => $blocks->apply(Transaction::query(), $block, $this->user->id, $period)
         ->pluck('id')->sort()->values()->all();
 
-    expect(idsListedInBlock(CashflowBlock::Fixed))->toBe($inside)
-        ->and(idsListedInBlock(CashflowBlock::General))->toBe($inside)
+    expect(idsListedInBlock(CashflowBlock::Fixed))->toBe($insideFixed)
+        ->and(idsListedInBlock(CashflowBlock::General))->toBe($insideGeneral)
         ->and(idsListedInBlock(CashflowBlock::Variable))->toBe([])
-        ->and($applied(CashflowBlock::Fixed))->toBe($inside)
-        ->and($applied(CashflowBlock::General))->toBe($inside)
+        ->and($applied(CashflowBlock::Fixed))->toBe($insideFixed)
+        ->and($applied(CashflowBlock::General))->toBe($insideGeneral)
         ->and($applied(CashflowBlock::Variable))->toBe([]);
 });

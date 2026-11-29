@@ -22,7 +22,6 @@ use App\Models\ExchangeRate;
 use App\Models\Label;
 use App\Models\SavingsGoal;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Models\User;
 use App\Services\BudgetManagementService;
 use Carbon\CarbonImmutable;
@@ -79,15 +78,15 @@ function syncWorld(): array
 
 /**
  * Posted through the real endpoint, so TransactionCreated fires and budget
- * assignment runs the way it does for a user typing one in. `splits` files it
- * under legacy split lines afterwards ({@see syncSplitIntoLines()}): the web
- * endpoints no longer write lines.
+ * assignment runs the way it does for a user typing one in. `splits` then
+ * splits it into those parts through the split endpoint, which soft-deletes
+ * the posted row.
  *
  * @param  array<string, mixed>  $attributes
  */
 function syncPostedTransaction(User $user, Account $account, array $attributes = []): Transaction
 {
-    $lines = $attributes['splits'] ?? null;
+    $parts = $attributes['splits'] ?? null;
     unset($attributes['splits']);
 
     $payload = array_merge([
@@ -104,27 +103,11 @@ function syncPostedTransaction(User $user, Account $account, array $attributes =
 
     $transaction = Transaction::query()->where('description', $payload['description'])->firstOrFail();
 
-    if ($lines !== null) {
-        syncSplitIntoLines($transaction, $lines);
+    if ($parts !== null) {
+        actingAs($user)->postJson(route('transactions.split.store', $transaction), ['splits' => $parts])->assertCreated();
     }
 
     return $transaction->fresh();
-}
-
-/**
- * File a transaction under legacy split lines, as the line editor did before
- * splits became parts: the lines, then a save that fires the update event the
- * budgets are reassigned on.
- *
- * @param  array<int, array{category_id: string, amount: int}>  $lines
- */
-function syncSplitIntoLines(Transaction $transaction, array $lines): void
-{
-    foreach (array_values($lines) as $position => $line) {
-        TransactionSplit::factory()->create([...$line, 'transaction_id' => $transaction->id, 'position' => $position]);
-    }
-
-    $transaction->touch();
 }
 
 /** The period that actually covers today, not whichever row comes back first. */
@@ -210,7 +193,7 @@ it('makes the sankey add up to what the summary reports', function () {
         ->and(collect($sankey['income_categories'])->sum('amount'))->toBe($summary['income']);
 })->group('sync');
 
-it('nets a refund against the category of a split line on every cashflow screen', function () {
+it('nets a refund against the category of a split part on every cashflow screen', function () {
     [$user, , $accounts, $categories] = syncWorld();
 
     // 60 groceries and 40 home in one split, then 80 back against home: home
@@ -296,10 +279,10 @@ it('keeps both screens agreeing while a split is made, redone and merged', funct
         ->and($transaction->fresh()->category_id)->toBe($categories['food']->id);
 })->group('sync');
 
-it('assigns split postings to the budget tracking their category, at the owner share', function () {
+it('assigns split parts to the budget tracking their category, at the owner share', function () {
     [$user, , $accounts, $categories] = syncWorld();
 
-    // The budget tracks the parent; the split posting lands on its child.
+    // The budget tracks the parent; the split part lands on its child.
     actingAs($user)->post(route('budgets.store'), [
         'name' => 'Food budget', 'period_type' => 'monthly', 'period_start_day' => 1,
         'rollover_type' => 'reset', 'allocated_amount' => 50000,
@@ -415,7 +398,7 @@ it('counts a savings-account inflow and a checking outflow as contributions alik
     expect($goal->fresh()->savedAmountInCents())->toBe(35000);
 })->group('sync');
 
-it('drills the analysis into sub-categories and keeps the descendant split posting', function () {
+it('drills the analysis into sub-categories and keeps the descendant split part', function () {
     [$user, , $accounts, $categories] = syncWorld();
 
     syncPostedTransaction($user, $accounts['own'], [

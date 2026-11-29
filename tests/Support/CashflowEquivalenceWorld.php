@@ -18,7 +18,6 @@ use App\Models\ExchangeRate;
 use App\Models\Label;
 use App\Models\Space;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Models\User;
 use App\Services\CashflowSummaryService;
 use Carbon\Carbon;
@@ -152,12 +151,18 @@ final class CashflowEquivalenceWorld
         $gone = $label('Gone');
         $untracked = $label('Untracked');
 
+        $splits = [];
+
         /**
+         * A row with $parts is a split: the row itself is the original, and
+         * {@see self::splitIntoParts()} replaces it with its parts once the
+         * budgets below hold what each period spent.
+         *
          * @param  string|null  $currency  null for the account's own; '' for none, which falls back to the account's
          * @param  list<Label>  $labels
-         * @param  list<array{0: Category, 1: int}>  $lines  split lines, in position order
+         * @param  list<array{0: Category, 1: int}>  $parts  the parts of a split, adding up to $amount
          */
-        $transaction = function (string $name, Account $on, ?Category $in, int $amount, string $date, ?string $currency = null, array $labels = [], array $lines = []) use ($id): Transaction {
+        $transaction = function (string $name, Account $on, ?Category $in, int $amount, string $date, ?string $currency = null, array $labels = [], array $parts = []) use ($id, &$splits): Transaction {
             $transaction = Transaction::factory()->plaintext()->create([
                 'id' => $id("transaction:{$name}"),
                 'user_id' => $on->user_id,
@@ -169,17 +174,12 @@ final class CashflowEquivalenceWorld
                 'transaction_date' => $date,
             ]);
 
-            foreach ($lines as $position => [$lineCategory, $lineAmount]) {
-                TransactionSplit::factory()->create([
-                    'transaction_id' => $transaction->id,
-                    'category_id' => $lineCategory->id,
-                    'amount' => $lineAmount,
-                    'position' => $position,
-                ]);
-            }
-
             foreach ($labels as $attached) {
                 $transaction->labels()->attach($attached);
+            }
+
+            if ($parts !== []) {
+                $splits[] = [$transaction, $parts, $labels];
             }
 
             return $transaction;
@@ -195,7 +195,7 @@ final class CashflowEquivalenceWorld
         // February: the previous period.
         $transaction('Feb salary', $checking, $salary, 250000, '2026-02-03');
         $febRent = $transaction('Feb rent', $checking, $rent, -95000, '2026-02-03');
-        $febSplit = $transaction('Feb food split', $checking, null, -12000, '2026-02-03', labels: [$holiday], lines: [[$groceries, -7000], [$dining, -5000]]);
+        $febSplit = $transaction('Feb food split', $checking, null, -12000, '2026-02-03', labels: [$holiday], parts: [[$groceries, -7000], [$dining, -5000]]);
         $transaction('Feb fun, no currency on a USD account', $dollars, $fun, -5099, '2026-02-03', currency: '');
         $transaction('Feb archived fun', $archived, $fun, -444, '2026-02-10');
         $transaction('Feb shopping refund', $checking, $shopping, 3000, '2026-02-20');
@@ -212,18 +212,17 @@ final class CashflowEquivalenceWorld
         $transaction('Mar pharmacy', $checking, $pharmacy, -999, '2026-03-01');
         $transaction('Mar salary', $checking, $salary, 260000, '2026-03-02');
         $transaction('Mar bonus', $checking, $bonus, 15001, '2026-03-02');
-        $marRentSplit = $transaction('Mar rent and sublet split', $checking, null, -40000, '2026-03-02', lines: [[$rent, -50000], [$salary, 10000]]);
-        $marHolidaySplit = $transaction('Mar groceries and savings split', $checking, null, -30000, '2026-03-03', labels: [$holiday], lines: [[$groceries, -10000], [$emergencyFund, -20000]]);
-        // Lines add up to -9999 against a -10001 parent: the last line takes the residue.
+        $marRentSplit = $transaction('Mar rent and sublet split', $checking, null, -40000, '2026-03-02', parts: [[$rent, -50000], [$salary, 10000]]);
+        $marHolidaySplit = $transaction('Mar groceries and savings split', $checking, null, -30000, '2026-03-03', labels: [$holiday], parts: [[$groceries, -10000], [$emergencyFund, -20000]]);
         // The Holiday label (tracked by a variable budget) claims the untracked
-        // shopping line; dining stays fixed, since fixed wins an overlap.
-        $transaction('Mar USD split with residue', $dollars, $shopping, -10001, '2026-03-04', labels: [$holiday], lines: [[$dining, -3333], [$fun, -3333], [$shopping, -3333]]);
+        // shopping part; dining stays fixed, since fixed wins an overlap.
+        $transaction('Mar USD split with residue', $dollars, $shopping, -10001, '2026-03-04', labels: [$holiday], parts: [[$dining, -3333], [$fun, -3333], [$shopping, -3335]]);
         $transaction('Mar archived groceries before archiving', $archived, $groceries, -1111, '2026-03-04');
         $transaction('Mar archived groceries on archive day', $archived, $groceries, -2222, '2026-03-05');
-        $transaction('Mar GBP 50% split', $sharedPounds, null, -5001, '2026-03-06', lines: [[$groceries, -2501], [$dining, -2500]]);
+        $transaction('Mar GBP 50% split', $sharedPounds, null, -5001, '2026-03-06', parts: [[$groceries, -2501], [$dining, -2500]]);
         $transaction('Mar groceries 33%', $thirdEuros, $groceries, -1001, '2026-03-07');
         $transaction('Mar fun 33%', $thirdEuros, $fun, -2999, '2026-03-07');
-        $transaction('Mar 33% split', $thirdEuros, null, -1003, '2026-03-07', lines: [[$shopping, -501], [$fun, -501]]);
+        $transaction('Mar 33% split', $thirdEuros, null, -1003, '2026-03-07', parts: [[$shopping, -501], [$fun, -502]]);
         $transaction('Mar shopping under a trashed label', $checking, $shopping, -2000, '2026-03-08', labels: [$gone, $untracked]);
         $transaction('Mar shopping refund', $checking, $shopping, 6500, '2026-03-08');
         $marSubscription = $transaction('Mar streaming subscription', $checking, $fun, -1299, '2026-03-08', labels: [$subscription]);
@@ -321,6 +320,10 @@ final class CashflowEquivalenceWorld
         $yearlyFun = $budget('Yearly fun', BudgetPeriodType::Yearly, BudgetExpenseType::Variable, categories: [$fun]);
         $period($yearlyFun, '2026-01-01', '2026-12-31', 60000, $marSubscription, 9000);
 
+        foreach ($splits as [$original, $parts, $labels]) {
+            self::splitIntoParts($original, $parts, $labels, fn (int $number): string => $id($names[$original->id]." part {$number}"));
+        }
+
         $archived->forceFill(['archived_at' => '2026-03-05 10:00:00'])->save();
         $trashed->delete();
         $oldCategory->delete();
@@ -333,6 +336,46 @@ final class CashflowEquivalenceWorld
             'names' => $names,
             'ids' => array_flip($names),
         ];
+    }
+
+    /**
+     * Replaces $original with its parts, as a split leaves them: one row per
+     * part on the original's account, date and currency, each carrying its
+     * labels; the original in the trash; and what budget periods had spent on
+     * it moved to the first part, so no period total changes. The parts are
+     * made last, so their ids sort after every other row of their day, as
+     * the parts of a real split do.
+     *
+     * @param  list<array{0: Category, 1: int}>  $parts
+     * @param  list<Label>  $labels
+     * @param  callable(int): string  $partId  the id of the part with that number, from 1
+     */
+    public static function splitIntoParts(Transaction $original, array $parts, array $labels, callable $partId): void
+    {
+        $made = [];
+
+        foreach ($parts as $position => [$category, $amount]) {
+            $part = Transaction::factory()->plaintext()->create([
+                'id' => $partId($position + 1),
+                'user_id' => $original->user_id,
+                'account_id' => $original->account_id,
+                'category_id' => $category->id,
+                'description' => $original->description,
+                'amount' => $amount,
+                'currency_code' => $original->currency_code,
+                'transaction_date' => $original->transaction_date,
+                'split_parent_id' => $original->id,
+            ]);
+
+            foreach ($labels as $attached) {
+                $part->labels()->attach($attached);
+            }
+
+            $made[] = $part;
+        }
+
+        BudgetTransaction::query()->where('transaction_id', $original->id)->update(['transaction_id' => $made[0]->id]);
+        $original->delete();
     }
 
     /**

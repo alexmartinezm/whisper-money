@@ -97,12 +97,7 @@ function categoriesFor(
     known: readonly Category[],
 ): Category[] {
     const byId = new Map(known.map((category) => [category.id, category]));
-    const named = rows.flatMap((row) => [
-        row.category,
-        ...row.splits.map((line) => line.category),
-    ]);
-
-    for (const category of named) {
+    for (const { category } of rows) {
         if (category && !byId.has(category.id)) {
             byId.set(category.id, {
                 id: category.id,
@@ -424,15 +419,13 @@ export function TransactionList({
         () => categoriesFor(rows, sdk.categories),
         [rows, sdk.categories],
     );
-    const held = useMemo(() => {
-        const categoryById = new Map(
-            categories.map((category) => [category.id, category]),
-        );
-
-        return rows
-            .map((row) => toHeldTransaction(row, sdk.accounts, categoryById))
-            .sort(compareNewestFirst);
-    }, [rows, sdk.accounts, categories]);
+    const held = useMemo(
+        () =>
+            rows
+                .map((row) => toHeldTransaction(row, sdk.accounts))
+                .sort(compareNewestFirst),
+        [rows, sdk.accounts],
+    );
     const daySummaryOf = useInMemoryDaySummaries(held);
     const labels = useMemo(
         () => labelsFor(rows, sdk.labels),

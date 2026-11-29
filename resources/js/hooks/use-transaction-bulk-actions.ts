@@ -56,20 +56,7 @@ interface TransactionBulkActionsOptions {
     onTransactionsChanged?: () => void;
 }
 
-/** A split transaction is filed under its lines, so a bulk category skips it. */
-function categoryEditOutcome(result: BulkUpdateResult): string {
-    return result.skipped_split_count > 0
-        ? __(
-              'Updated :updated transactions; skipped :skipped split transactions',
-              {
-                  updated: result.updated_count,
-                  skipped: result.skipped_split_count,
-              },
-          )
-        : labelsEditOutcome(result);
-}
-
-function labelsEditOutcome(result: BulkUpdateResult): string {
+function bulkEditOutcome(result: BulkUpdateResult): string {
     return __('Updated :count transactions', { count: result.updated_count });
 }
 
@@ -339,7 +326,7 @@ export function useTransactionBulkActions({
     async function handleBulkCategoryChange(categoryId: string | null) {
         const updated = await applyBulkEdit(
             { category_id: categoryId },
-            { describe: categoryEditOutcome, alwaysAnnounce: true },
+            { describe: bulkEditOutcome, alwaysAnnounce: true },
             {
                 log: 'Failed to update transactions:',
                 toast: __('Failed to update transactions'),
@@ -356,7 +343,7 @@ export function useTransactionBulkActions({
     ) {
         const updated = await applyBulkEdit(
             changes,
-            { describe: labelsEditOutcome },
+            { describe: bulkEditOutcome },
             {
                 log: 'Failed to update transactions with labels:',
                 toast: __('Failed to update transactions with labels'),

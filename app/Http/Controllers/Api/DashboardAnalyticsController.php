@@ -14,7 +14,6 @@ use App\Services\ExchangeRateService;
 use App\Services\LoanAmortizationService;
 use App\Services\NetWorthAnalyticsService;
 use App\Services\PeriodComparator;
-use App\Services\Transactions\EffectiveTransactionPostings;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -26,7 +25,6 @@ class DashboardAnalyticsController extends Controller
         private LoanAmortizationService $loanAmortizationService,
         private CategorySpendingService $categorySpendingService,
         private NetWorthAnalyticsService $netWorth,
-        private EffectiveTransactionPostings $postings,
     ) {}
 
     public function netWorth(Request $request): JsonResponse
@@ -178,23 +176,12 @@ class DashboardAnalyticsController extends Controller
 
     /**
      * Signed sum of the user's transactions in the range whose category is of the
-     * given type: income comes out positive, expenses negative.
+     * given type: income comes out positive, expenses negative. Each amount is
+     * weighed by the owner's share of the account it sits on.
      */
     private function sumByCategoryType(CategoryType $type, Carbon $from, Carbon $to): int
     {
-        return $this->sumOfType($this->ownedPostings($from, $to), $type);
-    }
-
-    /**
-     * Every posting in the range, already weighed by the owner's share of the
-     * account it sits on. A split transaction contributes its postings, so the
-     * categories the user actually filed the money under are the ones counted.
-     *
-     * @return list<array{type: ?CategoryType, amount: int}>
-     */
-    private function ownedPostings(Carbon $from, Carbon $to): array
-    {
-        $transactions = Transaction::query()
+        return (int) Transaction::query()
             ->where('transactions.user_id', request()->user()->id)
             ->whereBetween('transactions.transaction_date', [$from, $to])
             // The join carries the ownership percentage without a second query,
@@ -203,37 +190,10 @@ class DashboardAnalyticsController extends Controller
             ->joinOwningAccount()
             ->withoutArchivedAccountActivity()
             ->select('transactions.*', 'accounts.ownership_percentage')
-            ->with(['category', 'splits.category'])
-            ->get();
-
-        $postings = [];
-
-        foreach ($transactions as $transaction) {
-            foreach ($this->postings->forTransaction($transaction) as $posting) {
-                $postings[] = [
-                    'type' => $posting->category?->type,
-                    'amount' => Account::shareOf($posting->amount, $transaction->ownership_percentage),
-                ];
-            }
-        }
-
-        return $postings;
-    }
-
-    /**
-     * @param  list<array{type: ?CategoryType, amount: int}>  $postings
-     */
-    private function sumOfType(array $postings, CategoryType $type): int
-    {
-        $total = 0;
-
-        foreach ($postings as $posting) {
-            if ($posting['type'] === $type) {
-                $total += $posting['amount'];
-            }
-        }
-
-        return $total;
+            ->with(['category'])
+            ->get()
+            ->filter(fn (Transaction $transaction): bool => $transaction->category?->type === $type)
+            ->sum(fn (Transaction $transaction): int => Account::shareOf($transaction->amount, $transaction->ownership_percentage));
     }
 
     /**

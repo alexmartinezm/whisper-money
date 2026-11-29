@@ -39,12 +39,8 @@ class CategorizeTransaction extends WriteTool
             ? $this->categoryInSpace($request, $space)->id
             : null;
 
-        $result = DB::transaction(function () use ($transaction, $categoryId): Transaction|Response {
+        $categorized = DB::transaction(function () use ($transaction, $categoryId): Transaction {
             $locked = Transaction::query()->whereKey($transaction->id)->lockForUpdate()->firstOrFail();
-
-            if ($locked->splits()->exists()) {
-                return Response::error('This transaction is still split into lines the old way, so its category belongs to those lines until it is converted to the new split model.');
-            }
 
             $locked->category_id = $categoryId;
             $locked->category_source = $categoryId === null ? null : CategorySource::Manual;
@@ -55,10 +51,6 @@ class CategorizeTransaction extends WriteTool
             return $locked;
         });
 
-        if ($result instanceof Response) {
-            return $result;
-        }
-
-        return $this->json(['transaction' => $this->presentTransaction($result->refresh())]);
+        return $this->json(['transaction' => $this->presentTransaction($categorized->refresh())]);
     }
 }

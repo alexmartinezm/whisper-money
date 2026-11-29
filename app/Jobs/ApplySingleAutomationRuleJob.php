@@ -37,8 +37,7 @@ class ApplySingleAutomationRuleJob implements ShouldQueue
         $query = Transaction::query()
             ->where('user_id', $rule->user_id)
             ->whereIn('id', $this->transactionIds)
-            ->whereNull('description_iv')
-            ->whereDoesntHave('splits');
+            ->whereNull('description_iv');
 
         $total = $query->count();
         $this->updateProgress(status: 'processing', processed: 0, total: $total, applied: 0, updated: 0);
@@ -47,7 +46,7 @@ class ApplySingleAutomationRuleJob implements ShouldQueue
         $applied = 0;
         $changed = 0;
 
-        $query->with(['account.bank', 'category', 'labels', 'splits'])
+        $query->with(['account.bank', 'category', 'labels'])
             ->chunkById(100, function ($transactions) use ($service, $rule, $total, &$processed, &$applied, &$changed) {
                 $changed += $service->applyRuleActionsToTransactions($transactions, $rule, $this->onlyUncategorized);
                 $applied += $transactions->count();

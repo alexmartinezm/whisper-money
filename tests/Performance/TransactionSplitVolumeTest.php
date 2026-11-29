@@ -8,7 +8,6 @@ use App\Models\Category;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\CategorySpendingService;
-use App\Services\Transactions\EffectiveTransactionPostings;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -60,7 +59,7 @@ function measureRepeatedSplitVolumePath(Closure $callback, int $runs = 3): array
     ];
 }
 
-it('measures representative effective split posting volume with exact accounting', function () {
+it('measures category spending over a representative volume of split parts with exact accounting', function () {
     $from = Carbon::parse('2026-01-01');
     $to = Carbon::parse('2026-12-31');
     $timestamp = Carbon::parse('2026-06-15 12:00:00');
@@ -103,9 +102,8 @@ it('measures representative effective split posting volume with exact accounting
     ])->values();
 
     $transactionRows = [];
-    $splitRows = [];
     $expectedEffectiveAmount = 0;
-    $expectedPostingCount = 10_000;
+    $expectedRowCount = 10_000;
     $expectedByCategory = $categories->mapWithKeys(fn (Category $category): array => [$category->id => 0])->all();
     $rootByCategory = $categories->mapWithKeys(fn (Category $category): array => [
         $category->id => $category->parent_id ?? $category->id,
@@ -117,15 +115,6 @@ it('measures representative effective split posting volume with exact accounting
             $transactionRows = [];
         }
     };
-    $flushSplits = function () use (&$splitRows, $flushTransactions): void {
-        $flushTransactions();
-
-        if ($splitRows !== []) {
-            DB::table('transaction_splits')->insert($splitRows);
-            $splitRows = [];
-        }
-    };
-
     for ($index = 0; $index < 10_000; $index++) {
         $amount = $index % 20 === 0 ? 500 : -(1_000 + ($index % 400));
         $categoryId = $categories[$index % $categories->count()]->id;
@@ -153,57 +142,55 @@ it('measures representative effective split posting volume with exact accounting
     }
     $flushTransactions();
 
+    // 2,000 splits: the original in the trash, and its two to five parts as
+    // rows of their own, each in its own category.
+    $row = fn (string $id, int $index, int $amount, array $attributes): array => [
+        'id' => $id,
+        'user_id' => $user->id,
+        'space_id' => $user->current_space_id,
+        'account_id' => $index % 5 === 0 ? $secondaryAccount->id : $account->id,
+        'category_id' => null,
+        'split_parent_id' => null,
+        'description' => "Benchmark split {$index}",
+        'description_iv' => null,
+        'transaction_date' => $timestamp->toDateString(),
+        'amount' => $amount,
+        'currency_code' => 'EUR',
+        'source' => TransactionSource::ManuallyCreated->value,
+        'created_at' => $timestamp,
+        'updated_at' => $timestamp,
+        'deleted_at' => null,
+        ...$attributes,
+    ];
+    $originalRows = [];
+    $partRows = [];
+
     for ($index = 0; $index < 2_000; $index++) {
-        $transactionId = (string) Str::uuid();
-        $lineCount = 2 + ($index % 4);
+        $originalId = (string) Str::uuid();
+        $partCount = 2 + ($index % 4);
         $amount = $index % 20 === 0 ? 700 : -(2_000 + ($index % 500));
         $expectedEffectiveAmount += $amount;
-        $expectedPostingCount += $lineCount;
-        $transactionRows[] = [
-            'id' => $transactionId,
-            'user_id' => $user->id,
-            'space_id' => $user->current_space_id,
-            'account_id' => $index % 5 === 0 ? $secondaryAccount->id : $account->id,
-            'category_id' => null,
-            'description' => "Benchmark split {$index}",
-            'description_iv' => null,
-            'transaction_date' => $timestamp->toDateString(),
-            'amount' => $amount,
-            'currency_code' => 'EUR',
-            'source' => TransactionSource::ManuallyCreated->value,
-            'created_at' => $timestamp,
-            'updated_at' => $timestamp,
-        ];
+        $expectedRowCount += $partCount;
+        $originalRows[] = $row($originalId, $index, $amount, ['deleted_at' => $timestamp]);
 
-        $baseAmount = intdiv($amount, $lineCount);
+        $baseAmount = intdiv($amount, $partCount);
         $allocated = 0;
-        for ($position = 0; $position < $lineCount; $position++) {
-            $lineAmount = $position === $lineCount - 1
+        for ($position = 0; $position < $partCount; $position++) {
+            $partAmount = $position === $partCount - 1
                 ? $amount - $allocated
                 : $baseAmount;
             $categoryId = $categories[($index + $position) % $categories->count()]->id;
-            $allocated += $lineAmount;
-            $expectedByCategory[$categoryId] += $lineAmount;
-            $splitRows[] = [
-                'id' => (string) Str::uuid(),
-                'transaction_id' => $transactionId,
-                'category_id' => $categoryId,
-                'amount' => $lineAmount,
-                'position' => $position,
-                'created_at' => $timestamp,
-                'updated_at' => $timestamp,
-            ];
-        }
-
-        if (count($transactionRows) === 500) {
-            $flushTransactions();
-        }
-        if (count($splitRows) >= 500) {
-            $flushSplits();
+            $allocated += $partAmount;
+            $expectedByCategory[$categoryId] += $partAmount;
+            $partRows[] = $row((string) Str::uuid(), $index, $partAmount, ['category_id' => $categoryId, 'split_parent_id' => $originalId]);
         }
     }
-    $flushTransactions();
-    $flushSplits();
+
+    foreach ([$originalRows, $partRows] as $rows) {
+        foreach (array_chunk($rows, 500) as $chunk) {
+            DB::table('transactions')->insert($chunk);
+        }
+    }
 
     Transaction::factory()->plaintext()->create([
         'user_id' => $user->id,
@@ -231,19 +218,15 @@ it('measures representative effective split posting volume with exact accounting
 
     $categorySpending = measureRepeatedSplitVolumePath(fn () => app(CategorySpendingService::class)
         ->forPeriod($user->id, $from, $to));
-    $dashboardPostings = measureRepeatedSplitVolumePath(function () use ($user, $from, $to) {
-        $transactions = Transaction::query()
-            ->where('user_id', $user->id)
-            ->whereBetween('transaction_date', [$from, $to])
-            ->with(['category', 'splits.category'])
-            ->get();
 
-        return app(EffectiveTransactionPostings::class)->forTransactions($transactions);
-    });
-
-    $actualByCategory = $dashboardPostings['result']
-        ->groupBy('categoryId')
-        ->map(fn ($postings): int => $postings->sum('amount'))
+    $actualByCategory = Transaction::query()
+        ->where('user_id', $user->id)
+        ->whereBetween('transaction_date', [$from, $to])
+        ->toBase()
+        ->selectRaw('category_id, sum(amount) as total')
+        ->groupBy('category_id')
+        ->pluck('total', 'category_id')
+        ->map(fn (mixed $total): int => (int) $total)
         ->sortKeys()
         ->all();
     $actualByRoot = $categorySpending['result']
@@ -251,22 +234,18 @@ it('measures representative effective split posting volume with exact accounting
         ->sortKeys()
         ->all();
 
-    expect(Transaction::query()->where('user_id', $user->id)->whereBetween('transaction_date', [$from, $to])->count())->toBe(12_000)
-        ->and($dashboardPostings['result'])->toHaveCount($expectedPostingCount)
-        ->and($dashboardPostings['result']->sum('amount'))->toBe($expectedEffectiveAmount)
+    expect(Transaction::query()->where('user_id', $user->id)->whereBetween('transaction_date', [$from, $to])->count())->toBe($expectedRowCount)
+        ->and(Transaction::onlyTrashed()->where('user_id', $user->id)->count())->toBe(2_000)
         ->and($actualByCategory)->toBe(collect($expectedByCategory)->sortKeys()->all())
         ->and($categorySpending['result']->sum('amount'))->toBe(-$expectedEffectiveAmount)
         ->and($actualByRoot)->toBe($expectedByRoot)
-        ->and($categorySpending['queries'])->toBeLessThanOrEqual(6)
-        ->and($dashboardPostings['queries'])->toBeLessThanOrEqual(4);
+        ->and($categorySpending['queries'])->toBeLessThanOrEqual(6);
 
     fwrite(STDERR, json_encode([
         'transaction_split_volume' => [
-            'transactions' => 12_000,
-            'split_parents' => 2_000,
-            'effective_postings' => $expectedPostingCount,
+            'transactions' => $expectedRowCount,
+            'split_originals' => 2_000,
             'category_spending' => Arr::except($categorySpending, ['result']),
-            'dashboard_postings' => Arr::except($dashboardPostings, ['result']),
         ],
     ], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT).PHP_EOL);
 });

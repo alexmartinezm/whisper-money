@@ -16,36 +16,20 @@ export interface SplitDraft {
     labelIds: string[];
 }
 
-type SplitCandidate = Pick<
-    Transaction,
-    'amount' | 'split_parent_id' | 'splits'
->;
-
 /**
  * A transaction can be split when it moved some money and is not already one
  * part of a split — parts are not split again, they are merged back first.
- * One still split the old way (lines) cannot be split either until it is
- * converted into parts.
  */
-export function canSplit(transaction: SplitCandidate): boolean {
-    return (
-        transaction.amount !== 0 &&
-        !isSplitPart(transaction) &&
-        !hasLegacySplitLines(transaction)
-    );
+export function canSplit(
+    transaction: Pick<Transaction, 'amount' | 'split_parent_id'>,
+): boolean {
+    return transaction.amount !== 0 && !isSplitPart(transaction);
 }
 
 export function isSplitPart(
     transaction: Pick<Transaction, 'split_parent_id'>,
 ): boolean {
     return Boolean(transaction.split_parent_id);
-}
-
-/** Split the old way: one row whose lines carry the categories. */
-export function hasLegacySplitLines(
-    transaction: Pick<Transaction, 'splits'>,
-): boolean {
-    return (transaction.splits?.length ?? 0) > 0;
 }
 
 /**

@@ -4,7 +4,6 @@ namespace App\Http\Resources\V1;
 
 use App\Models\Label;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -12,11 +11,9 @@ use Illuminate\Http\Resources\Json\JsonResource;
  * A transaction: money that moved in or out of an account, synced from the
  * bank, imported from a file or recorded by hand. Amounts are in minor units.
  *
- * One part of a split carries the `split_parent_id` its siblings share; a
- * transaction still split the old way keeps its lines nested under `splits`
- * until it is converted. Fields still encrypted on
- * the device are empty, as the CSV export writes them: the server cannot read
- * them, and ciphertext is not text.
+ * One part of a split carries the `split_parent_id` its siblings share.
+ * Fields still encrypted on the device are empty, as the CSV export writes
+ * them: the server cannot read them, and ciphertext is not text.
  *
  * @mixin Transaction
  */
@@ -27,7 +24,7 @@ class TransactionResource extends JsonResource
      *
      * @var list<string>
      */
-    public const array Relations = ['account:id,name,name_iv', 'category:id,name', 'labels:id,name', 'splits.category:id,name'];
+    public const array Relations = ['account:id,name,name_iv', 'category:id,name', 'labels:id,name'];
 
     /**
      * @return array<string, mixed>
@@ -55,15 +52,6 @@ class TransactionResource extends JsonResource
             'debtor_name' => $this->debtor_name,
             'notes' => $this->notes_iv === null ? $this->notes : '',
             'split_parent_id' => $this->split_parent_id,
-            'splits' => $this->splits
-                ->map(fn (TransactionSplit $split): array => [
-                    'id' => $split->id,
-                    'category' => $split->category === null ? null : ['id' => $split->category->id, 'name' => $split->category->name],
-                    'amount' => $split->amount,
-                    'position' => $split->position,
-                ])
-                ->values()
-                ->all(),
             'created_at' => $this->created_at?->toIso8601String(),
         ];
     }

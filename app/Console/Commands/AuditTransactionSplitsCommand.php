@@ -5,8 +5,6 @@ namespace App\Console\Commands;
 use App\Enums\CategoryType;
 use App\Models\Transaction;
 use Illuminate\Console\Command;
-use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -45,24 +43,19 @@ class AuditTransactionSplitsCommand extends Command
 
     /**
      * Every transaction with lines, live or trashed, and every orphan line.
-     * Given a user, only that user's transactions and their lines: an orphan
-     * line has no owner left, so it is only looked for without one.
      *
      * @return array{parents_reviewed: int, lines_reviewed: int, anomaly_count: int, anomalies: list<array{code: string, id: string}>}
      */
-    public function audit(?string $userId = null): array
+    private function audit(): array
     {
         $anomalies = [];
         $parentsReviewed = 0;
-        $linesReviewed = (int) DB::table('transaction_splits')
-            ->when($userId !== null, fn (QueryBuilder $lines) => $lines->whereIn('transaction_id', DB::table('transactions')->where('user_id', $userId)->select('id')))
-            ->count();
+        $linesReviewed = DB::table('transaction_splits')->count();
 
         Transaction::query()
             ->withTrashed()
-            ->whereHas('splits')
-            ->when($userId !== null, fn (Builder $transactions) => $transactions->where('user_id', $userId))
-            ->with(['splits', 'splits.category' => fn ($query) => $query->withTrashed()])
+            ->whereHas('legacySplitLines')
+            ->with(['legacySplitLines', 'legacySplitLines.category' => fn ($query) => $query->withTrashed()])
             ->chunkById(200, function ($transactions) use (&$anomalies, &$parentsReviewed): void {
                 foreach ($transactions as $transaction) {
                     $parentsReviewed++;
@@ -70,9 +63,7 @@ class AuditTransactionSplitsCommand extends Command
                 }
             });
 
-        $orphanedLineIds = $userId === null ? $this->orphanedLineIds() : collect();
-
-        foreach ($orphanedLineIds as $orphanedLineId) {
+        foreach ($this->orphanedLineIds() as $orphanedLineId) {
             $this->check(true, 'parent_missing', (string) $orphanedLineId, $anomalies);
         }
 
@@ -93,7 +84,7 @@ class AuditTransactionSplitsCommand extends Command
      */
     private function checkParent(Transaction $transaction, array &$anomalies): void
     {
-        $splits = $transaction->splits;
+        $splits = $transaction->legacySplitLines;
         $this->check(count($splits) < 2, 'parent_has_fewer_than_two_lines', $transaction->id, $anomalies);
         $this->check((int) $splits->sum('amount') !== $transaction->amount, 'split_sum_mismatch', $transaction->id, $anomalies);
         $this->check($splits->contains(fn ($split): bool => $split->amount === 0), 'split_amount_zero', $transaction->id, $anomalies);

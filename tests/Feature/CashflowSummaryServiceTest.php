@@ -5,7 +5,6 @@ use App\Models\Account;
 use App\Models\Category;
 use App\Models\ExchangeRate;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Models\User;
 use App\Services\CashflowSummaryService;
 use App\Services\PeriodComparator;
@@ -105,14 +104,10 @@ it('counts a split transaction under its parts', function () {
     Transaction::query()->whereKey($transaction->id)->update(['category_id' => null]);
 
     $groceries = Category::factory()->create(['user_id' => $user->id, 'type' => CategoryType::Expense]);
-    foreach ([-6000, -4000] as $position => $part) {
-        TransactionSplit::factory()->create([
-            'transaction_id' => $transaction->id,
-            'category_id' => $groceries->id,
-            'amount' => $part,
-            'position' => $position,
-        ]);
-    }
+    splitIntoParts($transaction->fresh(), [
+        ['amount' => -6000, 'category_id' => $groceries->id],
+        ['amount' => -4000, 'category_id' => $groceries->id],
+    ]);
 
     expect(thisMonthsSummary($user)['expense'])->toBe(10000);
 });
@@ -137,18 +132,13 @@ it('charges a shared account its ownership share once on a split transaction', f
 
     $make($expense->id);
 
-    $split = $make(null);
-    foreach ([-5000, -5000] as $position => $part) {
-        TransactionSplit::factory()->create([
-            'transaction_id' => $split->id,
-            'category_id' => $expense->id,
-            'amount' => $part,
-            'position' => $position,
-        ]);
-    }
+    splitIntoParts($make(null), [
+        ['amount' => -5000, 'category_id' => $expense->id],
+        ['amount' => -5000, 'category_id' => $expense->id],
+    ]);
 
     // Two 100 EUR expenses on a half-owned account are 50 EUR each. Splitting
     // one of them must not make it cost less than the other: the owner's share
-    // belongs to the sum, not to the split expansion as well.
+    // is taken once, of each part.
     expect(thisMonthsSummary($user)['expense'])->toBe(10000);
 });

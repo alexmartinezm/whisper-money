@@ -4,10 +4,6 @@ import { LabelCombobox } from '@/components/shared/label-combobox';
 import { Shortcut } from '@/components/shortcuts/shortcut';
 import { ShortcutKbd } from '@/components/shortcuts/shortcut-kbd';
 import { CategorySelect } from '@/components/transactions/category-select';
-import {
-    buildSplitBreakdown,
-    SplitBreakdown,
-} from '@/components/transactions/split-breakdown';
 import { TransactionRowDropdownMenuContent } from '@/components/transactions/transaction-row-dropdown-menu';
 import { AmountInput } from '@/components/ui/amount-input';
 import { Badge } from '@/components/ui/badge';
@@ -51,11 +47,7 @@ import {
     getTransactionRowActions,
     type TransactionRowActionHandlers,
 } from '@/lib/transaction-row-actions';
-import {
-    canSplit,
-    hasLegacySplitLines,
-    isSplitPart,
-} from '@/lib/transaction-splits';
+import { canSplit, isSplitPart } from '@/lib/transaction-splits';
 import { appendNoteIfNotPresent, cn } from '@/lib/utils';
 import { transactionSyncService } from '@/services/transaction-sync';
 import { type SharedData } from '@/types';
@@ -327,17 +319,6 @@ export function EditTransactionDialog({
     const canEditDescription =
         canEditAllFields ||
         (isSplitPartTransaction && !transaction?.description_iv);
-
-    // Split the old way: its lines stay read-only until the conversion turns
-    // them into parts, and the server refuses a category for it meanwhile.
-    const legacySplitLines =
-        mode === 'edit' && transaction && hasLegacySplitLines(transaction)
-            ? (transaction.splits ?? [])
-            : [];
-    // Its lines add up to its amount, so the server refuses a new amount for it
-    // as well: on a manual row the amount and the expense/income toggle are
-    // shown but locked until the conversion.
-    const isAmountLocked = legacySplitLines.length > 0;
 
     // The toggle carries the sign, so the amount input never sees a minus and
     // nobody has to type one. Everything that persists or matches on the amount
@@ -876,9 +857,7 @@ export function EditTransactionDialog({
                     notes: encryptedNotes,
                     notes_iv: notesIv,
                     label_ids: selectedLabelIds,
-                    // A split the old way has no category of its own to send.
-                    ...(legacySplitLines.length === 0 &&
-                    selectedCategoryId !== transaction.category_id
+                    ...(selectedCategoryId !== transaction.category_id
                         ? { category_id: selectedCategoryId }
                         : {}),
                 };
@@ -904,10 +883,7 @@ export function EditTransactionDialog({
                 }
 
                 if (canEditAllFields) {
-                    if (
-                        !isAmountLocked &&
-                        signedAmount !== transaction.amount
-                    ) {
+                    if (signedAmount !== transaction.amount) {
                         updateData.amount = signedAmount;
                     }
                     if (accountId !== transaction.account_id) {
@@ -938,16 +914,13 @@ export function EditTransactionDialog({
 
                 const { learned_rule: learnedRule, ...serverTransaction } =
                     result;
-                const savedSplits = serverTransaction.splits ?? [];
                 const authoritativeCategoryId =
                     serverTransaction.category_id ?? null;
-                const updatedCategory =
-                    savedSplits.length === 0 && authoritativeCategoryId
-                        ? categories.find(
-                              (category) =>
-                                  category.id === authoritativeCategoryId,
-                          ) || null
-                        : null;
+                const updatedCategory = authoritativeCategoryId
+                    ? categories.find(
+                          (category) => category.id === authoritativeCategoryId,
+                      ) || null
+                    : null;
                 const authoritativeLabelIds = serverTransaction.label_ids ?? [];
                 const selectedLabels = labels.filter((label) =>
                     authoritativeLabelIds.includes(label.id),
@@ -962,9 +935,6 @@ export function EditTransactionDialog({
                     ...serverTransaction,
                     category: updatedCategory,
                     label_ids: authoritativeLabelIds,
-                    splits: savedSplits,
-                    is_split: savedSplits.length > 0,
-                    split_count: savedSplits.length,
                     decryptedDescription: finalDecryptedDescription,
                     decryptedNotes: trimmedNotes || null,
                     labels: selectedLabels,
@@ -1292,9 +1262,7 @@ export function EditTransactionDialog({
             : formatSourceDate(transactionDate, locale);
 
     // The collapsed form's defaults. The account and category ones are the
-    // select itself wearing a pill, so picking from them stays one tap. The
-    // row only renders while nothing is split, so the category chip never
-    // stands in for split lines.
+    // select itself wearing a pill, so picking from them stays one tap.
     const chipsRow = (
         <div className="flex flex-wrap items-center gap-2">
             <Select
@@ -1519,9 +1487,7 @@ export function EditTransactionDialog({
                                                     );
                                                 }
                                             }}
-                                            disabled={
-                                                isSubmitting || isAmountLocked
-                                            }
+                                            disabled={isSubmitting}
                                         >
                                             <ToggleGroupItem
                                                 value="expense"
@@ -1553,10 +1519,7 @@ export function EditTransactionDialog({
                                                 currencyCode={currencyCode}
                                                 currencySlot={currencyPicker}
                                                 placeholder="25.00"
-                                                disabled={
-                                                    isSubmitting ||
-                                                    isAmountLocked
-                                                }
+                                                disabled={isSubmitting}
                                                 required
                                                 className="h-11 text-right text-xl font-semibold tabular-nums md:text-xl"
                                             />
@@ -1667,47 +1630,21 @@ export function EditTransactionDialog({
 
                         {!isMinimal && (
                             <>
-                                {legacySplitLines.length > 0 ? (
-                                    <div
-                                        className="space-y-2"
-                                        data-testid="legacy-split-lines"
-                                    >
-                                        <FormLabel>{__('Category')}</FormLabel>
-                                        <div className="rounded-md border px-3 py-2.5">
-                                            <SplitBreakdown
-                                                lines={buildSplitBreakdown(
-                                                    legacySplitLines,
-                                                )}
-                                                count={legacySplitLines.length}
-                                                currencyCode={
-                                                    transaction?.currency_code ??
-                                                    currencyCode
-                                                }
-                                            />
-                                        </div>
-                                        <p className="text-sm text-muted-foreground">
-                                            {__(
-                                                'This split is in the old format and will be converted into parts. Until then its lines, its category and its amount cannot be changed.',
-                                            )}
-                                        </p>
-                                    </div>
-                                ) : (
-                                    <div className="space-y-2">
-                                        <FormLabel htmlFor="category">
-                                            {__('Category')}
-                                        </FormLabel>
-                                        <CategorySelect
-                                            value={categoryId}
-                                            onValueChange={setCategoryId}
-                                            categories={categories}
-                                            disabled={isSubmitting}
-                                            placeholder={__('Uncategorized')}
-                                            triggerClassName="w-full"
-                                            showUncategorized={true}
-                                            data-testid="category-select"
-                                        />
-                                    </div>
-                                )}
+                                <div className="space-y-2">
+                                    <FormLabel htmlFor="category">
+                                        {__('Category')}
+                                    </FormLabel>
+                                    <CategorySelect
+                                        value={categoryId}
+                                        onValueChange={setCategoryId}
+                                        categories={categories}
+                                        disabled={isSubmitting}
+                                        placeholder={__('Uncategorized')}
+                                        triggerClassName="w-full"
+                                        showUncategorized={true}
+                                        data-testid="category-select"
+                                    />
+                                </div>
 
                                 <div className="space-y-2">
                                     <FormLabel>{__('Labels')}</FormLabel>

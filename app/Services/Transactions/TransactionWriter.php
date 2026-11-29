@@ -84,9 +84,8 @@ class TransactionWriter
     }
 
     /**
-     * Change only the fields in $changes, under a row lock, where the check
-     * for old split lines is made again. A changed category is always a
-     * manual assignment.
+     * Change only the fields in $changes, under a row lock. A changed
+     * category is always a manual assignment.
      *
      * @param  array<string, mixed>  $changes  any of `description`, `amount`, `transaction_date`, `currency_code`, `account_id`, `notes`, `creditor_name`, `debtor_name` and `category_id`
      */
@@ -97,12 +96,6 @@ class TransactionWriter
 
             if ($updateBalance) {
                 $this->lockBalanceAccounts([$locked->account_id, $changes['account_id'] ?? $locked->account_id]);
-            }
-
-            $splitError = TransactionWriteRules::splitLedgerError($locked, array_keys($changes));
-
-            if ($splitError !== null) {
-                throw ValidationException::withMessages(['splits' => $splitError]);
             }
 
             // Snapshot the pre-edit account/date/amount so a manual balance can

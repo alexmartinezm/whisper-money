@@ -25,7 +25,7 @@ class TransactionController extends Controller
     {
         $query = $request->user()
             ->transactions()
-            ->with(['labels', 'splits.category']);
+            ->with(['labels']);
 
         if ($request->query('encrypted') === 'true') {
             $query->where(fn ($q) => $q->whereNotNull('description_iv')->orWhereNotNull('notes_iv'));
@@ -40,14 +40,13 @@ class TransactionController extends Controller
         $perPage = min(max((int) $request->query('per_page', 100), 1), 100);
 
         $transactions = $query->simplePaginate($perPage);
-        $transactions->getCollection()->each->append(['is_split', 'split_count']);
 
         return response()->json($transactions);
     }
 
     /**
      * One of the user's transactions in the shape the transactions table
-     * holds its rows (its split lines included), so the edit dialog can open
+     * holds its rows, so the edit dialog can open
      * on it from anywhere that only knows its id (a row of a dashboard
      * widget). Only a transaction the user may edit on the transactions page,
      * the same rule as its update and delete.
@@ -56,8 +55,8 @@ class TransactionController extends Controller
     {
         $this->authorize('update', $transaction);
 
-        $transaction->load(['account.bank', 'category', 'labels', 'categorizedByRule:id,origin', 'splits.category'])
-            ->append(['ai_categorized', 'is_split', 'split_count']);
+        $transaction->load(['account.bank', 'category', 'labels', 'categorizedByRule:id,origin'])
+            ->append(['ai_categorized']);
 
         Transaction::loadSplitSiblings(collect([$transaction]));
 
@@ -67,9 +66,8 @@ class TransactionController extends Controller
     }
 
     /**
-     * How many rows exporting the transactions page's filters writes (a split
-     * transaction writes one per kept line), for the export dialog to say how
-     * big "all matching" is before downloading it.
+     * How many rows exporting the transactions page's filters writes, for the
+     * export dialog to say how big "all matching" is before downloading it.
      */
     public function count(IndexTransactionRequest $request, TransactionCsvExporter $exporter): JsonResponse
     {
@@ -85,10 +83,9 @@ class TransactionController extends Controller
 
     /**
      * How many rows the transactions list shows for these filters, for a
-     * filter set that is not applied yet. Not {@see self::count()}: a split
-     * transaction is one row here however many of its lines match. It reads
-     * no total and no rate, so a count on every pause never reaches the rates
-     * provider.
+     * filter set that is not applied yet. Not {@see self::count()}, which
+     * reads a cashflow block row by row as the export does. It reads no total
+     * and no rate, so a count on every pause never reaches the rates provider.
      */
     public function listedCount(IndexTransactionRequest $request, TransactionFilterSummary $summary): JsonResponse
     {

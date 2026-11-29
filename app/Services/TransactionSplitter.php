@@ -20,10 +20,6 @@ use Illuminate\Validation\ValidationException;
  * every list, every total and every budget in one move, while keeping the
  * `dedup_fingerprint` the bank sync looks for (that lookup reads trashed rows)
  * so the next sync does not re-create what the user just split.
- *
- * A transaction still filed under the old split lines (`transaction_splits`)
- * is not split this way until it is converted: lines and parts on the same
- * money would count it twice.
  */
 class TransactionSplitter
 {
@@ -91,7 +87,7 @@ class TransactionSplitter
      */
     public function split(Transaction $transaction, array $parts): Collection
     {
-        self::throwIfError('transaction_id', self::splitPartError($transaction) ?? self::legacyLinesError($transaction));
+        self::throwIfError('transaction_id', self::splitPartError($transaction));
         self::throwIfError('splits', self::partsError($transaction, $parts));
 
         $created = DB::transaction(fn (): ?Collection => $this->replaceWithParts($transaction, $parts));
@@ -125,16 +121,16 @@ class TransactionSplitter
             // What archived budgets counted of the parts goes back to the
             // original first: they take no new rows, so the reassignment
             // below could not put it back.
-            $this->budgetRows->toOriginal($original, $original->splitParts, archivedOnly: true);
+            $this->budgetRows->toOriginal($original, $original->splits, archivedOnly: true);
             // Soft-deleting each part fires the model event that takes it back
             // out of its budgets. The original comes back quietly and is put
             // back in its budgets below, once the merge has committed.
-            $original->splitParts->each->delete();
+            $original->splits->each->delete();
             $original->restoreQuietly();
-            // A split converted from the old lines comes back as one row:
-            // lines left on it would count it a second way and keep it from
-            // being split again. It keeps whatever category it carried.
-            $original->splits()->delete();
+            // A split converted from the fork's earlier model still has its
+            // lines on the original. Nothing reads them, but they go with the
+            // split they described, until the table itself is dropped.
+            $original->legacySplitLines()->delete();
         });
 
         $this->assignToBudgets(collect([$original]));
@@ -195,17 +191,6 @@ class TransactionSplitter
     }
 
     /**
-     * Why a transaction still filed under the old split lines cannot be split
-     * into parts, or null when it has none.
-     */
-    public static function legacyLinesError(Transaction $transaction): ?string
-    {
-        return $transaction->splits()->exists()
-            ? 'This transaction is still split into lines the old way. It has to be converted to the new split model before it can be split again.'
-            : null;
-    }
-
-    /**
      * @throws ValidationException
      */
     private static function throwIfError(string $field, ?string $error): void
@@ -232,14 +217,14 @@ class TransactionSplitter
             ->lockForUpdate()
             ->first();
 
-        if ($original === null || $original->splitParts()->exists()) {
+        if ($original === null || $original->splits()->exists()) {
             return null;
         }
 
         // Checked again on the row as it is under the lock: one edited since
         // the caller read it (its amount, say) must not be replaced by parts
         // that add up to what it used to be.
-        self::throwIfError('transaction_id', self::splitPartError($original) ?? self::legacyLinesError($original));
+        self::throwIfError('transaction_id', self::splitPartError($original));
         self::throwIfError('splits', self::partsError($original, $parts));
 
         $created = collect($parts)->map(
@@ -259,11 +244,9 @@ class TransactionSplitter
      * One part of a split: the original in every respect except the amount, the
      * category and the labels. The bank's own identifiers stay behind on the
      * original — a part is our row, not something the bank sent us. The
-     * description and notes travel with their device-encryption IVs. Not saved:
-     * a split saves it with its model events, the conversion of the old split
-     * lines without them.
+     * description and notes travel with their device-encryption IVs. Not saved.
      */
-    public static function newPart(Transaction $original, int $amount, ?string $categoryId): Transaction
+    private static function newPart(Transaction $original, int $amount, ?string $categoryId): Transaction
     {
         $part = $original->replicate([
             'dedup_fingerprint',
@@ -278,7 +261,7 @@ class TransactionSplitter
             'ai_model',
         ]);
 
-        // A copy also carries the original's loaded relations (its lines, say).
+        // A copy also carries the original's loaded relations (its labels, say).
         return $part->unsetRelations()->fill([
             'split_parent_id' => $original->id,
             'amount' => $amount,

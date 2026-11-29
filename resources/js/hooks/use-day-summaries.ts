@@ -2,7 +2,6 @@ import { useAmountsInUserCurrency } from '@/hooks/use-amounts-in-user-currency';
 import {
     type DaySummaryOf,
     reconcileDaySummary,
-    type RowTotalAmount,
     type ServerDayTotal,
     summarizeDay,
     sumPerCurrency,
@@ -43,11 +42,9 @@ export function useInMemoryDaySummaries(
     transactions: Transaction[],
     {
         drawn = transactions,
-        rowTotalAmount,
     }: {
         /** The rows on screen, whose days draw a header. */
         drawn?: Transaction[];
-        rowTotalAmount?: RowTotalAmount;
     } = {},
 ): DaySummaryOf {
     const byDate = useMemo(() => groupByDate(transactions), [transactions]);
@@ -56,18 +53,14 @@ export function useInMemoryDaySummaries(
 
         return [...byDate.entries()]
             .filter(([date]) => drawnDates.has(date))
-            .flatMap(([, day]) => sumPerCurrency(day, rowTotalAmount));
-    }, [byDate, drawn, rowTotalAmount]);
+            .flatMap(([, day]) => sumPerCurrency(day));
+    }, [byDate, drawn]);
     const amountInUserCurrency = useAmountsInUserCurrency(daySums);
 
     return useCallback(
         (date: string) =>
-            summarizeDay(
-                byDate.get(date) ?? [],
-                amountInUserCurrency,
-                rowTotalAmount,
-            ),
-        [byDate, amountInUserCurrency, rowTotalAmount],
+            summarizeDay(byDate.get(date) ?? [], amountInUserCurrency),
+        [byDate, amountInUserCurrency],
     );
 }
 
@@ -80,15 +73,12 @@ export function useServerDaySummaries({
     dayTotals,
     served,
     loaded,
-    rowTotalAmount,
 }: {
     dayTotals: Record<string, ServerDayTotal>;
     /** Every row as the server handed it over, across the loaded pages. */
     served: Transaction[];
     /** The rows the page holds now, edits included. */
     loaded: Transaction[];
-    /** What a row adds to its day under the filters the server applied. */
-    rowTotalAmount?: RowTotalAmount;
 }): DaySummaryOf {
     const userCurrency = usePage<SharedData>().props.auth.user.currency_code;
     const servedByDate = useMemo(() => groupByDate(served), [served]);
@@ -101,8 +91,7 @@ export function useServerDaySummaries({
                 servedByDate.get(date) ?? [],
                 loadedByDate.get(date) ?? [],
                 userCurrency,
-                rowTotalAmount,
             ),
-        [dayTotals, servedByDate, loadedByDate, userCurrency, rowTotalAmount],
+        [dayTotals, servedByDate, loadedByDate, userCurrency],
     );
 }

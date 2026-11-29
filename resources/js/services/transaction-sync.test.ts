@@ -28,7 +28,7 @@ const axiosMock = vi.hoisted(() => ({
     ),
     patch: vi.fn(
         async (): Promise<{ data: Record<string, unknown> }> => ({
-            data: { updated_count: 2, skipped_split_count: 1 },
+            data: { updated_count: 2 },
         }),
     ),
 }));
@@ -79,7 +79,6 @@ describe('transactionSyncService.update', () => {
                     transaction_date: '2026-07-21T00:00:00.000Z',
                     updated_at: '2026-07-21T18:00:00.000Z',
                     labels: [{ id: 'label-1' }],
-                    splits: [{ id: 'split-1', amount: -1000 }],
                 },
                 learned_rule: null,
             },
@@ -94,7 +93,6 @@ describe('transactionSyncService.update', () => {
             transaction_date: '2026-07-21',
             updated_at: '2026-07-21T18:00:00.000Z',
             label_ids: ['label-1'],
-            splits: [{ id: 'split-1', amount: -1000 }],
         });
         expect(dbMock.transactions.put).toHaveBeenCalledWith(
             expect.objectContaining({
@@ -235,16 +233,13 @@ describe('transactionSyncService bulk updates', () => {
         axiosMock.patch.mockResolvedValueOnce({
             data: {
                 updated_count: 1,
-                skipped_split_count: 1,
                 updated_ids: ['tx-1'],
-                skipped_split_ids: ['tx-2'],
                 transactions: [
                     {
                         id: 'tx-1',
                         transaction_date: '2026-07-21T00:00:00.000Z',
                         updated_at: '2026-07-21T18:00:00.123456Z',
                         labels: [{ id: 'label-1' }],
-                        splits: [],
                     },
                 ],
             },
@@ -279,15 +274,12 @@ describe('transactionSyncService bulk updates', () => {
         );
     });
 
-    it('returns updated and skipped split counts for explicit ids', async () => {
+    it('returns the updated count for explicit ids', async () => {
         await expect(
             transactionSyncService.updateMany(['tx-1', 'tx-2', 'tx-3'], {
                 category_id: 'category-1',
             }),
-        ).resolves.toMatchObject({
-            updated_count: 2,
-            skipped_split_count: 1,
-        });
+        ).resolves.toMatchObject({ updated_count: 2 });
     });
 
     it('serializes filter dates as local calendar dates', async () => {
@@ -351,16 +343,13 @@ describe('transactionSyncService bulk updates', () => {
         );
     });
 
-    it('returns updated and skipped split counts for filters', async () => {
+    it('returns the updated count for filters', async () => {
         await expect(
             transactionSyncService.updateByFilters(
                 bulkFilters({ dateFrom: new Date('2026-07-01T00:00:00Z') }),
                 { category_id: 'category-1' },
             ),
-        ).resolves.toMatchObject({
-            updated_count: 2,
-            skipped_split_count: 1,
-        });
+        ).resolves.toMatchObject({ updated_count: 2 });
     });
 
     it('narrows a select-all edit to the cashflow block the list shows', async () => {
@@ -408,39 +397,18 @@ describe('transactionSyncService bulk updates', () => {
 });
 
 describe('transaction sync transformation', () => {
-    it('keeps embedded split lines while deriving label ids', () => {
-        const splits = [
-            {
-                id: 'split-1',
-                category_id: 'food',
-                amount: -6000,
-                position: 0,
-                category: { id: 'food', name: 'Food' },
-            },
-            {
-                id: 'split-2',
-                category_id: 'home',
-                amount: -4000,
-                position: 1,
-                category: { id: 'home', name: 'Home' },
-            },
-        ];
-
+    it('derives label ids and keeps the rest of the row', () => {
         expect(
             transformTransactionFromServer({
                 id: 'transaction-1',
                 transaction_date: '2026-07-18T00:00:00.000Z',
                 labels: [{ id: 'label-1' }],
-                splits,
-                is_split: true,
-                split_count: 2,
+                split_parent_id: 'original-1',
             }),
         ).toMatchObject({
             transaction_date: '2026-07-18',
             label_ids: ['label-1'],
-            splits,
-            is_split: true,
-            split_count: 2,
+            split_parent_id: 'original-1',
         });
     });
 });

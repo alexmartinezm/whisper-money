@@ -398,7 +398,7 @@ it('deletes all transactions when deleting account', function () {
     expect(Transaction::find($transaction2->id))->toBeNull();
 });
 
-it('preserves split lines through soft delete and restore and cascades them on force delete', function () {
+it('keeps the old split lines of a transaction through soft delete and restore and cascades them on force delete', function () {
     actingAs($this->user);
 
     $account = Account::factory()->create([
@@ -416,11 +416,11 @@ it('preserves split lines through soft delete and restore and cascades them on f
         'space_id' => $account->space_id,
         'type' => CategoryType::Expense,
     ]));
-    fileUnderLegacyLines($transaction, [
+    leaveLegacySplitLines($transaction, [
         ['category_id' => $categories[0]->id, 'amount' => -6000],
         ['category_id' => $categories[1]->id, 'amount' => -4000],
     ]);
-    $splitIds = $transaction->splits()->pluck('id')->all();
+    $splitIds = $transaction->legacySplitLines()->pluck('id')->all();
 
     $this->delete(route('accounts.destroy', $account))->assertRedirect(route('accounts.index'));
 
@@ -432,7 +432,7 @@ it('preserves split lines through soft delete and restore and cascades them on f
     $deletedAccount->restore();
     $deletedTransaction->restore();
 
-    expect($deletedTransaction->fresh('splits')->splits->pluck('id')->all())->toBe($splitIds);
+    expect($deletedTransaction->fresh()->legacySplitLines->pluck('id')->all())->toBe($splitIds);
 
     $deletedTransaction->forceDeleteQuietly();
 

@@ -93,7 +93,7 @@ it('keeps the imported categories a split line still files money into, with the 
     // After the import the user splits a movement of their own, one line
     // filed into a category the import created.
     $gastos = Category::query()->where('name', 'Gastos Empresa')->sole();
-    $ownRow->splits()->createMany([
+    $ownRow->legacySplitLines()->createMany([
         ['category_id' => $gastos->id, 'amount' => -600, 'position' => 0],
         ['category_id' => Fixtures::seeded($user, 'Groceries')->id, 'amount' => -400, 'position' => 1],
     ]);
@@ -114,7 +114,7 @@ it('keeps the imported categories a split line still files money into, with the 
         ->and($empresa->import_id)->toBeNull()
         // Everything else the import created goes.
         ->and(Category::query()->whereIn('name', ['Viajes Empresa', 'Ocio'])->exists())->toBeFalse()
-        ->and($ownRow->splits()->pluck('category_id')->all())->toContain($gastos->id);
+        ->and($ownRow->legacySplitLines()->pluck('category_id')->all())->toContain($gastos->id);
 });
 
 it('tells the history how many imported categories undo keeps for split lines', function () {
@@ -135,11 +135,11 @@ it('tells the history how many imported categories undo keeps for split lines', 
 
     // A line of the user's own movement keeps "Gastos Empresa" and its
     // parent. A line of an imported movement goes with it, so "Ocio" does not stay.
-    $ownRow->splits()->createMany([
+    $ownRow->legacySplitLines()->createMany([
         ['category_id' => Category::query()->where('name', 'Gastos Empresa')->value('id'), 'amount' => -600, 'position' => 0],
         ['category_id' => Fixtures::seeded($user, 'Groceries')->id, 'amount' => -400, 'position' => 1],
     ]);
-    Transaction::query()->where('import_id', $import->id)->sole()->splits()->create([
+    Transaction::query()->where('import_id', $import->id)->sole()->legacySplitLines()->create([
         'category_id' => Category::query()->where('name', 'Ocio')->value('id'), 'amount' => -200, 'position' => 0,
     ]);
 

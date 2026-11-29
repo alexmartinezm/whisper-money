@@ -119,7 +119,7 @@ it('imports a row split in Money Pro whole, uncategorized, with its note and one
         ->and($first->labels->pluck('id')->all())->toBe([$label->id])
         ->and($second->category_id)->toBeNull()
         ->and($second->labels->pluck('id')->all())->toBe([$label->id])
-        ->and($first->splits()->exists())->toBeFalse()
+        ->and($first->legacySplitLines()->exists())->toBeFalse()
         // The rule runs on the rest of the file.
         ->and($filedByRule->category_id)->toBe($groceries->id)
         ->and($filedByRule->category_source)->toBe(CategorySource::Rule)

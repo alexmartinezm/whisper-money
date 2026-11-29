@@ -7,7 +7,6 @@ use App\Models\Category;
 use App\Models\Label;
 use App\Models\SavingsGoal;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -228,30 +227,28 @@ test('the goal page stats include the starting amount', function () {
         );
 });
 
-test('the goal page sends a split contribution with its lines, which its list filters on', function () {
+test('the goal page sends each part of a split contribution as its own row, with its category to filter on', function () {
     $user = onboardedSavingsUser();
     $goal = SavingsGoal::factory()->create(['user_id' => $user->id]);
     $category = Category::factory()->create(['user_id' => $user->id]);
+    $other = Category::factory()->create(['user_id' => $user->id]);
     $contribution = Transaction::factory()->plaintext()->create([
         'user_id' => $user->id,
         'account_id' => savingsGoalAccount($user)->id,
         'category_id' => null,
         'amount' => -10000,
     ]);
-    $contribution->labels()->attach($goal->label_id);
-    TransactionSplit::factory()->create([
-        'transaction_id' => $contribution->id,
-        'category_id' => $category->id,
-        'amount' => -10000,
-        'position' => 0,
+    $parts = splitIntoParts($contribution, [
+        ['amount' => -6000, 'category_id' => $category->id, 'label_ids' => [$goal->label_id]],
+        ['amount' => -4000, 'category_id' => $other->id, 'label_ids' => [$goal->label_id]],
     ]);
 
     $this->actingAs($user)
         ->get("/savings-goals/{$goal->id}")
         ->assertInertia(fn ($page) => $page
-            ->has('transactions', 1)
-            ->where('transactions.0.splits.0.category_id', $category->id)
-            ->where('transactions.0.splits.0.category.id', $category->id)
+            ->has('transactions', 2)
+            ->where('transactions', fn ($transactions): bool => collect($transactions)->pluck('category.id', 'id')->sortKeys()->all()
+                === $parts->pluck('category_id', 'id')->sortKeys()->all())
         );
 });
 

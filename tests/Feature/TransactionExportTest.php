@@ -10,8 +10,8 @@ use App\Models\BudgetPeriod;
 use App\Models\Category;
 use App\Models\Label;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Models\User;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
 
 /**
@@ -30,25 +30,23 @@ function exportedRows(User $user, array $payload = []): array
 }
 
 /**
- * Splits a transaction into lines, in the order given, and leaves it without
- * a category of its own the way splitting one does.
+ * Splits a transaction into parts, in the order given, each a category and an
+ * amount in cents. The original is first set to the parts' total, and every
+ * part carries the original's labels. Returns the parts.
  *
- * @param  list<array{0: Category, 1: int}>  $lines  category and amount in cents
+ * @param  list<array{0: Category, 1: int}>  $parts  category and amount in cents
+ * @return Collection<int, Transaction>
  */
-function splitForExport(Transaction $transaction, array $lines): Transaction
+function splitForExport(Transaction $transaction, array $parts): Collection
 {
-    $transaction->update(['category_id' => null]);
+    $transaction->update(['category_id' => null, 'amount' => array_sum(array_column($parts, 1))]);
+    $labelIds = $transaction->labels()->pluck('labels.id')->all();
 
-    foreach ($lines as $position => [$category, $amount]) {
-        TransactionSplit::factory()->create([
-            'transaction_id' => $transaction->id,
-            'category_id' => $category->id,
-            'amount' => $amount,
-            'position' => $position,
-        ]);
-    }
-
-    return $transaction;
+    return splitIntoParts($transaction, array_map(fn (array $part): array => [
+        'amount' => $part[1],
+        'category_id' => $part[0]->id,
+        'label_ids' => $labelIds,
+    ], $parts));
 }
 
 /**
@@ -233,7 +231,7 @@ test('the export keeps its own rate limit, apart from the api routes', function 
     $this->actingAs($user)->post(route('transactions.export'))->assertTooManyRequests();
 });
 
-test('a split transaction is written as one row per line, in line order, with the transaction\'s other fields', function () {
+test('each part of a split is written as its own row, with the original\'s other fields', function () {
     $user = User::factory()->create(['onboarded_at' => now()]);
     $bank = Bank::factory()->create(['name' => 'Acme Bank']);
     $account = Account::factory()->create(['user_id' => $user->id, 'name' => 'Checking', 'bank_id' => $bank->id]);
@@ -252,13 +250,13 @@ test('a split transaction is written as one row per line, in line order, with th
     $transaction->labels()->attach(Label::factory()->create(['user_id' => $user->id, 'name' => 'Home'])->id);
     splitForExport($transaction, [[$groceries, -7000], [$household, -3000]]);
 
-    expect(array_slice(exportedRows($user), 1))->toBe([
+    expect(array_slice(exportedRows($user), 1))->toEqualCanonicalizing([
         ['2026-04-02', 'Hypermarket', '-70.00', 'EUR', 'Checking', 'Acme Bank', 'Groceries', 'Home', 'Monthly shop', 'Hypermarket SA', ''],
         ['2026-04-02', 'Hypermarket', '-30.00', 'EUR', 'Checking', 'Acme Bank', 'Household', 'Home', 'Monthly shop', 'Hypermarket SA', ''],
     ]);
 });
 
-test('a category filter keeps only the split lines in that category or below it', function () {
+test('a category filter keeps only the parts in that category or below it', function () {
     $user = User::factory()->create(['onboarded_at' => now()]);
     $food = Category::factory()->create(['user_id' => $user->id, 'name' => 'Food']);
     $groceries = Category::factory()->childOf($food)->create(['name' => 'Groceries']);
@@ -273,10 +271,10 @@ test('a category filter keeps only the split lines in that category or below it'
         ->and(array_column(exportedRows($user, ['category_ids' => $rent->id]), 6))->toBe(['Category', 'Rent'])
         ->and(array_column(exportedRows($user, ['category_ids' => "uncategorized,{$food->id}"]), 1))->toBe(['Description', 'Loose', 'Mixed'])
         ->and(array_column(exportedRows($user, ['category_ids' => 'uncategorized']), 1))->toBe(['Description', 'Loose'])
-        ->and(array_column(exportedRows($user), 6))->toBe(['Category', '', 'Rent', 'Groceries']);
+        ->and(array_column(exportedRows($user), 6))->toEqualCanonicalizing(['Category', '', 'Rent', 'Groceries']);
 });
 
-test('a category type filter keeps only the split lines of that type, and the count agrees', function () {
+test('a category type filter keeps only the parts of that type, and the count agrees', function () {
     $user = User::factory()->create(['onboarded_at' => now()]);
     $account = Account::factory()->create(['user_id' => $user->id]);
     $groceries = Category::factory()->create(['user_id' => $user->id, 'name' => 'Groceries', 'type' => CategoryType::Expense]);
@@ -297,16 +295,14 @@ test('a category type filter keeps only the split lines of that type, and the co
         ->assertJsonPath('count', 1);
 });
 
-test('a wanted label on a split transaction keeps every one of its lines', function () {
+test('a wanted label on every part of a split keeps every part', function () {
     $user = User::factory()->create(['onboarded_at' => now()]);
     $rent = Category::factory()->create(['user_id' => $user->id, 'name' => 'Rent']);
     $utilities = Category::factory()->create(['user_id' => $user->id, 'name' => 'Utilities']);
     $shared = Label::factory()->create(['user_id' => $user->id, 'name' => 'Shared']);
-    $labelled = splitForExport(
-        Transaction::factory()->plaintext()->create(['user_id' => $user->id, 'description' => 'Labelled', 'transaction_date' => '2026-05-02']),
-        [[$rent, -8000], [$utilities, -2000]],
-    );
+    $labelled = Transaction::factory()->plaintext()->create(['user_id' => $user->id, 'description' => 'Labelled', 'transaction_date' => '2026-05-02']);
     $labelled->labels()->attach($shared->id);
+    splitForExport($labelled, [[$rent, -8000], [$utilities, -2000]]);
     splitForExport(
         Transaction::factory()->plaintext()->create(['user_id' => $user->id, 'description' => 'Unlabelled', 'transaction_date' => '2026-05-01']),
         [[$rent, -5000], [$utilities, -1000]],
@@ -315,8 +311,8 @@ test('a wanted label on a split transaction keeps every one of its lines', funct
     $rows = exportedRows($user, ['category_ids' => $rent->id, 'label_ids' => $shared->id]);
 
     expect(array_map(fn (array $row): string => "{$row[1]} {$row[6]}", array_slice($rows, 1)))
-        ->toBe(['Labelled Rent', 'Labelled Utilities', 'Unlabelled Rent'])
-        ->and(array_column(exportedRows($user, ['label_ids' => $shared->id]), 6))->toBe(['Category', 'Rent', 'Utilities']);
+        ->toEqualCanonicalizing(['Labelled Rent', 'Labelled Utilities', 'Unlabelled Rent'])
+        ->and(array_column(exportedRows($user, ['label_ids' => $shared->id]), 6))->toEqualCanonicalizing(['Category', 'Rent', 'Utilities']);
 });
 
 test('the count is the number of rows the export writes', function () {
@@ -329,7 +325,7 @@ test('the count is the number of rows the export writes', function () {
     splitForExport(Transaction::factory()->plaintext()->create(['user_id' => $user->id]), [[$rent, -300], [$groceries, -400], [$rent, -500]]);
     Transaction::factory()->plaintext()->create(['user_id' => $user->id, 'category_id' => $rent->id]);
 
-    // One unsplit, both lines of the first split, one line of the second.
+    // One unsplit row, both parts of the first split, one part of the second.
     expect(exportRowCount($user, ['category_ids' => $food->id]))->toBe(4)
         ->and(exportedRows($user, ['category_ids' => $food->id]))->toHaveCount(4 + 1)
         ->and(exportRowCount($user))->toBe(7)
@@ -378,7 +374,7 @@ test('fields still encrypted on the device are exported empty, and the response 
         ->assertHeader(TransactionExportController::ENCRYPTED_DESCRIPTIONS_HEADER, '0');
 });
 
-test('exporting the loaded rows narrows their split lines the same way', function () {
+test('exporting the loaded parts of a split still applies the filters', function () {
     $user = User::factory()->create(['onboarded_at' => now()]);
     $groceries = Category::factory()->create(['user_id' => $user->id, 'name' => 'Groceries']);
     $household = Category::factory()->create(['user_id' => $user->id, 'name' => 'Household']);
@@ -388,14 +384,15 @@ test('exporting the loaded rows narrows their split lines the same way', functio
     );
     splitForExport(
         Transaction::factory()->plaintext()->create(['user_id' => $user->id, 'description' => 'Not loaded']),
-        [[$groceries, -100]],
+        [[$groceries, -100], [$groceries, -50]],
     );
+    $loadedIds = $loaded->pluck('id')->all();
 
-    $rows = exportedRows($user, ['ids' => [$loaded->id], 'category_ids' => $groceries->id]);
+    $rows = exportedRows($user, ['ids' => $loadedIds, 'category_ids' => $groceries->id]);
 
     expect(array_map(fn (array $row): array => [$row[1], $row[2], $row[6]], array_slice($rows, 1)))
         ->toBe([['Loaded', '-7.00', 'Groceries']])
-        ->and(array_column(exportedRows($user, ['ids' => [$loaded->id]]), 6))->toBe(['Category', 'Household', 'Groceries']);
+        ->and(array_column(exportedRows($user, ['ids' => $loadedIds]), 6))->toEqualCanonicalizing(['Category', 'Household', 'Groceries']);
 });
 
 test('the response says how many rows the file holds before the body starts', function () {
@@ -410,7 +407,7 @@ test('the response says how many rows the file holds before the body starts', fu
 
     $everything = $this->actingAs($user)->post(route('transactions.export'))->assertOk()
         ->assertHeader(TransactionExportController::ROWS_HEADER, '3');
-    $onlyLoaded = $this->actingAs($user)->post(route('transactions.export'), ['ids' => [$loaded->id]])->assertOk()
+    $onlyLoaded = $this->actingAs($user)->post(route('transactions.export'), ['ids' => $loaded->pluck('id')->all()])->assertOk()
         ->assertHeader(TransactionExportController::ROWS_HEADER, '2');
     $this->actingAs($user)->post(route('transactions.export'), ['category_ids' => $household->id])->assertOk()
         ->assertHeader(TransactionExportController::ROWS_HEADER, '1');
@@ -421,7 +418,7 @@ test('the response says how many rows the file holds before the body starts', fu
         ->and(substr_count(trim($onlyLoaded->streamedContent()), "\n"))->toBe(2);
 });
 
-test('a cashflow block filter exports only the split lines in that block, as the analysis drawer counts them', function () {
+test('a cashflow block filter exports only the parts in that block, as the analysis drawer counts them', function () {
     Http::fake();
     $this->travelTo(now()->setDate(2026, 10, 15)->startOfDay());
     $user = User::factory()->create(['onboarded_at' => now(), 'currency_code' => 'EUR']);
@@ -462,7 +459,7 @@ test('a cashflow block filter exports only the split lines in that block, as the
         ->assertHeader(TransactionExportController::ROWS_HEADER, '1');
 });
 
-test('another user\'s split transactions and a deleted split parent leave the counts and rows alone', function () {
+test('another user\'s split parts and deleted split parts leave the counts and rows alone', function () {
     $user = User::factory()->create(['onboarded_at' => now()]);
     $groceries = Category::factory()->create(['user_id' => $user->id, 'name' => 'Groceries']);
     $rent = Category::factory()->create(['user_id' => $user->id, 'name' => 'Rent']);
@@ -488,11 +485,11 @@ test('another user\'s split transactions and a deleted split parent leave the co
         Transaction::factory()->create(['user_id' => $stranger->id, ...$encrypted]),
         [[$groceries, -100], [$groceries, -200]],
     );
-    $deleted = splitForExport(Transaction::factory()->create(['user_id' => $user->id, ...$encrypted]), [[$groceries, -300], [$groceries, -50]]);
-    $deleted->delete();
+    splitForExport(Transaction::factory()->create(['user_id' => $user->id, ...$encrypted]), [[$groceries, -300], [$groceries, -50]])
+        ->each->delete();
 
-    // The encrypted header counts the narrowed lines: only the groceries line
-    // of the encrypted split, not its rent line.
+    // The encrypted header counts the rows written: only the groceries part
+    // of the encrypted split, not its rent part.
     expect($before)->toMatchArray(['count' => 2, 'rows' => '2', 'encrypted' => '1'])
         ->and($measure($filters))->toBe($before)
         ->and($measure([]))->toMatchArray(['count' => 3, 'rows' => '3', 'encrypted' => '2']);

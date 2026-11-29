@@ -11,7 +11,6 @@ use App\Models\RecurringSeriesTransaction;
 use App\Models\Space;
 use App\Models\Transaction;
 use App\Models\User;
-use App\Services\Transactions\EffectiveTransactionPostings;
 use App\Support\Statistics;
 use Carbon\CarbonImmutable;
 use Closure;
@@ -36,7 +35,6 @@ class DetectRecurringSeries
     public function __construct(
         private readonly MerchantKeyBuilder $merchantKeys,
         private readonly CadenceClassifier $classifier,
-        private readonly EffectiveTransactionPostings $postings,
         private readonly ReconcileSeriesIdentity $identities,
     ) {}
 
@@ -629,7 +627,7 @@ class DetectRecurringSeries
     }
 
     /**
-     * The category each series shows, resolved through effective postings.
+     * The category each series shows: the one most of its occurrences carry.
      *
      * @param  list<array<string, mixed>>  $series
      * @return array<string, string|null>
@@ -646,7 +644,7 @@ class DetectRecurringSeries
         $transactions = Transaction::query()
             ->movements()
             ->whereIn('id', $allIds)
-            ->with(['splits', 'splitParts:id,split_parent_id,category_id,amount'])
+            ->with(['splits:id,split_parent_id,category_id,amount'])
             ->get()
             ->keyBy('id');
         $categories = [];
@@ -672,22 +670,18 @@ class DetectRecurringSeries
 
     /**
      * The category that carries most of one occurrence: the largest part of a
-     * split, the largest line of one still split the old way, or its own.
+     * split, or its own.
      */
     private function dominantCategoryId(Transaction $transaction): ?string
     {
-        if ($transaction->splitParts->isNotEmpty()) {
-            return $transaction->splitParts
+        if ($transaction->splits->isNotEmpty()) {
+            return $transaction->splits
                 ->sortByDesc(fn (Transaction $part): int => abs($part->amount))
                 ->first()
                 ?->category_id;
         }
 
-        return $this->postings
-            ->forTransaction($transaction)
-            ->sortByDesc(fn ($posting): int => abs($posting->amount))
-            ->first()
-            ?->categoryId;
+        return $transaction->category_id;
     }
 
     private function candidateIdentity(array $candidate): string

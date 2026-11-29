@@ -11,7 +11,6 @@ use App\Models\Dashboard;
 use App\Models\DashboardWidget;
 use App\Models\Label;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Models\User;
 use App\Models\WidgetDefinition;
 use App\Services\Widgets\WidgetDefinitionService;
@@ -782,21 +781,27 @@ it('ticks a widget\'s rows for the bulk actions bar, and opens the row menu on a
         ->assertNoJavascriptErrors();
 });
 
-it('lists a split transaction once in a widget\'s table, with its lines', function () {
+it('lists each part of a split as a row of its own in a widget\'s table', function () {
     [$user, $widget] = dashboardWithTransactionListWidget('1/1');
     $motoclub = Transaction::query()->where('user_id', $user->id)->where('description', 'Pago en Motoclub')->sole();
     $fees = Category::factory()->create(['user_id' => $user->id, 'name' => 'Cuotas']);
-    TransactionSplit::factory()->create(['transaction_id' => $motoclub->id, 'category_id' => $motoclub->category_id, 'amount' => -1500, 'position' => 0]);
-    TransactionSplit::factory()->create(['transaction_id' => $motoclub->id, 'category_id' => $fees->id, 'amount' => -1000, 'position' => 1]);
+    $panigale = $motoclub->labels()->pluck('labels.id')->all();
+    splitIntoParts($motoclub, [
+        ['amount' => -1500, 'category_id' => $motoclub->category_id, 'label_ids' => $panigale],
+        ['amount' => -1000, 'category_id' => $fees->id, 'label_ids' => $panigale],
+    ]);
     actingAs($user);
 
     $page = visit('/dashboard')->on()->desktop();
     $cell = userWidgetCell($widget);
 
-    $page->assertCount("{$cell} [data-testid=\"transaction-table-row\"]", 3)
-        ->assertSeeIn("{$cell} [data-testid=\"transaction-table-row\"] >> nth=0", 'Split · 2')
-        ->assertSeeIn("{$cell} [data-testid=\"transaction-table-row\"] >> nth=0", 'Cuotas')
-        ->click('Motoclub')
+    // The two parts replace Motoclub's row, on its day; Ducati Store and
+    // Repsol stay as they were.
+    $page->assertCount("{$cell} [data-testid=\"transaction-table-row\"]", 4)
+        ->assertCount("{$cell} [data-testid=\"transaction-table-row\"]:has-text(\"Motoclub\")", 2)
+        ->assertCount("{$cell} [data-testid=\"transaction-table-row\"]:has-text(\"Motoclub\"):has-text(\"Cuotas\")", 1)
+        ->assertDontSeeIn($cell, 'Split · 2')
+        ->click("{$cell} [data-testid=\"transaction-table-row\"] >> nth=0 >> text=Motoclub")
         ->waitForText('Edit Transaction', 10)
         ->assertNoJavascriptErrors();
 });

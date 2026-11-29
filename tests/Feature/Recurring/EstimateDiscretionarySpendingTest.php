@@ -205,17 +205,16 @@ it('counts an uncategorised outflow', function () {
     expect(estimateFor($this->user, $this->account)['monthly'])->toBe(-7500);
 });
 
-it('counts a split by its lines, not its parent', function () {
+it('counts a split by its parts, not its original', function () {
     $savings = Category::factory()->create([
         'user_id' => $this->user->id,
         'type' => CategoryType::Savings,
     ]);
 
     foreach ([1, 2, 3] as $back) {
-        $shop = spend($this->user, $this->account, $back, -50000);
-        $shop->splits()->createMany([
-            ['category_id' => $this->groceries->id, 'amount' => -12000, 'position' => 0],
-            ['category_id' => $savings->id, 'amount' => -38000, 'position' => 1],
+        splitIntoParts(spend($this->user, $this->account, $back, -50000), [
+            ['category_id' => $this->groceries->id, 'amount' => -12000],
+            ['category_id' => $savings->id, 'amount' => -38000],
         ]);
     }
 

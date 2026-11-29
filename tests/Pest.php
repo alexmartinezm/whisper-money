@@ -21,6 +21,7 @@ use App\Services\Banking\EnableBankingProvider;
 use App\Services\Banking\EnableBankingPsuContext;
 use App\Services\Banking\Sync\BankingConnectionSyncerFactory;
 use App\Services\Banking\TransactionSyncService;
+use App\Services\TransactionSplitter;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiter;
@@ -31,6 +32,7 @@ use Illuminate\Database\Events\TransactionRolledBack;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
@@ -591,19 +593,29 @@ function mcpPayload(McpTestResponse $response): array
 }
 
 /**
- * File $transaction under the old split lines (`transaction_splits`), as the
- * line writer did before it was removed: any lines it had replaced by these,
- * in order, the row's own category and its rule and AI provenance cleared,
- * and the row saved so its update event (budgets, the app's delta sync)
- * fires. Only for tests that pin how a row still carrying lines is read or
- * guarded until it is converted.
+ * Split $transaction into parts, as the app does ({@see TransactionSplitter}):
+ * the original goes to the trash and each part is a row of its own, in the
+ * order given. The parts must add up to the original and share its sign.
+ *
+ * @param  list<array{amount: int, category_id?: ?string, label_ids?: list<string>}>  $parts
+ * @return Collection<int, Transaction>
+ */
+function splitIntoParts(Transaction $transaction, array $parts): Collection
+{
+    return app(TransactionSplitter::class)->split($transaction, $parts);
+}
+
+/**
+ * Put lines of the fork's earlier split model (`transaction_splits`) on
+ * $transaction, in order. Nothing reads them as postings any more, so this is
+ * only for tests of what still touches the table until it is dropped: the
+ * audit, the guards on the categories the lines name, and the merge and the
+ * deletes that take the lines with them.
  *
  * @param  list<array{category_id: string, amount: int}>  $lines
  */
-function fileUnderLegacyLines(Transaction $transaction, array $lines): Transaction
+function leaveLegacySplitLines(Transaction $transaction, array $lines): Transaction
 {
-    $transaction->splits()->delete();
-
     foreach (array_values($lines) as $position => $line) {
         TransactionSplit::factory()->create([
             'transaction_id' => $transaction->id,
@@ -613,19 +625,7 @@ function fileUnderLegacyLines(Transaction $transaction, array $lines): Transacti
         ]);
     }
 
-    $transaction->forceFill([
-        'category_id' => null,
-        'category_source' => null,
-        'ai_confidence' => null,
-        'categorized_by_rule_id' => null,
-        'ai_suggested_category_id' => null,
-        'ai_suggested_category_at' => null,
-        'ai_model' => null,
-    ]);
-    $transaction->setUpdatedAt($transaction->freshTimestamp()->max($transaction->updated_at?->copy()->addMicrosecond() ?? now()));
-    $transaction->save();
-
-    return $transaction->fresh(['splits.category']);
+    return $transaction;
 }
 
 /**
