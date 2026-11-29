@@ -4272,5 +4272,18 @@
     "your main categories, adding up your available money": "tus categorías principales, sumando tu dinero disponible",
     "Your categories adding up your available money, from your last 3 months; tap a figure to change it on its account. Below, how each account closes.": "Tus categorías sumando tu dinero disponible, a partir de tus últimos 3 meses; toca una cifra para cambiarla en su cuenta. Debajo, cómo cierra cada cuenta.",
     "Your plan · available money": "Tu plan · dinero disponible",
-    "Available money": "Dinero disponible"
+    "Available money": "Dinero disponible",
+    "Per month": "Al mes",
+    ":label · :count": ":label · :count",
+    "All (charges)": "Todos",
+    "Fixed (charges)": "Fijos",
+    "Charges to show": "Cargos que mostrar",
+    "expected on :date": "esperado el :date",
+    "next on :date": "próximo el :date",
+    "Recurring charge · :frequency": "Cargo recurrente · :frequency",
+    ":heading, :cost. See it in Recurring": ":heading, :cost. Verlo en Recurrentes",
+    "Click to see it in Recurring": "Clic para verlo en Recurrentes",
+    "Recurring (charges)": "Recurrentes",
+    "Recurring, :count to review": "Recurrentes, :count por revisar",
+    "The change could not be saved.": "No se ha podido guardar el cambio."
 }
