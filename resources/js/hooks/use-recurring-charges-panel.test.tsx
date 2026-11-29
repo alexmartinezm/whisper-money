@@ -34,6 +34,7 @@ const spotify: ForecastRecurringCharge = {
     transactionIds: ['tx-1', 'tx-2'],
     canDrop: true,
     kind: 'subscription',
+    kindSource: 'user',
     drop: null,
     kept: false,
 };
