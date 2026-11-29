@@ -213,9 +213,8 @@ class CreditCardStatementService
                 ->on('categories.id', '=', 'transactions.category_id')
                 ->whereNull('categories.deleted_at'))
             ->select('transactions.*', 'categories.type as category_type')
-            ->withExists('splits as has_split_lines')
-            ->withExists('splitParts as has_split_parts')
-            ->withExists(['splitParts as has_charge_part' => fn (Builder $part) => $part
+            ->withExists('splits as has_split_parts')
+            ->withExists(['splits as has_charge_part' => fn (Builder $part) => $part
                 ->whereDoesntHave('category', fn (Builder $category) => $category->where('type', CategoryType::Transfer->value))
                 ->where(fn (Builder $charge) => $charge
                     ->whereNotNull($charge->qualifyColumn('category_id'))
@@ -229,12 +228,7 @@ class CreditCardStatementService
      *
      * A split original is read through its parts, which say how the user
      * filed it: it is a repayment only when every part would be one on its
-     * own, and otherwise a charge or a refund at its whole amount. A row still
-     * split the old way has no category of its own: its lines carry them, and
-     * never a transfer one (they all shared one expense or income type, and
-     * Category::booted() refuses a type change on a category that split lines
-     * use). So an uncategorized inflow with lines is a refund and still
-     * counts, at its whole amount.
+     * own, and otherwise a charge or a refund at its whole amount.
      */
     private static function isRepayment(Transaction $transaction): bool
     {
@@ -243,7 +237,7 @@ class CreditCardStatementService
         }
 
         return $transaction->getAttribute('category_type') === CategoryType::Transfer->value
-            || ($transaction->category_id === null && $transaction->amount > 0 && ! $transaction->getAttribute('has_split_lines'));
+            || ($transaction->category_id === null && $transaction->amount > 0);
     }
 
     /**

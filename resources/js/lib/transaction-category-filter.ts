@@ -5,7 +5,7 @@ import { type UUID } from '@/types/uuid';
 
 export const UNCATEGORIZED_CATEGORY_ID: UUID = 'uncategorized';
 
-type CategorizedTransaction = Pick<Transaction, 'category_id' | 'splits'>;
+type CategorizedTransaction = Pick<Transaction, 'category_id'>;
 type TransactionCategoryFilter = (
     transaction: CategorizedTransaction,
 ) => boolean;
@@ -14,7 +14,7 @@ type TransactionCategoryFilter = (
  * The categories a selection reaches, each picked one with its whole subtree.
  * The "uncategorized" pseudo id stands for no category, so it is not one.
  */
-export function expandCategorySelection(
+function expandCategorySelection(
     categoryIds: UUID[],
     categories: Category[],
 ): Set<UUID> {
@@ -51,31 +51,16 @@ export function createTransactionCategoryFilter(
     );
 
     return (transaction) => {
-        if (
-            uncategorizedSelected &&
-            transaction.category_id === null &&
-            (transaction.splits?.length ?? 0) === 0
-        ) {
-            return true;
+        if (transaction.category_id === null) {
+            return uncategorizedSelected;
         }
 
-        if (
-            transaction.category_id !== null &&
-            selectedCategoryIds.has(transaction.category_id)
-        ) {
-            return true;
-        }
-
-        return (
-            transaction.splits?.some((split) =>
-                selectedCategoryIds.has(split.category_id),
-            ) ?? false
-        );
+        return selectedCategoryIds.has(transaction.category_id);
     };
 }
 
 /** The categories of these types. */
-export function categoriesOfTypes(
+function categoriesOfTypes(
     categoryTypes: CategoryType[],
     categories: Category[],
 ): Set<UUID> {
@@ -87,8 +72,8 @@ export function categoriesOfTypes(
 }
 
 /**
- * A row whose category has one of the types, or a split transaction with a
- * line that does. A row with no category has no type, so it never matches.
+ * A row whose category has one of the types. A row with no category has no
+ * type, so it never matches.
  */
 export function createTransactionCategoryTypeFilter(
     categoryTypes: CategoryType[],
@@ -101,38 +86,7 @@ export function createTransactionCategoryTypeFilter(
     const ofType = categoriesOfTypes(categoryTypes, categories);
 
     return (transaction) =>
-        (transaction.category_id !== null &&
-            ofType.has(transaction.category_id)) ||
-        (transaction.splits?.some((split) => ofType.has(split.category_id)) ??
-            false);
-}
-
-/**
- * The categories whose split lines a filter set keeps, for showing them apart
- * from the rest; undefined when it names no category and no type.
- */
-export function wantedCategoryIds(
-    {
-        categoryIds,
-        categoryTypes,
-    }: { categoryIds: UUID[]; categoryTypes: CategoryType[] },
-    categories: Category[],
-): Set<UUID> | undefined {
-    if (categoryIds.length === 0 && categoryTypes.length === 0) {
-        return undefined;
-    }
-
-    const ofType = categoriesOfTypes(categoryTypes, categories);
-
-    if (categoryIds.length === 0) {
-        return ofType;
-    }
-
-    const selected = expandCategorySelection(categoryIds, categories);
-
-    return categoryTypes.length === 0
-        ? selected
-        : new Set([...selected].filter((id) => ofType.has(id)));
+        transaction.category_id !== null && ofType.has(transaction.category_id);
 }
 
 export function matchesTransactionCategoryFilter(

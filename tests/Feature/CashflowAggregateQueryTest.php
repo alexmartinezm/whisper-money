@@ -10,7 +10,6 @@ use App\Models\Category;
 use App\Models\ExchangeRate;
 use App\Models\Label;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Models\User;
 use App\Services\CashflowAggregate;
 use App\Services\CashflowAggregateQuery;
@@ -25,9 +24,8 @@ use Illuminate\Support\Facades\Http;
  * included. Each case below would drift by a cent or more if the rows were
  * summed first and converted or shared once.
  *
- * Split transactions are the fork's TransactionSplit lines: their postings are
- * still expanded one by one, each line converted on its own and the last one
- * taking the residue, then shared per posting.
+ * A split transaction is replaced by its parts, ordinary rows that are each
+ * converted and shared on their own like any other row.
  */
 
 beforeEach(function () {
@@ -68,22 +66,41 @@ function aggregateRow(Account $account, ?Category $category, int $amount, array 
 }
 
 /**
- * A transaction split into lines, in position order.
+ * A transaction split into parts by the splitter, in order. Every part carries
+ * $labels.
  *
- * @param  list<array{0: Category, 1: int}>  $lines
+ * @param  list<array{0: Category, 1: int}>  $parts
+ * @param  list<Label>  $labels
  */
-function aggregateSplitRow(Account $account, int $amount, array $lines, array $attributes = []): Transaction
+function aggregateSplitRow(Account $account, int $amount, array $parts, array $attributes = [], array $labels = []): Transaction
 {
     $transaction = aggregateRow($account, null, $amount, $attributes);
 
-    foreach ($lines as $position => [$category, $lineAmount]) {
-        TransactionSplit::factory()->create([
-            'transaction_id' => $transaction->id,
-            'category_id' => $category->id,
-            'amount' => $lineAmount,
-            'position' => $position,
-        ]);
+    splitIntoParts($transaction, array_map(fn (array $part): array => [
+        'category_id' => $part[0]->id,
+        'amount' => $part[1],
+        'label_ids' => array_map(fn (Label $label): string => $label->id, $labels),
+    ], $parts));
+
+    return $transaction;
+}
+
+/**
+ * A split whose parts the splitter would refuse (of mixed sign), built row by
+ * row: the parts point at the original, which is then soft-deleted. The last
+ * part takes whatever the given amounts leave of the original.
+ *
+ * @param  list<array{0: ?Category, 1: int}>  $parts
+ */
+function aggregateSplitRowByHand(Account $account, int $amount, array $parts, array $attributes = []): Transaction
+{
+    $transaction = aggregateRow($account, null, $amount, $attributes);
+    $parts[array_key_last($parts)][1] += $amount - array_sum(array_column($parts, 1));
+
+    foreach ($parts as [$category, $partAmount]) {
+        aggregateRow($account, $category, $partAmount, [...$attributes, 'split_parent_id' => $transaction->id]);
     }
+    $transaction->deleteQuietly();
 
     return $transaction;
 }
@@ -217,13 +234,12 @@ test('uncategorized rows land on the side of their own sign, and a zero on neith
         ->assertJsonPath('data.0.category.name', 'Unknown Income');
 });
 
-test('a split counts its lines and not the transaction they split', function () {
+test('a split counts its parts, each in its own category, and not the category of the original', function () {
     $account = aggregateAccount($this->user);
     $groceries = aggregateCategory($this->user, CategoryType::Expense);
     $household = aggregateCategory($this->user, CategoryType::Expense);
 
-    $split = aggregateSplitRow($account, -1000, [[$groceries, -600], [$household, -400]]);
-    $split->forceFill(['category_id' => $groceries->id])->save();
+    aggregateSplitRow($account, -1000, [[$groceries, -600], [$household, -400]], ['category_id' => $groceries->id]);
 
     expect(expenseEverywhere($this))->toBe(['summary' => 1000, 'trend' => 1000, 'sankey' => 1000, 'breakdown' => 1000]);
 
@@ -246,7 +262,7 @@ test('a split counts its parts and not the original it replaced', function () {
     expect(expenseEverywhere($this))->toBe(['summary' => 1000, 'trend' => 1000, 'sankey' => 1000, 'breakdown' => 1000]);
 });
 
-test('a foreign split converts each line on its own, the last takes the residue, and the share rounds per line', function () {
+test('a foreign split converts each part on its own, and the share rounds per part', function () {
     ExchangeRate::factory()->create(['base_currency' => 'eur', 'date' => '2026-05-10', 'rates' => ['usd' => 3]]);
 
     $account = aggregateAccount($this->user, ['currency_code' => 'USD', 'ownership_percentage' => 50]);
@@ -254,12 +270,10 @@ test('a foreign split converts each line on its own, the last takes the residue,
     $household = aggregateCategory($this->user, CategoryType::Expense);
     $fun = aggregateCategory($this->user, CategoryType::Expense);
 
-    // The parent: -10.00 USD at 3 is -3.33 EUR. The lines do not add up to it
-    // (-9.00): -4.00 is -1.33 twice, and the last takes what is left of the
-    // parent, -3.33 + 2.66 = -0.67 (not -1.00 / 3 = -0.33). Each half rounds
-    // on its own: -0.67, -0.67 and -0.34, so 1.68, where halving the parent
-    // would give 1.67.
-    aggregateSplitRow($account, -1000, [[$groceries, -400], [$household, -400], [$fun, -100]]);
+    // The original: -10.00 USD at 3 is -3.33 EUR. -4.00 is -1.33 twice and
+    // -2.00 is -0.67. Each half rounds on its own: -0.67, -0.67 and -0.34, so
+    // 1.68, where halving the original would give 1.67.
+    aggregateSplitRow($account, -1000, [[$groceries, -400], [$household, -400], [$fun, -200]]);
 
     expect(expenseEverywhere($this))->toBe(['summary' => 168, 'trend' => 168, 'sankey' => 168, 'breakdown' => 168]);
 
@@ -269,13 +283,13 @@ test('a foreign split converts each line on its own, the last takes the residue,
         ->toBe([$groceries->id => 67, $household->id => 67, $fun->id => 34]);
 });
 
-test('each split line counts on the side of its own category', function () {
+test('each split part counts on the side of its own category', function () {
     $account = aggregateAccount($this->user);
     $rent = aggregateCategory($this->user, CategoryType::Expense);
     $sublet = aggregateCategory($this->user, CategoryType::Income);
     $savings = aggregateCategory($this->user, CategoryType::Savings);
 
-    aggregateSplitRow($account, -1200, [[$rent, -1500], [$sublet, 500], [$savings, -200]]);
+    aggregateSplitRowByHand($account, -1200, [[$rent, -1500], [$sublet, 500], [$savings, -200]]);
 
     $this->getJson('/api/cashflow/summary?'.http_build_query($this->period))
         ->assertOk()
@@ -325,7 +339,7 @@ test('transfers stay out of the trend and the summary', function () {
     expect(expenseEverywhere($this))->toBe(['summary' => 100, 'trend' => 100, 'sankey' => 100, 'breakdown' => 100]);
 });
 
-test('categories come in the order of their first posting by date, a split line in its transaction\'s place', function () {
+test('categories come in the order of their first posting by date, a split part in its original\'s place', function () {
     $account = aggregateAccount($this->user);
     $late = aggregateCategory($this->user, CategoryType::Expense, ['name' => 'Late']);
     $early = aggregateCategory($this->user, CategoryType::Expense, ['name' => 'Early']);
@@ -345,8 +359,10 @@ test('categories come in the order of their first posting by date, a split line 
         'EUR',
     );
 
+    // A part is a row like any other, so the -100 part in Late shares a group
+    // with the -100 row in Late, the group first seen where the part sits.
     expect($aggregates->map(fn (CashflowAggregate $aggregate): array => [$aggregate->transaction->category?->name, $aggregate->amount])->all())
-        ->toBe([['Early', -100], ['Middle', -200], ['Late', -100], ['Late', -100]]);
+        ->toBe([['Early', -100], ['Middle', -200], ['Late', -200]]);
 });
 
 test('tracked labels split the groups and ride on their stand-ins, trashed labels left out', function () {
@@ -406,8 +422,8 @@ test('a label tracked fixed, one tracked variable and a trashed one split the su
     $labelled(aggregateRow($account, $groceries, -8000), [$gone]);
     $labelled(aggregateRow($account, $groceries, -16000), [$untracked]);
     aggregateRow($account, $groceries, -32000);
-    // A tracked label on a split claims every line.
-    $labelled(aggregateSplitRow($account, -192, [[$groceries, -64], [$fun, -128]]), [$holiday]);
+    // A tracked label on every part of a split claims all of it.
+    aggregateSplitRow($account, -192, [[$groceries, -64], [$fun, -128]], labels: [$holiday]);
     $gone->delete();
 
     $this->getJson('/api/cashflow/summary?'.http_build_query($this->period))
@@ -477,15 +493,15 @@ test('the monthly figures match adding every posting up one at a time', function
             'transaction_date' => $dates[mt_rand(0, 6)],
         ];
 
-        // One row in five is split into two or three lines in categories of
-        // any type, whose amounts need not add up to it. A category in use by
-        // a split line cannot be deleted, so the trashed one gets none.
+        // One row in five is split into two or three parts in categories of
+        // any type and of either sign, the last taking what the others leave
+        // of the original. The trashed category gets none.
         if (mt_rand(0, 4) === 0) {
-            $lines = array_map(
+            $parts = array_map(
                 fn (): array => [$categories[mt_rand(1, 6)], $amounts[mt_rand(1, 6)]],
                 range(1, mt_rand(2, 3)),
             );
-            aggregateSplitRow($accounts[mt_rand(0, 6)], $amount, $lines, $attributes);
+            aggregateSplitRowByHand($accounts[mt_rand(0, 6)], $amount, $parts, $attributes);
 
             continue;
         }
@@ -505,9 +521,9 @@ test('the monthly figures match adding every posting up one at a time', function
         public function months(string $userId): array
         {
             $months = [];
-            $rows = Transaction::query()->where('transactions.user_id', $userId)->countingTowardsTotals()->with(['account', 'category', 'splits.category'])->get();
+            $rows = Transaction::query()->where('transactions.user_id', $userId)->countingTowardsTotals()->with(['account', 'category'])->get();
 
-            foreach ($this->effectiveTransactions($rows, 'EUR') as $posting) {
+            foreach ($rows as $posting) {
                 $month = $posting->transaction_date->format('Y-m');
                 $months[$month] ??= ['income' => 0, 'expense' => 0, 'savings' => 0, 'investments' => 0];
                 $amount = $this->convertTransactionAmount($posting, 'EUR');
@@ -528,7 +544,7 @@ test('the monthly figures match adding every posting up one at a time', function
     $trend = $this->getJson('/api/cashflow/trend?'.http_build_query(['months' => 3, 'to' => '2026-05-31']))->assertOk()->json('data');
     $summary = $this->getJson('/api/cashflow/summary?'.http_build_query($this->period))->assertOk()->json();
 
-    expect(TransactionSplit::query()->count())->toBeGreaterThan(50);
+    expect(Transaction::query()->whereNotNull('split_parent_id')->count())->toBeGreaterThan(50);
 
     foreach (['2026-03', '2026-04', '2026-05'] as $index => $month) {
         expect($months[$month])->toMatchArray($expected[$month])

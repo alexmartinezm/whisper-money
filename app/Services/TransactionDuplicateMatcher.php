@@ -105,7 +105,7 @@ class TransactionDuplicateMatcher
     {
         return Transaction::withTrashed()
             ->where('account_id', $account->id)
-            ->where(fn (Builder $query) => $query->whereNull('deleted_at')->orWhereHas('splitParts'))
+            ->where(fn (Builder $query) => $query->whereNull('deleted_at')->orWhereHas('splits'))
             ->when($exceptImportId !== null, fn (Builder $query) => $query->where(
                 fn (Builder $inner) => $inner->whereNull('import_id')->orWhere('import_id', '!=', $exceptImportId),
             ));

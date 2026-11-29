@@ -60,15 +60,10 @@ function transaction(
 }
 
 /** What the server hands back after a bulk edit. */
-function updateResult(
-    transactions: DecryptedTransaction[] = [],
-    skippedSplits = 0,
-) {
+function updateResult(transactions: DecryptedTransaction[] = []) {
     return {
         updated_count: transactions.length,
-        skipped_split_count: skippedSplits,
         updated_ids: transactions.map((row) => row.id),
-        skipped_split_ids: [],
         transactions,
     };
 }
@@ -181,21 +176,20 @@ describe('useTransactionBulkActions', () => {
         expect(onTransactionsChanged).toHaveBeenCalledOnce();
     });
 
-    it('says which split transactions a bulk category skipped, on every table', async () => {
+    it('says how many rows a bulk category changed, on every table', async () => {
         sync.updateMany.mockResolvedValue(
-            updateResult([transaction('a', { category_id: 'food' })], 1),
+            updateResult([transaction('a', { category_id: 'food' })]),
         );
         const { result } = renderBulk(
-            [transaction('a'), transaction('split', { is_split: true })],
-            ['a', 'split'],
+            [transaction('a'), transaction('b')],
+            ['a'],
         );
 
         await act(() => result.current.bulk.barProps.onCategoryChange('food'));
 
         expect(toastMock.success).toHaveBeenCalledWith(
-            'Updated 1 transactions; skipped 1 split transactions',
+            'Updated 1 transactions',
         );
-        expect(result.current.rows[1].category_id).toBeNull();
     });
 
     it('reports a label edit, as a category one, unless the rows reload anyway', async () => {
@@ -538,18 +532,6 @@ describe('useTransactionBulkActions', () => {
 
         expect(toastMock.error).toHaveBeenCalledOnce();
         expect(result.current.bulk.deleteDialog.transaction).toBeNull();
-    });
-
-    it('takes a split transaction into a bulk delete: it is one row with its lines', () => {
-        const { result } = renderBulk(
-            [transaction('a'), transaction('b', { is_split: true })],
-            ['a', 'b'],
-        );
-
-        act(() => result.current.bulk.barProps.onDelete());
-
-        expect(toastMock.error).not.toHaveBeenCalled();
-        expect(result.current.bulk.deleteDialog.isBulk).toBe(true);
     });
 
     it('deletes the ticked rows and moves a manual balance', async () => {

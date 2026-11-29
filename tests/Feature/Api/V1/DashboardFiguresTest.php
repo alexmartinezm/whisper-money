@@ -9,7 +9,6 @@ use App\Models\Label;
 use App\Models\SavingsGoal;
 use App\Models\Space;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Models\User;
 use App\Services\SavingsGoals\SavingsGoalPeriodService;
 use Illuminate\Support\Arr;
@@ -164,7 +163,7 @@ describe('spending by label', function () {
             ->assertJsonPath('data.labels', []);
     });
 
-    it('counts a split transaction by its expense lines, on the API and the dashboard alike', function () {
+    it('counts a split transaction by its expense parts, on the API and the dashboard alike', function () {
         $user = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
         $trip = Label::factory()->create(['user_id' => $user->id, 'name' => 'Trip']);
         $account = Account::factory()->create(['user_id' => $user->id, 'currency_code' => 'EUR']);
@@ -176,16 +175,12 @@ describe('spending by label', function () {
             'currency_code' => 'EUR',
             'transaction_date' => '2026-10-03',
         ]);
-        $split->labels()->attach($trip->id);
 
-        foreach ([[CategoryType::Expense, -7_000], [CategoryType::Transfer, -3_000]] as $position => [$type, $amount]) {
-            TransactionSplit::factory()->create([
-                'transaction_id' => $split->id,
-                'category_id' => Category::factory()->create(['user_id' => $user->id, 'type' => $type])->id,
-                'amount' => $amount,
-                'position' => $position,
-            ]);
-        }
+        splitIntoParts($split, array_map(fn (array $part): array => [
+            'category_id' => Category::factory()->create(['user_id' => $user->id, 'type' => $part[0]])->id,
+            'amount' => $part[1],
+            'label_ids' => [$trip->id],
+        ], [[CategoryType::Expense, -7_000], [CategoryType::Transfer, -3_000]]));
 
         withHeaders(apiV1Bearer($user))
             ->getJson('/api/v1/analytics/spending-by-label?from=2026-10-01&to=2026-10-31')

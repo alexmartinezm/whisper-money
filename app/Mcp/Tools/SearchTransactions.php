@@ -47,7 +47,7 @@ class SearchTransactions extends McpTool
 
         $transactions = Transaction::query()
             ->forSpace($space)
-            ->with(['account:id,name', 'category:id,name,type', 'labels:id,name', 'splits.category:id,name,type'])
+            ->with(['account:id,name', 'category:id,name,type', 'labels:id,name'])
             ->when($request->string('query')->toString() !== '', function ($query) use ($request): void {
                 $term = '%'.$request->string('query')->toString().'%';
                 $query->where(function ($q) use ($term): void {
@@ -57,12 +57,7 @@ class SearchTransactions extends McpTool
                 });
             })
             ->when($request->string('account_id')->toString() !== '', fn ($query) => $query->where('account_id', $request->string('account_id')->toString()))
-            ->when($request->string('category_id')->toString() !== '', function ($query) use ($request): void {
-                $categoryId = $request->string('category_id')->toString();
-                $query->where(fn ($categoryQuery) => $categoryQuery
-                    ->where('category_id', $categoryId)
-                    ->orWhereHas('splits', fn ($splitQuery) => $splitQuery->where('category_id', $categoryId)));
-            })
+            ->when($request->string('category_id')->toString() !== '', fn ($query) => $query->where('category_id', $request->string('category_id')->toString()))
             ->when($labels->isNotEmpty(), fn ($query) => $query->whereHas('labels', fn ($q) => $q->whereIn('labels.id', $labels->pluck('id')->all())))
             ->transactionDateWithin($request->string('from')->toString(), $request->string('to')->toString())
             ->when($request->has('min_amount'), fn ($query) => $query->where('amount', '>=', $request->integer('min_amount')))
@@ -84,14 +79,6 @@ class SearchTransactions extends McpTool
                 'creditor_name' => $transaction->creditor_name,
                 'debtor_name' => $transaction->debtor_name,
                 'split_parent_id' => $transaction->split_parent_id,
-                'is_split' => $transaction->splits->isNotEmpty(),
-                'splits' => $transaction->splits->map(fn ($split): array => [
-                    'id' => $split->id,
-                    'category_id' => $split->category_id,
-                    'category' => $split->category?->name,
-                    'amount' => $split->amount,
-                    'position' => $split->position,
-                ])->all(),
                 'labels' => $transaction->labels
                     ->map(fn ($label): array => ['id' => $label->id, 'name' => $label->name])
                     ->values()

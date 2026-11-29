@@ -5,7 +5,6 @@ namespace App\Services\Recurring;
 use App\Enums\CategoryType;
 use App\Models\RecurringSeries;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Services\ExchangeRateService;
 use App\Support\Statistics;
 use Carbon\CarbonImmutable;
@@ -85,11 +84,8 @@ class EstimateDiscretionarySpending
     }
 
     /**
-     * Outflow per calendar month, keyed YYYY-MM.
-     *
-     * Two passes rather than one: a plain transaction carries its own category,
-     * while a split carries none and its lines do. Summing the parent of a
-     * split would count a shop that was half a transfer in full.
+     * Outflow per calendar month, keyed YYYY-MM. A part of a split is a row
+     * with its own category, so a shop that was half a transfer counts by half.
      *
      * @param  list<string>  $accountIds
      * @return Collection<string, int>
@@ -102,11 +98,10 @@ class EstimateDiscretionarySpending
     ): Collection {
         $window = [$from->toDateString(), $to->toDateString()];
 
-        $unsplit = Transaction::query()
+        $totals = Transaction::query()
             ->whereIn('transactions.account_id', $accountIds)
             ->whereBetween('transactions.transaction_date', $window)
             ->where('transactions.amount', '<', 0)
-            ->whereDoesntHave('splits')
             ->where(function (Builder $query): void {
                 $query->whereNull('transactions.category_id')
                     ->orWhereHas('category', fn (Builder $category) => $category->whereNotIn('type', self::INTERNAL_TYPES));
@@ -118,26 +113,9 @@ class EstimateDiscretionarySpending
             ->groupBy('month', 'currency_code')
             ->get();
 
-        $split = TransactionSplit::query()
-            ->join('transactions', 'transactions.id', '=', 'transaction_splits.transaction_id')
-            ->whereNull('transactions.deleted_at')
-            ->whereIn('transactions.account_id', $accountIds)
-            ->whereBetween('transactions.transaction_date', $window)
-            ->where('transaction_splits.amount', '<', 0)
-            ->where(function (Builder $query): void {
-                $query->whereNull('transaction_splits.category_id')
-                    ->orWhereHas('category', fn (Builder $category) => $category->whereNotIn('type', self::INTERNAL_TYPES));
-            })
-            ->where($this->notAlreadyRecurring($currency))
-            ->selectRaw("DATE_FORMAT(transactions.transaction_date, '%Y-%m') as month")
-            ->selectRaw('transactions.currency_code as currency_code')
-            ->selectRaw('SUM(transaction_splits.amount) as total')
-            ->groupBy('month', 'currency_code')
-            ->get();
-
         $byMonth = [];
 
-        foreach ($unsplit->concat($split) as $row) {
+        foreach ($totals as $row) {
             $month = (string) $row->getAttribute('month');
 
             // Converted once per month and currency rather than per row: a

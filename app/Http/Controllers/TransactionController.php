@@ -28,7 +28,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -52,12 +51,12 @@ class TransactionController extends Controller
             ->applyFilters($filters);
 
         $transactions = (clone $filtered)
-            ->with(['account.bank', 'category', 'labels', 'categorizedByRule:id,origin', 'splits.category'])
+            ->with(['account.bank', 'category', 'labels', 'categorizedByRule:id,origin'])
             ->sortedForList()
             ->cursorPaginate($perPage, cursor: $request->listCursor())
             ->withQueryString();
 
-        $transactions->getCollection()->each->append(['ai_categorized', 'is_split', 'split_count']);
+        $transactions->getCollection()->each->append(['ai_categorized']);
 
         Transaction::loadSplitSiblings($transactions->getCollection());
 
@@ -118,7 +117,6 @@ class TransactionController extends Controller
                 $filtered,
                 $transactions->getCollection()->map(fn (Transaction $transaction): string => $transaction->transaction_date->toDateString()),
                 $user->currency_code,
-                $filters,
             ),
             // Only a filtered list gets a summary, after the rows: it adds up
             // every matching row, not the page served.
@@ -165,7 +163,6 @@ class TransactionController extends Controller
         $transactions = Transaction::query()
             ->where('user_id', $user->id)
             ->whereNull('category_id')
-            ->whereDoesntHave('splits')
             ->with(['account.bank', 'labels'])
             ->orderBy('transaction_date', 'desc')
             ->orderBy('id', 'desc')
@@ -211,29 +208,8 @@ class TransactionController extends Controller
         $this->recalculateBalanceHistoryIfBackdated($transaction);
 
         return response()->json([
-            'data' => $transaction->fresh()->load(['labels', 'splits.category'])->append(['is_split', 'split_count']),
+            'data' => $transaction->fresh()->load(['labels']),
         ], 201);
-    }
-
-    /**
-     * A transaction still split into the old lines is filed under them, so
-     * its category and amount cannot change directly. Checked twice on
-     * purpose: once before the work starts, and again under the row lock,
-     * where lines written concurrently would otherwise slip through.
-     */
-    private function guardSplitLedgerChange(Request $request, Transaction $transaction): void
-    {
-        if (! $request->hasAny(['category_id', 'amount'])) {
-            return;
-        }
-
-        if (! $transaction->splits()->exists()) {
-            return;
-        }
-
-        throw ValidationException::withMessages([
-            'splits' => 'This transaction is still split into lines the old way, so its category and amount belong to those lines until it is converted to the new split model.',
-        ]);
     }
 
     /**
@@ -335,8 +311,6 @@ class TransactionController extends Controller
 
         $learnedRule = null;
 
-        $this->guardSplitLedgerChange($request, $transaction);
-
         DB::transaction(function () use (
             $request,
             $transaction,
@@ -351,8 +325,6 @@ class TransactionController extends Controller
                 true,
             );
             $originalSnapshot = clone $transaction;
-
-            $this->guardSplitLedgerChange($request, $transaction);
 
             if ($request->has('category_id')) {
                 $learnedRule = $this->recordCategoryOverride($transaction, $data);
@@ -373,7 +345,7 @@ class TransactionController extends Controller
             }
         }, attempts: 5);
 
-        $updated = $transaction->fresh()->load(['category', 'account.bank', 'labels', 'categorizedByRule:id,origin', 'splits.category'])->append(['ai_categorized', 'is_split', 'split_count']);
+        $updated = $transaction->fresh()->load(['category', 'account.bank', 'labels', 'categorizedByRule:id,origin'])->append(['ai_categorized']);
         Transaction::loadSplitSiblings(collect([$updated]));
 
         return response()->json([
@@ -442,16 +414,10 @@ class TransactionController extends Controller
             $categoryData = collect($updateData)->only($categoryFields)->all();
             $generalData = collect($updateData)->except($categoryFields)->all();
 
-            // A split transaction is filed under its postings, so a bulk category
-            // change has to leave it alone and say so in the response.
-            $splitIds = $categoryData !== []
-                ? $lockedTransactions->filter(fn (Transaction $candidate): bool => $candidate->splits->isNotEmpty())->pluck('id')
-                : collect();
-
             $changedIds = collect();
 
             if ($categoryData !== []) {
-                $candidates = $this->rowsNeedingUpdate($lockedTransactions->whereNotIn('id', $splitIds), $categoryData);
+                $candidates = $this->rowsNeedingUpdate($lockedTransactions, $categoryData);
                 $this->recordCategoryOverrides($candidates, $request->input('category_id'));
                 $changedIds = $changedIds->merge($this->massUpdate($candidates, $categoryData));
             }
@@ -470,9 +436,7 @@ class TransactionController extends Controller
             return [
                 'count' => $lockedTransactions->count(),
                 'updated_count' => $updatedIds->count(),
-                'skipped_split_count' => $splitIds->count(),
                 'updated_ids' => $updatedIds->all(),
-                'skipped_split_ids' => $splitIds->values()->all(),
                 'transactions' => $this->presentUpdated($user, $updatedIds),
             ];
         }, attempts: 5);
@@ -539,8 +503,7 @@ class TransactionController extends Controller
         return $query
             ->orderBy('id')
             ->lockForUpdate()
-            ->get()
-            ->load('splits');
+            ->get();
     }
 
     /**
@@ -640,11 +603,11 @@ class TransactionController extends Controller
         $updated = Transaction::query()
             ->where('user_id', $user->id)
             ->whereIn('id', $updatedIds)
-            ->with(['category', 'account.bank', 'labels', 'categorizedByRule:id,origin', 'splits.category'])
+            ->with(['category', 'account.bank', 'labels', 'categorizedByRule:id,origin'])
             ->orderBy('id')
             ->get();
 
-        $updated->each->append(['ai_categorized', 'is_split', 'split_count']);
+        $updated->each->append(['ai_categorized']);
         Transaction::loadSplitSiblings($updated);
 
         return $updated;

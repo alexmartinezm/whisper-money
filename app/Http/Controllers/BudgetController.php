@@ -267,7 +267,6 @@ class BudgetController extends Controller
                 'budgetTransactions.transaction.account.bank',
                 'budgetTransactions.transaction.category',
                 'budgetTransactions.transaction.labels',
-                'budgetTransactions.transaction.splits.category',
             ]);
 
             Transaction::loadSplitSiblings($viewedPeriod->budgetTransactions->pluck('transaction')->filter());

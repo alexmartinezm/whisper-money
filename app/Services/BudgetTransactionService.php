@@ -11,7 +11,6 @@ use App\Models\BudgetTransaction;
 use App\Models\Transaction;
 use App\Services\Budgets\BudgetAssignmentLookups;
 use App\Services\Budgets\SplitBudgetRows;
-use App\Services\Transactions\EffectiveTransactionPostings;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Collection as SupportCollection;
@@ -40,7 +39,6 @@ class BudgetTransactionService
 
     public function __construct(
         private readonly CategoryTree $tree = new CategoryTree,
-        private readonly EffectiveTransactionPostings $postings = new EffectiveTransactionPostings,
         private readonly BudgetNotificationService $notifications = new BudgetNotificationService,
     ) {}
 
@@ -94,7 +92,7 @@ class BudgetTransactionService
             $locked = Transaction::query()
                 ->whereKey($transaction->id)
                 ->lockForUpdate()
-                ->with(['labels', 'category', 'splits.category'])
+                ->with(['labels', 'category'])
                 ->first();
 
             // Deleted (or split, which soft-deletes the original) while the job
@@ -142,9 +140,8 @@ class BudgetTransactionService
      *
      * The amounts were written when each transaction was assigned, so a new
      * share only reaches the budgets already counting this account if something
-     * recomputes them. Recomputed rather than rescaled in SQL: a split
-     * transaction contributes only the postings a budget tracks, so its
-     * snapshot is not a fixed fraction of the transaction's amount.
+     * recomputes them. Recomputed rather than rescaled in SQL, so every
+     * snapshot is what its budget would write today.
      *
      * @return int the number of transactions queued for a fresh assignment
      */
@@ -324,7 +321,7 @@ class BudgetTransactionService
             ->where('user_id', $budget->user_id)
             ->where('space_id', $budget->space_id)
             ->whereBetween('transaction_date', [$period->start_date, $period->end_date])
-            ->with(['account' => fn ($query) => $query->withTrashed(), 'labels', 'category', 'splits.category']);
+            ->with(['account' => fn ($query) => $query->withTrashed(), 'labels', 'category']);
     }
 
     /**
@@ -396,11 +393,10 @@ class BudgetTransactionService
      * Which budgets a transaction's rows prove are counting it, and whether a
      * row stands unexplained.
      *
-     * A row explains itself when it is what its budget would write today, which
-     * also tells which split lines it covers. Failing that, a row that can no
-     * longer change (a closed period, an archived budget) still proves a budget
-     * counts all of an unsplit transaction when it holds the whole of it. Any
-     * other frozen row leaves the transaction in doubt. A row in a running period
+     * A row explains itself when it is what its budget would write today.
+     * Failing that, a row that can no longer change (a closed period, an
+     * archived budget) still proves a budget counts a transaction when it holds
+     * the whole of it. Any other frozen row leaves the transaction in doubt. A row in a running period
      * proves nothing by itself: that period is re-derived from what its budget
      * tracks, so a pending tracking change may be about to drop it. Only a
      * frozen catch-all period, which will not be looked at again, treats that as
@@ -417,7 +413,7 @@ class BudgetTransactionService
         foreach ($rows as $row) {
             $budget = $row->budgetPeriod->budget;
             $rowIsFrozen = $row->budgetPeriod->hasEnded() || $budget->isArchived();
-            $wholeTransaction = $transaction->splits->isEmpty() && $row->amount === -$this->ownedAmount($transaction, $transaction->amount);
+            $wholeTransaction = $row->amount === -$this->ownedAmount($transaction, $transaction->amount);
 
             if ($row->amount === $this->amountForBudget($transaction, $budget, $lookups) || ($rowIsFrozen && $wholeTransaction)) {
                 $holders->push($budget);
@@ -449,8 +445,7 @@ class BudgetTransactionService
      * alone keeps an expense from being absorbed, and never moves a row: if the
      * budget has not got it (a backfill that failed, a period generated later),
      * the catch-all may be the only thing counting it. Told apart by the amounts
-     * themselves rather than by size, since a split with a refund line can come
-     * out larger once a line is claimed.
+     * themselves rather than by size.
      *
      * @param  SupportCollection<int, Budget>  $holders
      * @return CatchAllVerdict
@@ -472,16 +467,15 @@ class BudgetTransactionService
     }
 
     /**
-     * What is left for a catch-all outside $claimants. A budget proved to hold an
-     * unsplit transaction holds all of it, whatever it tracks today; anything
-     * else is read line by line.
+     * What is left for a catch-all outside $claimants. A budget proved to hold
+     * a transaction holds all of it, whatever it tracks today.
      *
      * @param  SupportCollection<int, Budget>  $claimants
      * @param  SupportCollection<int, Budget>  $holders  those of them proved by a row
      */
     private function amountOutside(Transaction $transaction, Budget $catchAll, SupportCollection $claimants, SupportCollection $holders, BudgetAssignmentLookups $lookups): int
     {
-        return $holders->isNotEmpty() && $transaction->splits->isEmpty()
+        return $holders->isNotEmpty()
             ? 0
             : $this->unclaimedAmount($transaction, $catchAll, $claimants, $lookups);
     }
@@ -547,9 +541,9 @@ class BudgetTransactionService
     }
 
     /**
-     * What $budget, as it tracks today, takes of $transaction: the whole of
-     * it on a tracked label, otherwise the postings in its categories, or for
-     * a catch-all what no other budget claims. An expense counts positive, as
+     * What $budget, as it tracks today, takes of $transaction: all of it on a
+     * tracked label or in one of its categories, or for a catch-all when no
+     * other budget claims it. An expense counts positive, as
      * a snapshot stores it. The budget's categories and labels must be loaded.
      *
      * Public so a budget row can be explained without writing one
@@ -575,14 +569,14 @@ class BudgetTransactionService
             $budget->space_id,
         );
 
-        return -$this->postings->forTransaction($transaction)
-            ->whereIn('categoryId', $budgetCategoryIds)
-            ->sum(fn ($posting): int => $this->ownedAmount($transaction, $posting->amount));
+        return in_array($transaction->category_id, $budgetCategoryIds, true)
+            ? -$this->ownedAmount($transaction, $transaction->amount)
+            : 0;
     }
 
     /**
-     * What a catch-all takes of a transaction: nothing when a label claims all
-     * of it, otherwise the expense postings none of $claimants tracks.
+     * What a catch-all takes of a transaction: nothing when a label or a
+     * category of $claimants claims it, otherwise all of an expense.
      *
      * @param  SupportCollection<int, Budget>  $claimants
      */
@@ -606,9 +600,9 @@ class BudgetTransactionService
             $catchAll->space_id,
         );
 
-        return -$this->postings->forTransaction($transaction)
-            ->filter(fn ($posting): bool => $posting->category?->type === CategoryType::Expense && ! in_array($posting->categoryId, $claimed, true))
-            ->sum(fn ($posting): int => $this->ownedAmount($transaction, $posting->amount));
+        return $transaction->category?->type === CategoryType::Expense && ! in_array($transaction->category_id, $claimed, true)
+            ? -$this->ownedAmount($transaction, $transaction->amount)
+            : 0;
     }
 
     /**

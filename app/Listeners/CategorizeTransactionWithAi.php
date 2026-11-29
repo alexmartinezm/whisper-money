@@ -74,10 +74,6 @@ class CategorizeTransactionWithAi implements ShouldQueue
             return false;
         }
 
-        if ($transaction->splits()->exists()) {
-            return false;
-        }
-
         $user = $transaction->user;
 
         if ($user === null) {

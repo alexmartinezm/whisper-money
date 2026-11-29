@@ -10,7 +10,6 @@ use App\Models\BudgetPeriod;
 use App\Models\Category;
 use App\Models\Label;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Models\User;
 use App\Services\CashflowSummaryService;
 use App\Services\PeriodComparator;
@@ -19,9 +18,9 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 
 /*
- * The cashflow figures are added up in SQL: an unsplit transaction is never
- * hydrated on the way, whatever the consumer. Only split transactions are,
- * once per read of the window, to be expanded into their lines.
+ * The cashflow figures are added up in SQL: a transaction is never hydrated on
+ * the way, whatever the consumer. The parts of a split are plain rows, so they
+ * are not hydrated either.
  */
 
 beforeEach(function () {
@@ -59,7 +58,8 @@ beforeEach(function () {
 });
 
 /**
- * Two split transactions in May, the month every consumer below reads.
+ * Two transactions in May, the month every consumer below reads, each split
+ * into two parts.
  */
 function cashflowHydrationSplits(object $test): void
 {
@@ -73,9 +73,10 @@ function cashflowHydrationSplits(object $test): void
             'transaction_date' => $date,
         ]);
 
-        foreach ([-1000, -2000] as $position => $amount) {
-            TransactionSplit::factory()->create(['transaction_id' => $split->id, 'category_id' => $test->groceries->id, 'amount' => $amount, 'position' => $position]);
-        }
+        splitIntoParts($split, [
+            ['amount' => -1000, 'category_id' => $test->groceries->id],
+            ['amount' => -2000, 'category_id' => $test->groceries->id],
+        ]);
     }
 }
 
@@ -134,21 +135,18 @@ test('no cashflow consumer hydrates an unsplit transaction', function () {
     ]);
 });
 
-test('split transactions are the only ones hydrated, once per read of the window', function () {
+test('no cashflow consumer hydrates the parts of a split either', function () {
     cashflowHydrationSplits($this);
 
-    // Two split parents per read. The breakdown reads the month and the one
-    // before it apart, and the previous month has none; get_cashflow reads the
-    // summary, the sankey and the trend.
     expect(cashflowHydratedTransactions($this))->toBe([
-        'summary' => 2,
-        'sankey' => 2,
-        'trend' => 2,
-        'breakdown' => 2,
-        'dashboard cashflowSummary' => 2,
-        'forComparedPeriods' => 2,
-        'forMonths' => 2,
-        'forMonths in a space' => 2,
-        'get_cashflow' => 6,
+        'summary' => 0,
+        'sankey' => 0,
+        'trend' => 0,
+        'breakdown' => 0,
+        'dashboard cashflowSummary' => 0,
+        'forComparedPeriods' => 0,
+        'forMonths' => 0,
+        'forMonths in a space' => 0,
+        'get_cashflow' => 0,
     ]);
 });

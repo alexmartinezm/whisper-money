@@ -160,9 +160,6 @@ export function scopedTransactionTable(
     const hostRows = transactionRowsIn(data);
     const categories = [...host.categories];
     const labels = [...host.labels];
-    const categoryById = new NativeMap(
-        categories.map((category) => [category.id, category]),
-    );
     // The same ids keep the same list, whichever render asks: the host's
     // table reloads its rows whenever it is handed a new one, local edits and
     // all. A widget's rows and its data change together.
@@ -183,9 +180,7 @@ export function scopedTransactionTable(
 
                 if (held !== null) {
                     seen.add(id);
-                    transactions.push(
-                        toHeldTransaction(held, host.accounts, categoryById),
-                    );
+                    transactions.push(toHeldTransaction(held, host.accounts));
                 }
             }
 

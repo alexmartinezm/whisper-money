@@ -146,26 +146,4 @@ describe('getTransactionRowActions', () => {
 
         expect(ids).not.toContain('split');
     });
-
-    it('does not offer splitting a transaction still split into lines', () => {
-        const ids = getTransactionRowActions({
-            transaction: {
-                ...transaction,
-                splits: [
-                    {
-                        id: 'line-1',
-                        transaction_id: 'txn-1',
-                        category_id: 'cat-1',
-                        category: null,
-                        amount: -5340,
-                        position: 0,
-                    },
-                ],
-            } as DecryptedTransaction,
-            ...splittingHandlers,
-        }).map((action) => action.id);
-
-        expect(ids).not.toContain('split');
-        expect(ids).toContain('delete');
-    });
 });

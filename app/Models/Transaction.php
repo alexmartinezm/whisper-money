@@ -17,7 +17,6 @@ use App\Services\CategoryTree;
 use App\Services\PeriodComparator;
 use Carbon\Carbon;
 use Carbon\Exceptions\InvalidFormatException;
-use Closure;
 use Database\Factories\TransactionFactory;
 use Illuminate\Contracts\Database\Query\Expression;
 use Illuminate\Database\Eloquent\Builder;
@@ -36,7 +35,6 @@ use LogicException;
 
 /**
  * @property Carbon $transaction_date
- * @property-read ?bool $splits_exists whether it has split lines, selected by `withExists('splits')` and absent otherwise
  * @property-read ?int $ownership_percentage the owning account's share, selected by {@see self::scopeJoinOwningAccount()} and absent otherwise
  * @property ?Carbon $source_date
  * @property ?string $split_parent_id
@@ -188,8 +186,15 @@ class Transaction extends Model
         return $this->belongsTo(Category::class);
     }
 
-    /** @return HasMany<TransactionSplit, $this> */
-    public function splits(): HasMany
+    /**
+     * The lines of the fork's earlier split model (`transaction_splits`).
+     * Nothing reads them as postings any more: every such split was converted
+     * to parts, and the lines hang off the trashed originals. Kept for the
+     * audit, and for a merge to delete them, until the table is dropped.
+     *
+     * @return HasMany<TransactionSplit, $this>
+     */
+    public function legacySplitLines(): HasMany
     {
         return $this->hasMany(TransactionSplit::class)->orderBy('position');
     }
@@ -207,12 +212,11 @@ class Transaction extends Model
 
     /**
      * The parts this transaction was split into (TransactionSplitter).
-     * Empty unless this row is a split original. Upstream's `splits()`: it is
-     * renamed to that once the legacy split lines are gone (PR 3).
+     * Empty unless this row is a split original. Named as upstream names it.
      *
      * @return HasMany<Transaction, $this>
      */
-    public function splitParts(): HasMany
+    public function splits(): HasMany
     {
         return $this->hasMany(self::class, 'split_parent_id');
     }
@@ -286,35 +290,7 @@ class Transaction extends Model
             ->whereNull($query->qualifyColumn('split_parent_id'))
             ->where(fn (Builder $movement): Builder => $movement
                 ->whereNull($query->qualifyColumn('deleted_at'))
-                ->orWhereHas('splitParts'));
-    }
-
-    /**
-     * One split line read as a posting of its own: a copy of this transaction
-     * with the line's category and $amount, carrying everything else (date,
-     * account, labels, notes) from the transaction. Cashflow and the CSV
-     * export both expand a split transaction into these.
-     */
-    public function splitPosting(TransactionSplit $line, int $amount, ?string $currencyCode): self
-    {
-        $posting = clone $this;
-        $posting->forceFill(['amount' => $amount, 'currency_code' => $currencyCode, 'category_id' => $line->category_id]);
-        $posting->setRelation('category', $line->category);
-        $posting->setRelation('splits', collect());
-
-        return $posting;
-    }
-
-    /** @return Attribute<bool, never> */
-    protected function isSplit(): Attribute
-    {
-        return Attribute::make(get: fn (): bool => $this->relationLoaded('splits') && $this->splits->isNotEmpty());
-    }
-
-    /** @return Attribute<int, never> */
-    protected function splitCount(): Attribute
-    {
-        return Attribute::make(get: fn (): int => $this->relationLoaded('splits') ? $this->splits->count() : 0);
+                ->orWhereHas('splits'));
     }
 
     /**
@@ -326,10 +302,6 @@ class Transaction extends Model
     {
         $type = $this->category?->getAttribute('type');
 
-        if ($type === null && $this->relationLoaded('splits') && $this->splits->isNotEmpty()) {
-            $type = $this->splits->first()->category?->getAttribute('type');
-        }
-
         if ($type instanceof CategoryType) {
             return $type;
         }
@@ -338,7 +310,7 @@ class Transaction extends Model
     }
 
     /**
-     * Whether this transaction sits on the income side of a cashflow split:
+     * Whether this transaction sits on the income side of the cashflow:
      * booked to an income category (a reversal there nets back out) or an
      * uncategorized inflow. Internal movements (transfer, savings, investment)
      * belong to neither side.
@@ -349,7 +321,7 @@ class Transaction extends Model
     public function isIncomeSide(): bool
     {
         return $this->categoryType() === CategoryType::Income
-            || ($this->category_id === null && (! $this->relationLoaded('splits') || $this->splits->isEmpty()) && $this->amount > 0);
+            || ($this->category_id === null && $this->amount > 0);
     }
 
     /**
@@ -362,7 +334,7 @@ class Transaction extends Model
     public function isExpenseSide(): bool
     {
         return $this->categoryType() === CategoryType::Expense
-            || ($this->category_id === null && (! $this->relationLoaded('splits') || $this->splits->isEmpty()) && $this->amount < 0);
+            || ($this->category_id === null && $this->amount < 0);
     }
 
     /**
@@ -381,44 +353,27 @@ class Transaction extends Model
     }
 
     /**
-     * Rows with at least one posting {@see self::isExpenseSide()} accepts: the
-     * SQL twin of that check, read per posting the way
-     * `effectiveTransactions()` expands a row. An unsplit row is its own
-     * posting (an expense category, or an uncategorized outflow); a split row
-     * has one per line, each in its own category, so it matches when any line
-     * is in an expense category. Both must keep agreeing: the cashflow summary
-     * adds up with one and the transactions list filters with the other.
-     *
-     * $postingCategory narrows the posting further by its category: it gets
-     * the query the posting is read from (the row's, or a split line's) and
-     * the column holding the posting's category.
+     * Rows {@see self::isExpenseSide()} accepts: the SQL twin of that check,
+     * an expense category or an uncategorized outflow. Both must keep
+     * agreeing: the cashflow summary adds up with one and the transactions
+     * list filters with the other.
      *
      * @param  Builder<Transaction>  $query
-     * @param  (Closure(Builder<covariant Model>, string): mixed)|null  $postingCategory
      * @return Builder<Transaction>
      */
-    public function scopeExpenseSide(Builder $query, ?Closure $postingCategory = null): Builder
+    public function scopeExpenseSide(Builder $query): Builder
     {
-        return $query->whereHasPosting(function (Builder $posting, string $categoryColumn) use ($postingCategory): void {
-            $posting->where(fn (Builder $side) => $side
-                ->whereHas('category', fn (Builder $category) => $category->where('type', CategoryType::Expense))
-                // Only ever true for an unsplit row: a split line always has a category.
-                ->orWhere(fn (Builder $uncategorized) => $uncategorized
-                    ->whereNull($categoryColumn)
-                    ->where('transactions.amount', '<', 0)));
-
-            if ($postingCategory !== null) {
-                $postingCategory($posting, $categoryColumn);
-            }
-        });
+        return $query->where(fn (Builder $side) => $side
+            ->whereHas('category', fn (Builder $category) => $category->where('type', CategoryType::Expense))
+            ->orWhere(fn (Builder $uncategorized) => $uncategorized
+                ->whereNull('transactions.category_id')
+                ->where('transactions.amount', '<', 0)));
     }
 
     /**
-     * Rows with a posting booked to a $type category, minus the legs
+     * Rows booked to a $type category, minus the legs
      * {@see self::isSetAsideAccountLeg()} skips: the SQL twin of what the
-     * cashflow summary adds up as savings or investments, read per posting
-     * (an unsplit row, or any line of a split one). The account is the row's,
-     * so a leg skips every line of it, as the summary does.
+     * cashflow summary adds up as savings or investments.
      *
      * Only valid on queries that ran {@see self::scopeJoinOwningAccount()}. The
      * join ignores the account's soft-delete scope while the `account` relation
@@ -435,34 +390,10 @@ class Transaction extends Model
         ));
 
         return $query
-            ->whereHasPosting(fn (Builder $posting) => $posting
-                ->whereHas('category', fn (Builder $category) => $category->where('type', $type)))
+            ->whereHas('category', fn (Builder $category) => $category->where('type', $type))
             ->whereNot(fn (Builder $leg) => $leg
                 ->whereNull('accounts.deleted_at')
                 ->whereIn('accounts.type', $setAsideAccountTypes));
-    }
-
-    /**
-     * Rows with at least one posting $posting accepts, a posting being what
-     * `effectiveTransactions()` turns a row into: an unsplit row is its own,
-     * a split row has one per line. $posting runs against the row (when it
-     * has no splits) or against its split lines, and gets the column holding
-     * the posting's category. Labels stay on the row, so a label condition
-     * goes outside, on the row itself.
-     *
-     * @param  Builder<Transaction>  $query
-     * @param  Closure(Builder<covariant Model>, string): mixed  $posting
-     * @return Builder<Transaction>
-     */
-    public function scopeWhereHasPosting(Builder $query, Closure $posting): Builder
-    {
-        return $query->where(fn (Builder $any) => $any
-            ->where(function (Builder $unsplit) use ($posting): void {
-                $posting($unsplit->whereDoesntHave('splits'), 'transactions.category_id');
-            })
-            ->orWhereHas('splits', function (Builder $line) use ($posting): void {
-                $posting($line, 'transaction_splits.category_id');
-            }));
     }
 
     /** @return BelongsTo<AutomationRule, $this> */
@@ -534,7 +465,6 @@ class Transaction extends Model
     {
         return $query->whereNull('category_id')
             ->whereNull('description_iv')
-            ->whereDoesntHave('splits')
             ->where(fn (Builder $query): Builder => $query
                 ->whereNull('import_id')
                 ->orWhereNull('category_source')
@@ -576,37 +506,6 @@ class Transaction extends Model
      * Only valid on queries that ran {@see self::scopeJoinOwningAccount()}.
      */
     public const OWNED_AMOUNT_SQL = 'round(transactions.amount * accounts.ownership_percentage / 100)';
-
-    /**
-     * A posting's amount and category in SQL, the twin of what
-     * `effectiveTransactions()` expands a row into: an unsplit row is its own
-     * posting, a split row one per line. Only valid on queries that ran
-     * {@see self::scopeJoinPostingLines()}; a split line always has an amount
-     * and a category, so the row's own only stand in when it has no lines.
-     */
-    public const POSTING_AMOUNT_SQL = 'coalesce(transaction_splits.amount, transactions.amount)';
-
-    public const POSTING_CATEGORY_SQL = 'coalesce(transaction_splits.category_id, transactions.category_id)';
-
-    /**
-     * {@see self::OWNED_AMOUNT_SQL} for a posting, rounded per posting as
-     * {@see Account::shareOf()} weighs a split line.
-     */
-    public const OWNED_POSTING_AMOUNT_SQL = 'round('.self::POSTING_AMOUNT_SQL.' * accounts.ownership_percentage / 100)';
-
-    /**
-     * One row per posting: an unsplit transaction once, a split one once per
-     * line. Pair it with {@see self::POSTING_AMOUNT_SQL} and
-     * {@see self::POSTING_CATEGORY_SQL}; labels stay on the transaction, so a
-     * label keeps every line.
-     *
-     * @param  Builder<Transaction>  $query
-     * @return Builder<Transaction>
-     */
-    public function scopeJoinPostingLines(Builder $query): Builder
-    {
-        return $query->leftJoin('transaction_splits', 'transaction_splits.transaction_id', '=', 'transactions.id');
-    }
 
     /**
      * Join the owning account so aggregates can weigh each amount by the
@@ -792,10 +691,9 @@ class Transaction extends Model
     }
 
     /**
-     * A transaction whose category has one of the types, or a split transaction
-     * with a line that does: as with a category filter, a split transaction is
-     * filed under its postings. It ANDs with the category and label group, so a
-     * row with no category, which has no type, never matches.
+     * A transaction whose category has one of the types. It ANDs with the
+     * category and label group, so a row with no category, which has no type,
+     * never matches.
      *
      * @param  Builder<Transaction>  $query
      * @param  array<string, mixed>  $filters
@@ -806,11 +704,7 @@ class Transaction extends Model
             return;
         }
 
-        $ofType = fn (Builder $category) => $category->whereIn('type', $filters['category_types']);
-
-        $query->where(fn (Builder $group) => $group
-            ->whereHas('category', $ofType)
-            ->orWhereHas('splits.category', $ofType));
+        $query->whereHas('category', fn (Builder $category) => $category->whereIn('type', $filters['category_types']));
     }
 
     /**
@@ -842,18 +736,11 @@ class Transaction extends Model
 
         $query->where(function (Builder $group) use ($wantedCategoryIds, $wantsUncategorized, $labelIds): void {
             if ($wantedCategoryIds !== []) {
-                // A split transaction is filed under its postings, not its own
-                // column: its category_id is usually null while the splits carry
-                // the categories the user is filtering on.
-                $group->where(fn (Builder $q) => $q
-                    ->whereIn('category_id', $wantedCategoryIds)
-                    ->orWhereHas('splits', fn (Builder $splits) => $splits->whereIn('category_id', $wantedCategoryIds)));
+                $group->whereIn('category_id', $wantedCategoryIds);
             }
 
             if ($wantsUncategorized) {
-                // Split transactions are categorized by their postings, so a null
-                // category_id alone does not make one uncategorized.
-                $group->orWhere(fn (Builder $q) => $q->whereNull('category_id')->whereDoesntHave('splits'));
+                $group->orWhereNull('category_id');
             }
 
             if ($labelIds !== []) {

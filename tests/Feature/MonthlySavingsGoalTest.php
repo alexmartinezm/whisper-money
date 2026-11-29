@@ -13,7 +13,6 @@ use App\Models\SavingsGoal;
 use App\Models\SavingsGoalPeriod;
 use App\Models\Space;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Models\User;
 use App\Services\AutomationRuleService;
 use App\Services\SavingsGoals\MonthlySavingsGoalStats;
@@ -164,26 +163,22 @@ test('a share-of-income target averages fewer months when that is all the histor
     expect($goal->periods()->first()->resolved_target_amount)->toBe(20000);
 });
 
-test('a split deposit counts towards the income base through its lines only', function () {
+test('a split deposit counts towards the income base through its parts only', function () {
     $user = monthlyGoalUser();
     $deposit = monthlyGoalIncome($user, 300000, '2026-09-05');
-    $lines = [
+    $parts = [
         [CategoryType::Income, 200000],
         [CategoryType::Transfer, 100000],
     ];
 
-    foreach ($lines as $position => [$type, $amount]) {
-        TransactionSplit::factory()->create([
-            'transaction_id' => $deposit->id,
-            'category_id' => Category::factory()->create(['user_id' => $user->id, 'type' => $type])->id,
-            'amount' => $amount,
-            'position' => $position,
-        ]);
-    }
+    splitIntoParts($deposit, array_map(fn (array $part): array => [
+        'category_id' => Category::factory()->create(['user_id' => $user->id, 'type' => $part[0]])->id,
+        'amount' => $part[1],
+    ], $parts));
 
     $goal = createMonthlyGoal($user, ['monthly_target_type' => 'income_rate', 'monthly_target_rate' => 10]);
 
-    // Only the income line is income: the whole deposit would give 30000.
+    // Only the income part is income: the whole deposit would give 30000.
     expect($goal->periods()->first())
         ->income_base->toBe(200000)
         ->resolved_target_amount->toBe(20000);

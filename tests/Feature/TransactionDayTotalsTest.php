@@ -7,9 +7,9 @@ use App\Models\Category;
 use App\Models\ExchangeRate;
 use App\Models\Label;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Models\User;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
 
 use function Pest\Laravel\actingAs;
@@ -135,30 +135,29 @@ test('a split counts its parts, not the original they replaced', function () {
 });
 
 /**
- * A transaction split into the given lines, each a category and an amount in
- * cents, without a category of its own, the way splitting one leaves it.
+ * A transaction split into parts, each a category and an amount in cents,
+ * with every part carrying the given labels. Returns the parts.
  *
- * @param  list<array{0: Category, 1: int}>  $lines
+ * @param  list<array{0: Category, 1: int}>  $parts
+ * @param  list<Label>  $labels
+ * @return Collection<int, Transaction>
  */
-function daySplitTransaction(string $date, array $lines, string $currency = 'EUR', ?int $amount = null): Transaction
+function daySplitParts(string $date, array $parts, string $currency = 'EUR', array $labels = []): Collection
 {
     $transaction = dayTransaction(
         $date,
-        $amount ?? array_sum(array_column($lines, 1)),
+        array_sum(array_column($parts, 1)),
         $currency,
         ['category_id' => null],
     );
 
-    foreach ($lines as $position => [$category, $lineAmount]) {
-        TransactionSplit::factory()->create([
-            'transaction_id' => $transaction->id,
-            'category_id' => $category->id,
-            'amount' => $lineAmount,
-            'position' => $position,
-        ]);
-    }
+    $labelIds = array_map(fn (Label $label): string => $label->id, $labels);
 
-    return $transaction;
+    return splitIntoParts($transaction, array_map(fn (array $part): array => [
+        'amount' => $part[1],
+        'category_id' => $part[0]->id,
+        'label_ids' => $labelIds,
+    ], $parts));
 }
 
 test('a provider outage costs the page one attempt and keeps the days that have a rate', function () {
@@ -190,17 +189,7 @@ test('a provider outage costs the page one attempt and keeps the days that have 
     ])->and($calls)->toBe(2);
 });
 
-test('without a filter a split transaction stands at its own amount and counts once', function () {
-    $groceries = Category::factory()->create(['user_id' => $this->user->id]);
-    $home = Category::factory()->create(['user_id' => $this->user->id]);
-    daySplitTransaction('2025-11-12', [[$groceries, -3490], [$home, -1850]]);
-
-    expect(dayTotalsFor())->toBe([
-        '2025-11-12' => ['count' => 1, 'total' => -5340],
-    ]);
-});
-
-test('under a category filter a split transaction adds only its matching lines, in each currency', function () {
+test('under a category filter the day adds only the matching parts of a split, in each currency', function () {
     ExchangeRate::factory()->create([
         'base_currency' => 'eur',
         'date' => '2025-11-12',
@@ -209,23 +198,23 @@ test('under a category filter a split transaction adds only its matching lines, 
     $groceries = Category::factory()->create(['user_id' => $this->user->id]);
     $home = Category::factory()->create(['user_id' => $this->user->id]);
 
-    daySplitTransaction('2025-11-12', [[$groceries, -3000], [$home, -7000]]);
-    daySplitTransaction('2025-11-12', [[$groceries, -4000], [$home, -6000]], 'USD');
+    daySplitParts('2025-11-12', [[$groceries, -3000], [$home, -7000]]);
+    daySplitParts('2025-11-12', [[$groceries, -4000], [$home, -6000]], 'USD');
     dayTransaction('2025-11-12', -500, attributes: ['category_id' => $groceries->id]);
     dayTransaction('2025-11-12', -9900, attributes: ['category_id' => $home->id]);
 
     // 3000 + 500 in euros, and 4000 dollars at 2 to the euro: the second
-    // category's lines and its unsplit row stay out. Two split transactions
-    // and one row are listed, so three, however the lines fall.
+    // category's parts and its unsplit row stay out. Two parts and one row
+    // are listed, so three.
     expect(dayTotalsFor(['category_ids' => [$groceries->id]]))->toBe([
         '2025-11-12' => ['count' => 3, 'total' => -5500],
     ]);
 });
 
-test('under a category type filter a split transaction adds only the lines of that type', function () {
+test('under a category type filter the day adds only the parts of that type', function () {
     $groceries = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Expense]);
     $piggyBank = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Savings]);
-    daySplitTransaction('2025-11-12', [[$groceries, -7000], [$piggyBank, -3000]]);
+    daySplitParts('2025-11-12', [[$groceries, -7000], [$piggyBank, -3000]]);
     dayTransaction('2025-11-12', -500, attributes: ['category_id' => $piggyBank->id]);
     dayTransaction('2025-11-12', -9900, attributes: ['category_id' => $groceries->id]);
 
@@ -234,68 +223,56 @@ test('under a category type filter a split transaction adds only the lines of th
     ]);
 });
 
-test('a category type narrows the lines a category or a label keeps', function () {
+test('a category type narrows the parts a label keeps', function () {
     $groceries = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Expense]);
     $piggyBank = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Savings]);
     $trip = Label::factory()->create(['user_id' => $this->user->id]);
-    daySplitTransaction('2025-11-12', [[$groceries, -7000], [$piggyBank, -3000]])->labels()->attach($trip);
+    daySplitParts('2025-11-12', [[$groceries, -7000], [$piggyBank, -3000]], labels: [$trip]);
 
     expect(dayTotalsFor(['label_ids' => [$trip->id], 'category_types' => 'savings']))->toBe([
         '2025-11-12' => ['count' => 1, 'total' => -3000],
     ]);
 });
 
-test('a filter on a parent category keeps the lines of its subcategories', function () {
+test('a filter on a parent category keeps the parts of its subcategories', function () {
     $food = Category::factory()->create(['user_id' => $this->user->id]);
     $groceries = Category::factory()->create(['user_id' => $this->user->id, 'parent_id' => $food->id]);
     $home = Category::factory()->create(['user_id' => $this->user->id]);
-    daySplitTransaction('2025-11-12', [[$groceries, -3000], [$home, -7000]]);
+    daySplitParts('2025-11-12', [[$groceries, -3000], [$home, -7000]]);
 
     expect(dayTotalsFor(['category_ids' => [$food->id]]))->toBe([
         '2025-11-12' => ['count' => 1, 'total' => -3000],
     ]);
 });
 
-test('a label on a split transaction keeps all its lines, labels living on the transaction', function () {
+test('a label on every part of a split keeps every part', function () {
     $groceries = Category::factory()->create(['user_id' => $this->user->id]);
     $home = Category::factory()->create(['user_id' => $this->user->id]);
     $trip = Label::factory()->create(['user_id' => $this->user->id]);
-    daySplitTransaction('2025-11-12', [[$groceries, -3000], [$home, -7000]])
-        ->labels()->attach($trip);
-    daySplitTransaction('2025-11-12', [[$groceries, -100], [$home, -200]]);
+    daySplitParts('2025-11-12', [[$groceries, -3000], [$home, -7000]], labels: [$trip]);
+    daySplitParts('2025-11-12', [[$groceries, -100], [$home, -200]]);
 
     expect(dayTotalsFor(['label_ids' => [$trip->id]]))->toBe([
-        '2025-11-12' => ['count' => 1, 'total' => -10000],
+        '2025-11-12' => ['count' => 2, 'total' => -10000],
     ]);
 });
 
-test('a category and a label filter add the matching lines of one and all the lines of the other', function () {
+test('a category and a label filter add the parts either one keeps', function () {
     $groceries = Category::factory()->create(['user_id' => $this->user->id]);
     $home = Category::factory()->create(['user_id' => $this->user->id]);
     $trip = Label::factory()->create(['user_id' => $this->user->id]);
-    daySplitTransaction('2025-11-12', [[$groceries, -3000], [$home, -7000]]);
-    daySplitTransaction('2025-11-12', [[$home, -100], [$home, -200]])->labels()->attach($trip);
+    daySplitParts('2025-11-12', [[$groceries, -3000], [$home, -7000]]);
+    daySplitParts('2025-11-12', [[$home, -100], [$home, -200]], labels: [$trip]);
 
     expect(dayTotalsFor(['category_ids' => [$groceries->id], 'label_ids' => [$trip->id]]))->toBe([
-        '2025-11-12' => ['count' => 2, 'total' => -3300],
-    ]);
-});
-
-test('a split transaction listed for its own category counts but adds no line of another', function () {
-    $groceries = Category::factory()->create(['user_id' => $this->user->id]);
-    $home = Category::factory()->create(['user_id' => $this->user->id]);
-    $transaction = daySplitTransaction('2025-11-12', [[$home, -7000]]);
-    $transaction->update(['category_id' => $groceries->id]);
-
-    expect(dayTotalsFor(['category_ids' => [$groceries->id]]))->toBe([
-        '2025-11-12' => ['count' => 1, 'total' => 0],
+        '2025-11-12' => ['count' => 3, 'total' => -3300],
     ]);
 });
 
 test('the day total under a category filter adds up what the CSV export writes', function () {
     $groceries = Category::factory()->create(['user_id' => $this->user->id]);
     $home = Category::factory()->create(['user_id' => $this->user->id]);
-    daySplitTransaction('2025-11-12', [[$groceries, -3000], [$home, -7000]]);
+    daySplitParts('2025-11-12', [[$groceries, -3000], [$home, -7000]]);
     dayTransaction('2025-11-12', -500, attributes: ['category_id' => $groceries->id]);
 
     $filters = ['category_ids' => [$groceries->id]];
@@ -311,11 +288,11 @@ test('the day total under a category filter adds up what the CSV export writes',
     expect((int) round(array_sum($amounts) * 100))->toBe($total);
 });
 
-test('under a cashflow block filter a split transaction adds only the lines in the block', function () {
+test('under a cashflow block filter the day adds only the parts in the block', function () {
     $this->account->update(['type' => AccountType::Checking]);
     $savings = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Savings]);
     $expense = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Expense]);
-    daySplitTransaction('2025-11-12', [[$savings, -3000], [$expense, -7000]]);
+    daySplitParts('2025-11-12', [[$savings, -3000], [$expense, -7000]]);
 
     expect(dayTotalsFor([
         'date_from' => '2025-11-01',

@@ -8,7 +8,6 @@ use App\Models\Category;
 use App\Models\CreditCardDetail;
 use App\Models\ExchangeRate;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Models\User;
 use App\Services\CreditCards\CreditCardStatementService;
 use App\Services\TransactionSplitter;
@@ -155,25 +154,6 @@ it('leaves out repayments booked to a transfer category and uncategorized inflow
     cardTransaction(-700, '2026-03-09', ['category_id' => null]);
 
     expect(estimateOn('2026-03-10')['current_cycle']['amount'])->toBe(5700);
-});
-
-it('counts a split transaction once, at its whole amount', function () {
-    // A split keeps one row with the whole amount and moves its categories to
-    // its lines, so the row itself is left without a category.
-    $purchase = cardTransaction(-6000, '2026-03-07', ['category_id' => null]);
-    TransactionSplit::factory()->create(['transaction_id' => $purchase->id, 'category_id' => test()->expense->id, 'amount' => -4000, 'position' => 0]);
-    TransactionSplit::factory()->create(['transaction_id' => $purchase->id, 'category_id' => test()->expense->id, 'amount' => -2000, 'position' => 1]);
-
-    expect(estimateOn('2026-03-10')['current_cycle']['amount'])->toBe(6000);
-});
-
-it('subtracts a split refund instead of taking it for a repayment', function () {
-    cardTransaction(-5000, '2026-03-07');
-    $refund = cardTransaction(1500, '2026-03-08', ['category_id' => null]);
-    TransactionSplit::factory()->create(['transaction_id' => $refund->id, 'category_id' => test()->expense->id, 'amount' => 1000, 'position' => 0]);
-    TransactionSplit::factory()->create(['transaction_id' => $refund->id, 'category_id' => test()->expense->id, 'amount' => 500, 'position' => 1]);
-
-    expect(estimateOn('2026-03-10')['current_cycle']['amount'])->toBe(3500);
 });
 
 /**
@@ -426,27 +406,9 @@ it('knows an empty paid statement has recorded purchases from before it', functi
     expect(estimateOn('2026-03-10')['previous_statement'])->toMatchArray(['purchases' => 0, 'has_recorded_purchases' => true]);
 });
 
-it('never takes a split refund for a payment', function () {
-    // A split row has no category of its own, like a repayment, but its lines
-    // say what it is: a refund, kept on its statement and listed as no payment.
-    cardTransaction(-5000, '2026-02-10');
-    $refund = cardTransaction(1500, '2026-03-08', ['category_id' => null]);
-    TransactionSplit::factory()->create(['transaction_id' => $refund->id, 'category_id' => test()->expense->id, 'amount' => 1000, 'position' => 0]);
-    TransactionSplit::factory()->create(['transaction_id' => $refund->id, 'category_id' => test()->expense->id, 'amount' => 500, 'position' => 1]);
-    $payment = cardTransaction(2000, '2026-03-08', ['category_id' => null]);
-
-    $figures = figuresOn('2026-03-10');
-    $estimate = $figures['credit_card_statement'];
-
-    expect(collect($estimate['payments'])->pluck('transaction_id')->all())->toBe([$payment->id])
-        ->and($estimate['next_payment'])->toMatchArray(['amount' => 5000, 'paid' => 2000])
-        ->and($estimate['current_cycle']['amount'])->toBe(-1500)
-        // The refund brings usage down once, as a refund, and the payment once.
-        ->and($figures['credit_card_usage']['used'])->toBe(1500);
-});
-
 it('never takes a refund split into parts for a payment', function () {
-    // The same figures as the refund split into lines above.
+    // A part has a category, unlike a repayment: a refund, kept on its
+    // statement and listed as no payment.
     cardTransaction(-5000, '2026-02-10');
     splitCardTransaction(cardTransaction(1500, '2026-03-08', ['category_id' => null]), [[1000, test()->expense], [500, test()->expense]]);
     $payment = cardTransaction(2000, '2026-03-08', ['category_id' => null]);

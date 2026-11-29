@@ -12,15 +12,6 @@ export type TransactionSource =
 
 export type CategorySource = 'manual' | 'rule' | 'ai' | 'bank';
 
-export interface TransactionSplit {
-    id: UUID;
-    transaction_id: UUID;
-    category_id: UUID;
-    category: Category | null;
-    amount: number;
-    position: number;
-}
-
 /**
  * One part of a split, as it arrives on every part of the same split (itself
  * included). Enough to explain the split without reading the original, which is
@@ -60,13 +51,6 @@ export interface Transaction {
     label_ids?: UUID[];
     created_at: string;
     updated_at: string;
-    /**
-     * The lines of a transaction split the old way, read-only until the
-     * conversion turns them into parts (`split_parent_id`).
-     */
-    splits?: TransactionSplit[];
-    is_split?: boolean;
-    split_count?: number;
 }
 
 export interface ServerTransaction extends Transaction {

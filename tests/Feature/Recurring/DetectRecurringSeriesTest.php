@@ -286,18 +286,18 @@ it('ignores transactions whose description is client-encrypted', function () {
     expect($this->detector->forUser($this->user))->toBe(0);
 });
 
-it('attributes a split charge to its largest line', function () {
+it('attributes a charge split every month to its largest part', function () {
     $food = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Expense]);
     $home = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Expense]);
 
     $charges = monthlyCharges($this->user, $this->account, 'Mercadona', amount: -10000);
 
     foreach ($charges as $charge) {
-        $charge->splits()->createMany([
-            ['category_id' => $food->id, 'amount' => -7000, 'position' => 0],
-            ['category_id' => $home->id, 'amount' => -3000, 'position' => 1],
-        ]);
         $charge->forceFill(['category_id' => null])->save();
+        splitIntoParts($charge, [
+            ['category_id' => $food->id, 'amount' => -7000],
+            ['category_id' => $home->id, 'amount' => -3000],
+        ]);
     }
 
     $this->detector->forUser($this->user);

@@ -5,7 +5,6 @@ use App\Models\Account;
 use App\Models\Category;
 use App\Models\Label;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Models\User;
 use Illuminate\Pagination\Cursor;
 use Illuminate\Support\Facades\DB;
@@ -163,11 +162,11 @@ test('a date range lets transactions be read by index instead of scanning the us
         ->and($access['used_key_parts'])->toBe(['user_id', 'deleted_at', 'transaction_date']);
 });
 
-test('a split transaction on a range boundary day is filtered by its lines', function () {
+test('a split part on a range boundary day is filtered by its own category', function () {
     $groceries = Category::factory()->create(['user_id' => $this->user->id]);
     $household = Category::factory()->create(['user_id' => $this->user->id]);
 
-    $splitOn = function (string $date) use ($groceries, $household): Transaction {
+    $groceriesPartOn = function (string $date) use ($groceries, $household): Transaction {
         $transaction = Transaction::factory()->plaintext()->create([
             'user_id' => $this->user->id,
             'account_id' => $this->account->id,
@@ -176,22 +175,16 @@ test('a split transaction on a range boundary day is filtered by its lines', fun
             'transaction_date' => $date,
         ]);
 
-        foreach ([[$groceries, -3000], [$household, -2000]] as $position => [$category, $amount]) {
-            TransactionSplit::factory()->create([
-                'transaction_id' => $transaction->id,
-                'category_id' => $category->id,
-                'amount' => $amount,
-                'position' => $position,
-            ]);
-        }
-
-        return $transaction;
+        return splitIntoParts($transaction, [
+            ['amount' => -3000, 'category_id' => $groceries->id],
+            ['amount' => -2000, 'category_id' => $household->id],
+        ])->first();
     };
 
-    $firstDay = $splitOn('2025-06-01');
-    $lastDay = $splitOn('2025-06-30');
-    $splitOn('2025-05-31');
-    $splitOn('2025-07-01');
+    $firstDay = $groceriesPartOn('2025-06-01');
+    $lastDay = $groceriesPartOn('2025-06-30');
+    $groceriesPartOn('2025-05-31');
+    $groceriesPartOn('2025-07-01');
 
     $ids = Transaction::query()
         ->applyFilters([
@@ -352,7 +345,7 @@ test('filter by category type keeps only the rows whose category has one of thos
     );
 });
 
-test('a split transaction matches a category type through any of its lines', function () {
+test('a split part matches a category type through its own category', function () {
     $groceries = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Expense]);
     $piggyBank = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Savings]);
     $salary = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Income]);
@@ -364,21 +357,18 @@ test('a split transaction matches a category type through any of its lines', fun
         'amount' => -10000,
     ]);
 
-    foreach ([[$groceries, -7000], [$piggyBank, -3000]] as $position => [$category, $amount]) {
-        TransactionSplit::factory()->create([
-            'transaction_id' => $transaction->id,
-            'category_id' => $category->id,
-            'amount' => $amount,
-            'position' => $position,
-        ]);
-    }
+    [$groceriesPart, $savingsPart] = splitIntoParts($transaction, [
+        ['amount' => -7000, 'category_id' => $groceries->id],
+        ['amount' => -3000, 'category_id' => $piggyBank->id],
+    ])->all();
 
     $listedFor = fn (string $types) => actingAs($this->user)
         ->get(route('transactions.index', ['category_types' => $types]))
         ->viewData('page')['props']['transactions']['data'];
 
-    expect(array_column($listedFor('savings'), 'id'))->toBe([$transaction->id])
-        ->and(array_column($listedFor('expense,savings'), 'id'))->toBe([$transaction->id])
+    expect(array_column($listedFor('savings'), 'id'))->toBe([$savingsPart->id])
+        ->and(collect($listedFor('expense,savings'))->pluck('id')->sort()->values()->all())
+        ->toBe(collect([$groceriesPart->id, $savingsPart->id])->sort()->values()->all())
         ->and($listedFor($salary->type->value))->toBe([]);
 });
 

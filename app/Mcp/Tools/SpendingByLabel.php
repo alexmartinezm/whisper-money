@@ -15,7 +15,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[IsReadOnly]
-#[Description('Expense spending by label for a date range, largest first, each against the previous period. Takes no space: every space the user has, their own transactions only. A split transaction counts its expense lines; savings goal labels are left out.')]
+#[Description('Expense spending by label for a date range, largest first, each against the previous period. Takes no space: every space the user has, their own transactions only. Savings goal labels are left out.')]
 class SpendingByLabel extends McpTool
 {
     /**

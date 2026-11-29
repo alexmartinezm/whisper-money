@@ -5,16 +5,12 @@ namespace App\Services;
 use App\Enums\CategoryType;
 use App\Models\Account;
 use App\Models\Transaction;
-use App\Services\Transactions\EffectiveTransactionPostings;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 
 class CategorySpendingService
 {
-    public function __construct(
-        private CategoryTree $tree,
-        private EffectiveTransactionPostings $postings,
-    ) {}
+    public function __construct(private CategoryTree $tree) {}
 
     /**
      * Expense spending rolled up the category tree.
@@ -38,24 +34,21 @@ class CategorySpendingService
             ->joinOwningAccount()
             ->withoutArchivedAccountActivity()
             ->select('transactions.*', 'accounts.ownership_percentage')
-            ->with(['category', 'splits.category'])
+            ->with(['category'])
             ->get();
 
         $rows = [];
 
         foreach ($transactions as $transaction) {
-            foreach ($this->postings->forTransaction($transaction) as $posting) {
-                if ($posting->category?->type !== CategoryType::Expense) {
-                    continue;
-                }
-
-                $rows[] = [
-                    'category_id' => $posting->categoryId,
-                    // A shared account is only the user's at their percentage, and
-                    // a split posting is weighed like the transaction it is on.
-                    'amount' => Account::shareOf($posting->amount, $transaction->ownership_percentage),
-                ];
+            if ($transaction->category?->type !== CategoryType::Expense) {
+                continue;
             }
+
+            $rows[] = [
+                'category_id' => $transaction->category_id,
+                // A shared account is only the user's at their percentage.
+                'amount' => Account::shareOf($transaction->amount, $transaction->ownership_percentage),
+            ];
         }
 
         $perCategory = collect($rows)

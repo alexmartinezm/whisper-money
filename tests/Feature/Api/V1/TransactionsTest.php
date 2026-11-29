@@ -20,19 +20,16 @@ use App\Models\Label;
 use App\Models\SavingsGoal;
 use App\Models\Space;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Models\User;
 use App\Services\Banking\TransactionDescriptionFormatter;
 use App\Services\Banking\TransactionSyncService;
 use App\Services\BudgetTransactionService;
 use App\Services\Recurring\DetectRecurringSeries;
-use App\Services\Transactions\TransactionWriter;
 use App\Services\TransactionSplitter;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
 use Laravel\Pennant\Feature;
 
 use function Pest\Laravel\withHeaders;
@@ -70,23 +67,6 @@ function encryptedTransactionOn(Account $account, array $attributes = []): Trans
         'notes_iv' => 'ponmlkjihgfedcba',
         ...$attributes,
     ]);
-}
-
-/**
- * @param  array<int, array{0: Category, 1: int}>  $lines  each line's category and amount
- */
-function splitTransactionInto(Transaction $transaction, array $lines): Transaction
-{
-    foreach (array_values($lines) as $position => [$category, $amount]) {
-        TransactionSplit::factory()->create([
-            'transaction_id' => $transaction->id,
-            'category_id' => $category->id,
-            'amount' => $amount,
-            'position' => $position,
-        ]);
-    }
-
-    return $transaction;
 }
 
 function sharedTransactionSpace(User $member, User $owner): Space
@@ -149,7 +129,6 @@ describe('list', function () {
                 'debtor_name' => null,
                 'notes' => null,
                 'split_parent_id' => null,
-                'splits' => [],
                 'created_at' => $newer->created_at->toIso8601String(),
             ]);
     });
@@ -225,27 +204,33 @@ describe('list', function () {
             ->assertJsonPath('data.*.id', [$categorized->id, $labelled->id]);
     });
 
-    it('returns a split transaction as one whole row, whichever line the filter matches', function () {
+    it('reaches each part of a split by its own category, and every part by the label they carry', function () {
         $user = User::factory()->create();
         $account = Account::factory()->create(['user_id' => $user->id]);
         $food = Category::factory()->create(['user_id' => $user->id, 'type' => CategoryType::Expense]);
         $home = Category::factory()->create(['user_id' => $user->id, 'type' => CategoryType::Expense]);
         $elsewhere = Category::factory()->create(['user_id' => $user->id, 'type' => CategoryType::Expense]);
         $label = Label::factory()->create(['user_id' => $user->id]);
-        $split = splitTransactionInto(transactionOn($account, ['amount' => -1000]), [[$food, -600], [$home, -400]]);
-        $split->labels()->attach($label);
+        [$foodPart, $homePart] = splitIntoParts(transactionOn($account, ['amount' => -1000]), [
+            ['amount' => -600, 'category_id' => $food->id, 'label_ids' => [$label->id]],
+            ['amount' => -400, 'category_id' => $home->id, 'label_ids' => [$label->id]],
+        ])->all();
 
-        foreach (["category_id={$food->id}", "category_id={$home->id}", 'label_ids[]='.$label->id] as $filter) {
+        foreach ([[$food, $foodPart, -600], [$home, $homePart, -400]] as [$category, $part, $amount]) {
             withHeaders(apiV1Bearer($user))
-                ->getJson('/api/v1/transactions?'.$filter)
+                ->getJson('/api/v1/transactions?category_id='.$category->id)
                 ->assertOk()
                 ->assertJsonCount(1, 'data')
-                ->assertJsonPath('data.0.id', $split->id)
-                ->assertJsonPath('data.0.amount', -1000)
-                ->assertJsonPath('data.0.category', null)
-                ->assertJsonPath('data.0.splits.*.amount', [-600, -400])
-                ->assertJsonPath('data.0.splits.*.category.id', [$food->id, $home->id]);
+                ->assertJsonPath('data.0.id', $part->id)
+                ->assertJsonPath('data.0.amount', $amount)
+                ->assertJsonPath('data.0.category.id', $category->id);
         }
+
+        expect(collect(withHeaders(apiV1Bearer($user))
+            ->getJson('/api/v1/transactions?label_ids[]='.$label->id)
+            ->assertOk()
+            ->json('data.*.id'))->sort()->values()->all())
+            ->toBe(collect([$foodPart->id, $homePart->id])->sort()->values()->all());
 
         withHeaders(apiV1Bearer($user))
             ->getJson('/api/v1/transactions?category_id='.$elsewhere->id)
@@ -365,7 +350,10 @@ describe('list', function () {
         $category = Category::factory()->create(['user_id' => $user->id, 'type' => CategoryType::Expense]);
         $label = Label::factory()->create(['user_id' => $user->id]);
         $seed = function () use ($account, $category, $label): void {
-            splitTransactionInto(transactionOn($account, ['amount' => -1000]), [[$category, -600], [$category, -400]])->labels()->attach($label);
+            splitIntoParts(transactionOn($account, ['amount' => -1000]), [
+                ['amount' => -600, 'category_id' => $category->id, 'label_ids' => [$label->id]],
+                ['amount' => -400, 'category_id' => $category->id, 'label_ids' => [$label->id]],
+            ]);
         };
         $headers = apiV1Bearer($user);
         $seed();
@@ -1132,51 +1120,6 @@ describe('update', function () {
         expect($account->balances()->sole()->balance)->toBe(10_000);
     });
 
-    it('leaves the category and amount of a split transaction to its lines', function (array $body) {
-        $user = User::factory()->create();
-        $account = Account::factory()->create(['user_id' => $user->id]);
-        $category = Category::factory()->create(['user_id' => $user->id, 'type' => CategoryType::Expense]);
-        $transaction = splitTransactionInto(transactionOn($account, ['amount' => -1000]), [[$category, -600], [$category, -400]]);
-
-        withHeaders(transactionsWriter($user))
-            ->patchJson('/api/v1/transactions/'.$transaction->id, $body)
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors('splits');
-
-        expect($transaction->fresh()->amount)->toBe(-1000)
-            ->and($transaction->fresh()->category_id)->toBeNull()
-            ->and($transaction->splits()->count())->toBe(2);
-    })->with([
-        'category' => [['category_id' => null]],
-        'amount' => [['amount' => -1]],
-    ]);
-
-    it('still moves a split transaction to another date and edits its notes', function () {
-        $user = User::factory()->create();
-        $account = Account::factory()->create(['user_id' => $user->id]);
-        $category = Category::factory()->create(['user_id' => $user->id, 'type' => CategoryType::Expense]);
-        $transaction = splitTransactionInto(transactionOn($account, ['amount' => -1000]), [[$category, -600], [$category, -400]]);
-
-        withHeaders(transactionsWriter($user))
-            ->patchJson('/api/v1/transactions/'.$transaction->id, ['transaction_date' => '2026-02-01', 'notes' => 'Shared'])
-            ->assertOk()
-            ->assertJsonPath('data.transaction_date', '2026-02-01')
-            ->assertJsonPath('data.notes', 'Shared')
-            ->assertJsonCount(2, 'data.splits');
-    });
-
-    it('checks for a split again under the lock', function () {
-        $user = User::factory()->create();
-        $account = Account::factory()->create(['user_id' => $user->id]);
-        $category = Category::factory()->create(['user_id' => $user->id, 'type' => CategoryType::Expense]);
-        $transaction = splitTransactionInto(transactionOn($account, ['amount' => -1000]), [[$category, -600], [$category, -400]]);
-
-        expect(fn () => app(TransactionWriter::class)->update($transaction, ['amount' => -1], false))
-            ->toThrow(ValidationException::class);
-
-        expect($transaction->fresh()->amount)->toBe(-1000);
-    });
-
     it('refuses the core fields of a split part, its date included, saving nothing', function () {
         $user = User::factory()->create();
         $account = Account::factory()->create(['user_id' => $user->id]);
@@ -1444,12 +1387,12 @@ describe('delete', function () {
             ->and($account->transactions()->withTrashed()->count())->toBe(1);
     });
 
-    it('takes a split transaction out of its budgets, and fires the deleted event', function () {
+    it('takes a transaction out of its budgets, and fires the deleted event', function () {
         $user = User::factory()->create();
         $account = Account::factory()->create(['user_id' => $user->id, 'currency_code' => 'EUR']);
         $food = Category::factory()->create(['user_id' => $user->id, 'type' => CategoryType::Expense]);
         $period = budgetPeriodCovering(Budget::factory()->forCategories($food)->create(['user_id' => $user->id]), '2026-01-15');
-        $transaction = splitTransactionInto(transactionOn($account, ['amount' => -1000, 'currency_code' => 'EUR', 'transaction_date' => '2026-01-15']), [[$food, -600], [$food, -400]]);
+        $transaction = transactionOn($account, ['amount' => -1000, 'currency_code' => 'EUR', 'transaction_date' => '2026-01-15', 'category_id' => $food->id]);
         app(BudgetTransactionService::class)->assignTransaction($transaction->fresh());
 
         expect((int) $period->budgetTransactions()->sole()->amount)->toBe(1000);
@@ -1542,12 +1485,15 @@ describe('labels', function () {
         expect($transaction->labels()->count())->toBe(0);
     });
 
-    it('works on a bank row, a split one and an encrypted one, touching nothing else', function () {
+    it('works on a bank row, a split part and an encrypted one, touching nothing else', function () {
         $user = User::factory()->create();
         $category = Category::factory()->create(['user_id' => $user->id, 'type' => CategoryType::Expense]);
         $label = Label::factory()->create(['user_id' => $user->id]);
         $bank = transactionOn(Account::factory()->connected()->create(['user_id' => $user->id]), ['source' => TransactionSource::EnableBanking]);
-        $split = splitTransactionInto(transactionOn(Account::factory()->create(['user_id' => $user->id]), ['amount' => -1000]), [[$category, -600], [$category, -400]]);
+        $split = splitIntoParts(transactionOn(Account::factory()->create(['user_id' => $user->id]), ['amount' => -1000]), [
+            ['amount' => -600, 'category_id' => $category->id],
+            ['amount' => -400, 'category_id' => $category->id],
+        ])->first();
         $encrypted = encryptedTransactionOn(Account::factory()->create(['user_id' => $user->id]));
         $notes = $encrypted->notes;
 
@@ -1558,7 +1504,9 @@ describe('labels', function () {
                 ->assertJsonPath('data.labels.0.id', $label->id);
         }
 
-        expect($split->splits()->count())->toBe(2)
+        expect($split->fresh()->amount)->toBe(-600)
+            ->and($split->fresh()->category_id)->toBe($category->id)
+            ->and(Transaction::query()->where('split_parent_id', $split->split_parent_id)->count())->toBe(2)
             ->and($encrypted->fresh()->notes)->toBe($notes)
             ->and($encrypted->fresh()->notes_iv)->toBe('ponmlkjihgfedcba')
             ->and($encrypted->fresh()->description_iv)->toBe('abcdefghijklmnop');
@@ -1692,7 +1640,6 @@ describe('split', function () {
             ->assertJsonPath('data.0.category_source', 'manual')
             ->assertJsonPath('data.0.labels', [['id' => $label->id, 'name' => 'Holidays']])
             ->assertJsonPath('data.0.split_parent_id', $original->id)
-            ->assertJsonPath('data.0.splits', [])
             ->assertJsonPath('data.1.amount', -2000)
             ->assertJsonPath('data.1.category', null)
             ->assertJsonPath('data.1.labels', [])
@@ -1796,21 +1743,6 @@ describe('split', function () {
             ->assertCreated();
 
         expect($label->transactions()->where('split_parent_id', $original->id)->count())->toBe(2);
-    });
-
-    it('refuses a transaction still split into the old lines until it is converted', function () {
-        $user = User::factory()->create();
-        $category = Category::factory()->create(['user_id' => $user->id, 'type' => CategoryType::Expense]);
-        $transaction = splitTransactionInto(transactionOn(Account::factory()->create(['user_id' => $user->id]), ['amount' => -1000]), [[$category, -600], [$category, -400]]);
-
-        withHeaders(transactionsWriter($user))
-            ->postJson('/api/v1/transactions/'.$transaction->id.'/split', ['splits' => [['amount' => -500], ['amount' => -500]]])
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors(['transaction' => 'converted']);
-
-        expect($transaction->fresh()->trashed())->toBeFalse()
-            ->and($transaction->splits()->count())->toBe(2)
-            ->and(Transaction::query()->where('split_parent_id', $transaction->id)->count())->toBe(0);
     });
 
     it('moves the budgets from the original to the parts', function () {
@@ -2029,18 +1961,18 @@ describe('merge splits', function () {
             ->assertJsonValidationErrors(['transaction' => 'not part of a split', 'force']);
     });
 
-    it('refuses a transaction still split into the old lines, and the category the old merge took', function () {
+    it('refuses a transaction that is not a part, and the category the old merge took', function () {
         $user = User::factory()->create();
         $category = Category::factory()->create(['user_id' => $user->id, 'type' => CategoryType::Expense]);
-        $transaction = splitTransactionInto(transactionOn(Account::factory()->create(['user_id' => $user->id]), ['amount' => -1000]), [[$category, -600], [$category, -400]]);
+        $transaction = transactionOn(Account::factory()->create(['user_id' => $user->id]), ['amount' => -1000, 'category_id' => null]);
 
         withHeaders(transactionsWriter($user))
             ->postJson('/api/v1/transactions/'.$transaction->id.'/merge-splits', ['category_id' => $category->id])
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['transaction' => 'not part of a split', 'category_id']);
 
-        expect($transaction->splits()->count())->toBe(2)
-            ->and($transaction->fresh()->category_id)->toBeNull();
+        expect($transaction->fresh()->category_id)->toBeNull()
+            ->and($transaction->fresh()->trashed())->toBeFalse();
     });
 
     it('answers 404 for a transaction of another user and refuses a read-only token', function () {

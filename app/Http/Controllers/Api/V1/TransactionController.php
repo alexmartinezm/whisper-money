@@ -36,11 +36,7 @@ class TransactionController extends Controller
      *
      * A transaction that was split is not listed: its parts are, each with the
      * same `split_parent_id`, and each matches a filter on its own category and
-     * labels. A transaction still split the old way is one row whose `splits`
-     * holds its lines: a filter that matches one line returns the whole row,
-     * `amount` stays the full amount and `splits` holds every line, the ones
-     * outside the filter included, so to add up a category read its lines, not
-     * `amount`. Its labels sit on the row, so `label_ids` matches every line.
+     * labels.
      *
      * `query` reads what the server can read: an encrypted description or note
      * never matches, though the row can still match on the counterparty names
@@ -96,10 +92,8 @@ class TransactionController extends Controller
      * any transaction, and the date on any but one part of a split; the rest
      * (description, amount, currency, account and counterparty names) only on
      * one you recorded by hand that is not one part of a split: on any other,
-     * sending them is a `422` and nothing is saved. The category and amount of
-     * a transaction still split into the old lines belong to its lines, so
-     * they are a `422` under `splits`. A new account brings its currency unless
-     * `currency_code` picks another.
+     * sending them is a `422` and nothing is saved. A new account brings its
+     * currency unless `currency_code` picks another.
      *
      * A description or note encrypted on the device reads as `''`. New text
      * replaces it, and leaves the other field as it is; a blank `notes` on an
@@ -155,10 +149,9 @@ class TransactionController extends Controller
      *
      * Sets the transaction's labels to exactly `label_ids`: a label it had
      * that is not in the list is removed, and an empty list removes them all.
-     * Works on any transaction you own, including one from a bank or an import,
-     * one part of a split, and one still split into the old lines, whose lines
-     * share its labels. Labelling is also how a transaction counts towards a
-     * savings goal.
+     * Works on any transaction you own, including one from a bank or an import
+     * and one part of a split. Labelling is also how a transaction counts
+     * towards a savings goal.
      *
      * @param  string  $transaction  The transaction's id.
      */
@@ -179,10 +172,8 @@ class TransactionController extends Controller
      * `split_parent_id` shared with its siblings. A part cannot be split again,
      * deleted on its own, or have its amount, date, account or other core
      * fields changed; categorizing, labelling and editing its notes work as
-     * usual. Splitting a part again, or a transaction still split into the old
-     * lines (`splits`, which it keeps until it is converted), answers `422`
-     * under `transaction`, and the original's id answers `404` once it is
-     * split. While splitting is switched off for the account, `403` with
+     * usual. Splitting a part again answers `422` under `transaction`, and the
+     * original's id answers `404` once it is split. While splitting is switched off for the account, `403` with
      * `splitting_disabled`. Answers `201` with the parts, in the order they were
      * sent.
      *

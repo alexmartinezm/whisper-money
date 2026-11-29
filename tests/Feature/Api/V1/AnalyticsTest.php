@@ -14,7 +14,6 @@ use App\Models\Category;
 use App\Models\ExchangeRate;
 use App\Models\Space;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
@@ -142,7 +141,7 @@ describe('cashflow', function () {
             ->and($api['trend'])->toBe(getJson('/api/cashflow/trend'.OCTOBER)->json('data'));
     });
 
-    it('counts a split transaction line by line', function () {
+    it('counts a split transaction part by part', function () {
         ['user' => $user, 'account' => $account, 'food' => $food, 'rent' => $rent] = analyticsBook();
         $split = Transaction::factory()->create([
             'user_id' => $user->id,
@@ -152,8 +151,10 @@ describe('cashflow', function () {
             'currency_code' => 'EUR',
             'transaction_date' => '2026-10-08',
         ]);
-        TransactionSplit::factory()->create(['transaction_id' => $split->id, 'category_id' => $food->id, 'amount' => -10_000, 'position' => 0]);
-        TransactionSplit::factory()->create(['transaction_id' => $split->id, 'category_id' => $rent->id, 'amount' => -20_000, 'position' => 1]);
+        splitIntoParts($split, [
+            ['amount' => -10_000, 'category_id' => $food->id],
+            ['amount' => -20_000, 'category_id' => $rent->id],
+        ]);
 
         $response = withHeaders(apiV1Bearer($user))
             ->getJson('/api/v1/analytics/cashflow'.OCTOBER)
@@ -341,7 +342,7 @@ describe('spending by category', function () {
             ->toEqualCanonicalizing([[$groceries->id, 10_345, false], [$food->id, 5_000, true]]);
     });
 
-    it('counts a split transaction line by line', function () {
+    it('counts a split transaction part by part', function () {
         ['user' => $user, 'account' => $account, 'food' => $food, 'rent' => $rent] = analyticsBook();
         $split = Transaction::factory()->create([
             'user_id' => $user->id,
@@ -351,8 +352,10 @@ describe('spending by category', function () {
             'currency_code' => 'EUR',
             'transaction_date' => '2026-10-08',
         ]);
-        TransactionSplit::factory()->create(['transaction_id' => $split->id, 'category_id' => $food->id, 'amount' => -10_000, 'position' => 0]);
-        TransactionSplit::factory()->create(['transaction_id' => $split->id, 'category_id' => $rent->id, 'amount' => -20_000, 'position' => 1]);
+        splitIntoParts($split, [
+            ['amount' => -10_000, 'category_id' => $food->id],
+            ['amount' => -20_000, 'category_id' => $rent->id],
+        ]);
 
         $top = withHeaders(apiV1Bearer($user))->getJson('/api/v1/analytics/spending-by-category'.OCTOBER)->assertOk();
 

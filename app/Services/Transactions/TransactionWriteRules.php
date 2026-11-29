@@ -161,23 +161,6 @@ class TransactionWriteRules
     }
 
     /**
-     * Why an edit of the $sent fields cannot touch a transaction still split
-     * into the old lines, or null when it can. Such a row is filed under its
-     * lines, so its category and amount belong to them until it is converted
-     * to parts. The wording is the app's.
-     *
-     * @param  list<string>  $sent  the fields the edit carries
-     */
-    public static function splitLedgerError(Transaction $transaction, array $sent): ?string
-    {
-        if (array_intersect(['category_id', 'amount'], $sent) === [] || ! $transaction->splits()->exists()) {
-            return null;
-        }
-
-        return 'This transaction is still split into lines the old way, so its category and amount belong to those lines until it is converted to the new split model.';
-    }
-
-    /**
      * Whether the edit may move the account's balance snapshots: a row that
      * came from a bank or import never does, even moved to another date, as
      * in the app's edit dialog.

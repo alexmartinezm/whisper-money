@@ -54,8 +54,8 @@ class CashflowBudgetReserveService
 
     /**
      * What to append to a period's cashflow summary and to the one before it,
-     * read off the summary's own groups: the same rows, split lines expanded
-     * the same way, each already worth what the summary adds up. The groups
+     * read off the summary's own groups: the same rows, each already worth
+     * what the summary adds up. The groups
      * must carry the labels {@see self::trackedLabelIds()} names.
      *
      * The current period gets `reserved`, which adds up the positive margins
@@ -105,18 +105,18 @@ class CashflowBudgetReserveService
      * The period's expense split by the expense type of the budgets tracking
      * it, with a period in the range: `fixed_expense` for what a budget marked
      * fixed tracks, `variable_expense` for what one marked variable tracks,
-     * `general_expense` for what no budget tracks. A posting tracked by both a
-     * fixed and a variable budget counts once, as fixed.
+     * `general_expense` for what no budget tracks. A transaction tracked by
+     * both a fixed and a variable budget counts once, as fixed.
      *
-     * It is read posting by posting (a group of unsplit rows reads as one), the
-     * way budgets read a transaction: a tracked label on a split transaction
-     * claims every line, otherwise each line goes by its own category. Every expense-side posting falls in
+     * It is read group by group (a group of rows reads as one), the way
+     * budgets read a transaction: a tracked label claims it, otherwise it goes
+     * by its category. Every expense-side transaction falls in
      * exactly one of the three, so they always add up to the summary's
      * `expense` (any can be negative in a month of refunds, as `expense` can).
      * Unlike `reserved`, it reads as well for a past period as for the current
      * one. The classifier is {@see CashflowBlockQuery::blockOf()}, whose SQL
      * twin filters the transactions list by block, so a block's list holds
-     * every posting its figure counts.
+     * every transaction its figure counts.
      *
      * @param  Collection<int, CashflowAggregate>  $aggregates
      * @param  array<string, TrackedIds>  $tracked

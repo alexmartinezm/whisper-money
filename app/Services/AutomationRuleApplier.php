@@ -24,7 +24,7 @@ use Illuminate\Support\Str;
  * list is cached and re-used by the preview and the apply that follows it.
  *
  * Only the rule owner's transactions are candidates, never one still encrypted
- * on the device or a split one, which is filed under its lines.
+ * on the device.
  */
 class AutomationRuleApplier
 {
@@ -60,7 +60,7 @@ class AutomationRuleApplier
 
         $cached = Cache::get($cacheKey);
 
-        $ids = $this->withoutSplitParents($rule, is_array($cached) ? $cached : $this->evaluate($rule, $onlyUncategorized, $space));
+        $ids = $this->stillThere($rule, is_array($cached) ? $cached : $this->evaluate($rule, $onlyUncategorized, $space));
 
         Cache::put($cacheKey, $ids, now()->addMinutes(self::MATCHES_CACHE_TTL_MINUTES));
 
@@ -152,13 +152,11 @@ class AutomationRuleApplier
         $ids = [];
 
         $eagerLoads = $this->service->eagerLoadsForRuleEvaluation($rule);
-        $eagerLoads[] = 'splits';
         if ($onlyUncategorized && $rule->action_category_id === null) {
             $eagerLoads[] = 'labels';
         }
 
         $this->transactions($rule, $space)
-            ->whereDoesntHave('splits')
             ->with(array_values(array_unique($eagerLoads)))
             ->orderByDesc('transaction_date')
             ->orderByDesc('created_at')
@@ -178,10 +176,13 @@ class AutomationRuleApplier
     }
 
     /**
+     * The ids that are still the rule owner's live transactions, newest first:
+     * a cached list may name one deleted, or split into parts, since.
+     *
      * @param  array<int, string>  $transactionIds
      * @return array<int, string>
      */
-    private function withoutSplitParents(AutomationRule $rule, array $transactionIds): array
+    private function stillThere(AutomationRule $rule, array $transactionIds): array
     {
         $transactionIds = array_values(array_unique($transactionIds));
 
@@ -192,7 +193,6 @@ class AutomationRuleApplier
         return Transaction::query()
             ->where('user_id', $rule->user_id)
             ->whereIn('id', $transactionIds)
-            ->whereDoesntHave('splits')
             ->orderByDesc('transaction_date')
             ->orderByDesc('created_at')
             ->pluck('id')

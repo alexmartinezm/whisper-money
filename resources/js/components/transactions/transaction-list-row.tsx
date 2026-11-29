@@ -1,10 +1,6 @@
 import { AccountName } from '@/components/accounts/account-name';
 import { BankLogo } from '@/components/bank-logo';
 import { CategoryIcon } from '@/components/shared/category-combobox';
-import {
-    buildSplitBreakdown,
-    type SplitBreakdownLine,
-} from '@/components/transactions/split-breakdown';
 import { SplitOriginPopover } from '@/components/transactions/split-origin-popover';
 import { StatementPaymentNote } from '@/components/transactions/statement-payment-note';
 import {
@@ -22,7 +18,7 @@ import { type Category } from '@/types/category';
 import { type Label } from '@/types/label';
 import { type DecryptedTransaction } from '@/types/transaction';
 import { __ } from '@/utils/i18n';
-import { Check, HelpCircle, Split } from 'lucide-react';
+import { Check, HelpCircle } from 'lucide-react';
 import { type ComponentProps, type MouseEvent } from 'react';
 
 interface TransactionListRowProps extends Omit<
@@ -53,8 +49,6 @@ interface TransactionListRowProps extends Omit<
     badge?: string;
     /** AI is currently categorizing this transaction in the background. */
     isCategorizing?: boolean;
-    /** Lists a split's lines in these categories, the rest as one. */
-    categoryFilterIds?: ReadonlySet<string>;
     /** A label every row already carries, so showing it would say nothing. */
     hiddenLabelId?: string;
     /** The statement this credit card repayment pays, if it is one. */
@@ -78,7 +72,6 @@ export function TransactionListRow({
     onUnsplit,
     isNew = false,
     isCategorizing,
-    categoryFilterIds,
     hiddenLabelId,
     statementPayment,
     badge,
@@ -93,7 +86,6 @@ export function TransactionListRow({
         hiddenLabelId,
     );
     const isEncrypted = !!transaction.description_iv;
-    const splitLines = transaction.splits ?? [];
 
     const isInteractive = selectionActive
         ? onToggleSelect !== undefined
@@ -136,7 +128,6 @@ export function TransactionListRow({
         >
             <SelectionCircle
                 category={category}
-                isSplit={splitLines.length > 0}
                 selected={selected}
                 isCategorizing={isCategorizing}
                 label={__('Select :description', {
@@ -212,16 +203,10 @@ export function TransactionListRow({
                         COMPACT_LIST_MUTED_TEXT,
                     )}
                 >
-                    {splitLines.length > 0 ? (
-                        <span className="shrink-0 font-medium">
-                            {__('Split')} · {splitLines.length}
-                        </span>
-                    ) : (
-                        <CategoryName
-                            category={category}
-                            isCategorizing={isCategorizing}
-                        />
-                    )}
+                    <CategoryName
+                        category={category}
+                        isCategorizing={isCategorizing}
+                    />
                     {transaction.account && (
                         <>
                             <span aria-hidden>·</span>
@@ -238,16 +223,6 @@ export function TransactionListRow({
                         </>
                     )}
                 </div>
-
-                {splitLines.length > 0 && (
-                    <SplitLines
-                        lines={buildSplitBreakdown(
-                            splitLines,
-                            categoryFilterIds,
-                        )}
-                        currencyCode={transaction.currency_code}
-                    />
-                )}
 
                 {transactionLabels.length > 0 && (
                     // Their own line, wrapping rather than truncating: a label
@@ -285,46 +260,6 @@ export function TransactionListRow({
     );
 }
 
-/** What a split transaction is filed under, as the table's category cell lists it. */
-function SplitLines({
-    lines,
-    currencyCode,
-}: {
-    lines: SplitBreakdownLine[];
-    currencyCode: string;
-}) {
-    return (
-        <div
-            className={cn(
-                'flex flex-col gap-0.5 pt-0.5 text-[13px]',
-                COMPACT_LIST_MUTED_TEXT,
-            )}
-        >
-            {lines.map((line) => {
-                const name = line.isRest
-                    ? __('Rest')
-                    : (line.category?.name ?? __('Unknown'));
-
-                return (
-                    <div
-                        key={`${line.isRest ? 'rest' : (line.category?.id ?? 'unknown')}-${line.position}`}
-                        className="flex min-w-0 items-center justify-between gap-2"
-                    >
-                        <span className="min-w-0 truncate">{name}</span>
-                        <AmountDisplay
-                            amountInCents={line.amount}
-                            currencyCode={currencyCode}
-                            showSign
-                            size="xs"
-                            className="shrink-0"
-                        />
-                    </div>
-                );
-            })}
-        </div>
-    );
-}
-
 function CategoryName({
     category,
     isCategorizing,
@@ -357,14 +292,12 @@ function CategoryName({
  */
 function SelectionCircle({
     category,
-    isSplit,
     selected,
     isCategorizing,
     label,
     onClick,
 }: {
     category: Category | null;
-    isSplit: boolean;
     selected: boolean;
     isCategorizing?: boolean;
     label: string;
@@ -377,7 +310,6 @@ function SelectionCircle({
     const face = (
         <CircleFace
             category={category}
-            isSplit={isSplit}
             selected={selected}
             isCategorizing={isCategorizing}
             circle={circle}
@@ -415,13 +347,11 @@ function SelectionCircle({
 
 function CircleFace({
     category,
-    isSplit,
     selected,
     isCategorizing,
     circle,
 }: {
     category: Category | null;
-    isSplit: boolean;
     selected: boolean;
     isCategorizing?: boolean;
     circle: string;
@@ -437,15 +367,6 @@ function CircleFace({
         </span>
     ) : isCategorizing ? (
         <span className={cn(circle, 'block animate-pulse bg-muted')} />
-    ) : isSplit ? (
-        <span
-            className={cn(
-                circle,
-                'flex items-center justify-center bg-muted text-muted-foreground',
-            )}
-        >
-            <Split className="size-[18px]" />
-        </span>
     ) : category ? (
         <CategoryIcon
             category={category}

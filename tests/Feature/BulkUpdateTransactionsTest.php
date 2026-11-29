@@ -8,7 +8,6 @@ use App\Models\AutomationRule;
 use App\Models\Category;
 use App\Models\Label;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Models\User;
 use App\Services\AutomationRuleService;
 use Illuminate\Support\Facades\Bus;
@@ -366,32 +365,30 @@ it('reports only the rows an add actually changed', function () {
     );
 });
 
-it('adds a label to a split transaction, keeping its lines and labels', function () {
+it('adds a label to a split part, keeping its labels, its amount and its sibling', function () {
     $existing = Label::factory()->create(['user_id' => $this->user->id]);
     $added = Label::factory()->create(['user_id' => $this->user->id]);
-    $split = Transaction::factory()->plaintext()->create([
+    $original = Transaction::factory()->plaintext()->create([
         'user_id' => $this->user->id,
         'account_id' => $this->account->id,
         'category_id' => null,
         'amount' => -10000,
     ]);
-    $split->labels()->attach($existing->id);
-    $line = TransactionSplit::factory()->create([
-        'transaction_id' => $split->id,
-        'category_id' => $this->category->id,
-        'amount' => -10000,
-    ]);
+    [$part, $sibling] = splitIntoParts($original, [
+        ['amount' => -7000, 'category_id' => $this->category->id, 'label_ids' => [$existing->id]],
+        ['amount' => -3000, 'category_id' => $this->category->id, 'label_ids' => [$existing->id]],
+    ])->all();
 
     $response = $this->actingAs($this->user)->patchJson('/transactions/bulk', [
-        'transaction_ids' => [$split->id],
+        'transaction_ids' => [$part->id],
         'label_ids' => [$added->id],
     ])->assertSuccessful();
 
-    expect($response->json('skipped_split_count'))->toBe(0)
-        ->and($response->json('updated_ids'))->toBe([$split->id])
-        ->and($split->fresh()->labels->pluck('id')->all())->toEqualCanonicalizing([$existing->id, $added->id])
-        ->and($line->fresh()->amount)->toBe(-10000)
-        ->and($split->fresh()->splits)->toHaveCount(1);
+    expect($response->json('updated_ids'))->toBe([$part->id])
+        ->and($part->fresh()->labels->pluck('id')->all())->toEqualCanonicalizing([$existing->id, $added->id])
+        ->and($part->fresh()->amount)->toBe(-7000)
+        ->and($part->fresh()->split_parent_id)->toBe($original->id)
+        ->and($sibling->fresh()->labels->pluck('id')->all())->toBe([$existing->id]);
 });
 
 it('adds a label to an encrypted row without touching what is encrypted', function () {
@@ -603,7 +600,7 @@ it('refuses a remove-all that also names labels, or that is not a plain yes', fu
     'false' => [['remove_all_labels' => false]],
 ]);
 
-it('bulk updates only the rows of a category type, leaving a split transaction alone', function () {
+it('bulk updates only the rows of a category type, split parts each on their own category', function () {
     $groceries = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Expense]);
     $piggyBank = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Savings]);
     $target = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Expense]);
@@ -620,34 +617,35 @@ it('bulk updates only the rows of a category type, leaving a split transaction a
         'account_id' => $this->account->id,
         'category_id' => null,
     ]);
-    $split = Transaction::factory()->plaintext()->create([
+    [$groceriesPart, $savingsPart] = splitIntoParts(Transaction::factory()->plaintext()->create([
         'user_id' => $this->user->id,
         'account_id' => $this->account->id,
         'category_id' => null,
         'amount' => -10000,
-    ]);
-    TransactionSplit::factory()->create(['transaction_id' => $split->id, 'category_id' => $groceries->id, 'amount' => -7000, 'position' => 0]);
-    TransactionSplit::factory()->create(['transaction_id' => $split->id, 'category_id' => $piggyBank->id, 'amount' => -3000, 'position' => 1]);
+    ]), [
+        ['amount' => -7000, 'category_id' => $groceries->id],
+        ['amount' => -3000, 'category_id' => $piggyBank->id],
+    ])->all();
 
     $response = $this->actingAs($this->user)->patchJson('/transactions/bulk', [
         'filters' => ['category_types' => ['expense']],
         'category_id' => $target->id,
     ])->assertSuccessful();
 
-    expect($response->json('updated_ids'))->toBe([$matching->id])
-        ->and($response->json('skipped_split_ids'))->toBe([$split->id])
+    expect($response->json('updated_ids'))->toEqualCanonicalizing([$matching->id, $groceriesPart->id])
         ->and($matching->fresh()->category_id)->toBe($target->id)
+        ->and($groceriesPart->fresh()->category_id)->toBe($target->id)
         ->and($outside->fresh()->category_id)->toBe($piggyBank->id)
-        ->and($uncategorized->fresh()->category_id)->toBeNull()
-        ->and($split->fresh()->category_id)->toBeNull();
+        ->and($savingsPart->fresh()->category_id)->toBe($piggyBank->id)
+        ->and($uncategorized->fresh()->category_id)->toBeNull();
 });
 
 /**
  * One row of each kind the "Uncategorized" filter has to tell apart: the row it
- * lists, one with a category, a split one, whose null category does not make it
- * uncategorized, and a stranger's.
+ * lists, one with a category, the two parts of a split (one left without a
+ * category, which it lists, and one with a category), and a stranger's.
  *
- * @return array{uncategorized: Transaction, categorized: Transaction, split: Transaction, foreign: Transaction}
+ * @return array{uncategorized: Transaction, categorized: Transaction, uncategorized_part: Transaction, categorized_part: Transaction, foreign: Transaction}
  */
 function uncategorizedFilterRows(User $user, Account $account, Category $category): array
 {
@@ -656,15 +654,20 @@ function uncategorizedFilterRows(User $user, Account $account, Category $categor
         'account_id' => $account->id,
         'category_id' => $categoryId,
     ]);
-    $split = $rowIn(null);
-    TransactionSplit::factory()->create(['transaction_id' => $split->id, 'category_id' => $category->id]);
+    $original = $rowIn(null);
+    $original->update(['amount' => -5000]);
+    [$uncategorizedPart, $categorizedPart] = splitIntoParts($original, [
+        ['amount' => -2000, 'category_id' => null],
+        ['amount' => -3000, 'category_id' => $category->id],
+    ])->all();
 
     $stranger = User::factory()->create();
 
     return [
         'uncategorized' => $rowIn(null),
         'categorized' => $rowIn($category->id),
-        'split' => $split,
+        'uncategorized_part' => $uncategorizedPart,
+        'categorized_part' => $categorizedPart,
         'foreign' => Transaction::factory()->plaintext()->create([
             'user_id' => $stranger->id,
             'account_id' => Account::factory()->create(['user_id' => $stranger->id])->id,
@@ -677,21 +680,22 @@ it('categorizes the rows the Uncategorized filter lists and no others', function
     $rows = uncategorizedFilterRows($this->user, $this->account, $this->category);
     $target = Category::factory()->create(['user_id' => $this->user->id]);
 
-    // What the list says it holds under this filter, split row left out.
+    // What the list says it holds under this filter: the uncategorized row and part.
     $this->actingAs($this->user)
         ->getJson('/api/transactions/listed-count?category_ids=uncategorized')
         ->assertOk()
-        ->assertJsonPath('count', 1);
+        ->assertJsonPath('count', 2);
 
     $response = $this->actingAs($this->user)->patchJson('/transactions/bulk', [
         'filters' => ['category_ids' => ['uncategorized']],
         'category_id' => $target->id,
     ])->assertSuccessful();
 
-    expect($response->json('updated_ids'))->toBe([$rows['uncategorized']->id])
+    expect($response->json('updated_ids'))->toEqualCanonicalizing([$rows['uncategorized']->id, $rows['uncategorized_part']->id])
         ->and($rows['uncategorized']->fresh()->category_id)->toBe($target->id)
+        ->and($rows['uncategorized_part']->fresh()->category_id)->toBe($target->id)
         ->and($rows['categorized']->fresh()->category_id)->toBe($this->category->id)
-        ->and($rows['split']->fresh()->category_id)->toBeNull()
+        ->and($rows['categorized_part']->fresh()->category_id)->toBe($this->category->id)
         ->and($rows['foreign']->fresh()->category_id)->toBeNull();
 });
 
@@ -704,10 +708,11 @@ it('labels the rows the Uncategorized filter lists and no others', function () {
         'label_ids' => [$label->id],
     ])->assertSuccessful();
 
-    expect($response->json('updated_ids'))->toBe([$rows['uncategorized']->id])
+    expect($response->json('updated_ids'))->toEqualCanonicalizing([$rows['uncategorized']->id, $rows['uncategorized_part']->id])
         ->and($rows['uncategorized']->fresh()->labels)->toHaveCount(1)
+        ->and($rows['uncategorized_part']->fresh()->labels)->toHaveCount(1)
         ->and($rows['categorized']->fresh()->labels)->toHaveCount(0)
-        ->and($rows['split']->fresh()->labels)->toHaveCount(0)
+        ->and($rows['categorized_part']->fresh()->labels)->toHaveCount(0)
         ->and($rows['foreign']->fresh()->labels)->toHaveCount(0);
 });
 
@@ -728,7 +733,8 @@ it('takes Uncategorized alongside a real category, as the list does', function (
     expect($response->json('updated_ids'))->toEqualCanonicalizing([
         $rows['uncategorized']->id,
         $rows['categorized']->id,
-        $rows['split']->id,
+        $rows['uncategorized_part']->id,
+        $rows['categorized_part']->id,
     ])->and($outside->fresh()->labels)->toHaveCount(0)
         ->and($rows['foreign']->fresh()->labels)->toHaveCount(0);
 });

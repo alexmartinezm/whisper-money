@@ -4,25 +4,24 @@ use App\Http\Resources\V1\TransactionResource;
 use App\Models\Account;
 use App\Models\Category;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Models\User;
 use Illuminate\Http\Request;
 
-it('nests the split lines under the transaction, in minor units', function () {
+it('writes a split part as a plain row that names its original, with no split lines', function () {
     $user = User::factory()->create();
     $account = Account::factory()->create(['user_id' => $user->id]);
     $category = Category::factory()->create(['user_id' => $user->id, 'name' => 'Food']);
-    $transaction = Transaction::factory()->plaintext()->create(['user_id' => $user->id, 'account_id' => $account->id, 'amount' => -1_000]);
-    $line = TransactionSplit::factory()->create(['transaction_id' => $transaction->id, 'category_id' => $category->id, 'amount' => -600, 'position' => 0]);
+    $original = Transaction::factory()->plaintext()->create(['user_id' => $user->id, 'account_id' => $account->id, 'amount' => -1_000]);
+    $part = splitIntoParts($original, [
+        ['amount' => -600, 'category_id' => $category->id],
+        ['amount' => -400, 'category_id' => null],
+    ])->first();
 
-    $row = (new TransactionResource($transaction))->toArray(new Request);
+    $row = (new TransactionResource($part))->toArray(new Request);
 
-    expect($row['splits'])->toBe([[
-        'id' => $line->id,
-        'category' => ['id' => $category->id, 'name' => 'Food'],
-        'amount' => -600,
-        'position' => 0,
-    ]])->and($row['split_parent_id'])->toBeNull();
+    expect($row)->not->toHaveKeys(['splits', 'is_split', 'split_count'])
+        ->and($row['amount'])->toBe(-600)
+        ->and($row['split_parent_id'])->toBe($original->id);
 });
 
 it('writes nothing of a field still encrypted on the device', function () {

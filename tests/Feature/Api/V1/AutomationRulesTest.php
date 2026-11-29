@@ -8,7 +8,6 @@ use App\Models\Category;
 use App\Models\Label;
 use App\Models\Space;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Models\User;
 use App\Services\AutomationRuleApplier;
 use App\Services\AutomationRules\AutomationRuleWriter;
@@ -880,21 +879,6 @@ describe('the fork\'s model', function () {
             ->assertJsonPath('data.action_note', 'Plain');
 
         expect($rule->fresh()->action_note_iv)->toBeNull();
-    });
-
-    it('leaves a split transaction out of a preview and an apply', function () {
-        $user = User::factory()->create();
-        [$rule, $category] = groceryRuleOverExistingTransactions($user);
-        $split = Transaction::query()->where('user_id', $user->id)->where('description', 'Grocery Store')->firstOrFail();
-        TransactionSplit::factory()->create(['transaction_id' => $split->id, 'category_id' => $category->id, 'amount' => $split->amount]);
-
-        withHeaders(rulesWriter($user))
-            ->postJson('/api/v1/automation-rules/'.$rule->id.'/apply', ['dry_run' => false])
-            ->assertOk()
-            ->assertJsonPath('data.total', 1)
-            ->assertJsonPath('data.applied', 1);
-
-        expect($split->fresh()->category_id)->toBeNull();
     });
 
     it('only reaches the caller\'s own transactions of a shared space', function () {

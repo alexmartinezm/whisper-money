@@ -2,10 +2,6 @@ import { AccountName } from '@/components/accounts/account-name';
 import { BankLogo } from '@/components/bank-logo';
 import { CategoryValue } from '@/components/shared/category-combobox';
 import { LabelBadges } from '@/components/shared/label-combobox';
-import {
-    buildSplitBreakdown,
-    SplitBreakdown,
-} from '@/components/transactions/split-breakdown';
 import { SplitOriginPopover } from '@/components/transactions/split-origin-popover';
 import { StatementPaymentNote } from '@/components/transactions/statement-payment-note';
 import {
@@ -251,8 +247,7 @@ export function visibilityColumns(): TransactionColumn[] {
 
 /**
  * The Category cell as it reads, with nothing to pick: what `CategoryCell`
- * draws in its closed picker, or a split transaction's lines, for a table
- * whose rows are not edited in place.
+ * draws in its closed picker, for a table whose rows are not edited in place.
  */
 function ReadOnlyCategoryCell({
     transaction,
@@ -261,21 +256,6 @@ function ReadOnlyCategoryCell({
     transaction: DecryptedTransaction;
     categories: Category[];
 }) {
-    if (transaction.splits?.length) {
-        return (
-            <div
-                className="w-full max-w-[150px] md:max-w-[180px]"
-                data-testid="row-category"
-            >
-                <SplitBreakdown
-                    lines={buildSplitBreakdown(transaction.splits)}
-                    count={transaction.splits.length}
-                    currencyCode={transaction.currency_code}
-                />
-            </div>
-        );
-    }
-
     const category =
         categories.find((c) => c.id === transaction.category_id) ?? null;
 

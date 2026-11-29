@@ -15,15 +15,14 @@ export interface TransactionCsvExportRequest {
     onProgress?: (rows: number) => void;
     /**
      * Called once the response headers arrive with how many rows the file
-     * will hold, when the server says: one per split line of a split
-     * transaction, so it can exceed the transactions the list shows.
+     * will hold, when the server says.
      */
     onTotal?: (rows: number) => void;
 }
 
 export interface TransactionCsvDownload {
     filename: string;
-    /** Rows in the file, header left out: one per split line of a split transaction. */
+    /** Rows in the file, header left out. */
     rows: number;
     /** Rows whose description is still encrypted on the device, written empty. */
     encryptedDescriptions: number;

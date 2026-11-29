@@ -11,7 +11,6 @@ import {
 } from '@/lib/cursor-pagination';
 import { normalizeTransaction } from '@/lib/normalize-transaction';
 import {
-    createRowTotalAmount,
     mergeNextPage,
     type ServerDayTotal,
 } from '@/lib/transaction-day-groups';
@@ -20,7 +19,7 @@ import {
     hasActiveFilters,
     serializeFilters,
 } from '@/lib/transaction-filter-serialization';
-import { type Category, type CategoryType } from '@/types/category';
+import { type CategoryType } from '@/types/category';
 import {
     type DecryptedTransaction,
     type TransactionFilters as Filters,
@@ -100,10 +99,7 @@ export function clientFiltersToQueryParams(
     );
 }
 
-/**
- * How many rows the server lists for a filter set: not the export's count,
- * which is per split line.
- */
+/** How many rows the server lists for a filter set. */
 async function countMatching(
     filters: Filters,
     signal: AbortSignal,
@@ -153,13 +149,10 @@ export function useServerTransactionSource({
     transactions: serverTransactions,
     dayTotals: initialDayTotals,
     appliedFilters,
-    categories,
 }: {
     transactions: CursorPaginatedResponse<ServerTransaction>;
     dayTotals: Record<string, ServerDayTotal>;
     appliedFilters: AppliedFilters;
-    /** What a category filter reaches, to value a split transaction edited here. */
-    categories: Category[];
 }): TransactionTableSource & {
     /** The current query, for an export of exactly these rows. */
     queryParams: Record<string, string>;
@@ -224,16 +217,10 @@ export function useServerTransactionSource({
         setFilters(serverToClientFilters(appliedFilters));
     }, [appliedFilters]);
 
-    const rowTotalAmount = useMemo(
-        () => createRowTotalAmount(filters, categories),
-        [filters, categories],
-    );
-
     const daySummaryOf = useServerDaySummaries({
         dayTotals: served.dayTotals,
         served: served.transactions,
         loaded: allTransactions,
-        rowTotalAmount,
     });
 
     const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);

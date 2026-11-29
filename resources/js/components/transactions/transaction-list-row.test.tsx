@@ -149,49 +149,6 @@ describe('TransactionListRow', () => {
         expect(row()).not.toHaveTextContent('Groceries');
     });
 
-    describe('a split transaction', () => {
-        const rent = { ...groceries, id: 'cat-rent', name: 'Rent' };
-        const splits = [
-            {
-                id: 'line-1',
-                transaction_id: 'tx-1',
-                category_id: groceries.id,
-                category: groceries,
-                amount: -3000,
-                position: 0,
-            },
-            {
-                id: 'line-2',
-                transaction_id: 'tx-1',
-                category_id: rent.id,
-                category: rent,
-                amount: -1250,
-                position: 1,
-            },
-        ];
-        const split = buildTransaction({ category_id: null, splits });
-
-        it('says it is split and lists its lines, never that it is uncategorized', () => {
-            renderRow({ transaction: split });
-
-            expect(row()).toHaveTextContent('Split · 2');
-            expect(row()).toHaveTextContent('Groceries-€30.00');
-            expect(row()).toHaveTextContent('Rent-€12.50');
-            expect(row()).not.toHaveTextContent('Uncategorized');
-        });
-
-        it('lists the filtered lines and folds the rest under a category filter', () => {
-            renderRow({
-                transaction: split,
-                categoryFilterIds: new Set([groceries.id]),
-            });
-
-            expect(row()).toHaveTextContent('Groceries-€30.00');
-            expect(row()).toHaveTextContent('Rest-€12.50');
-            expect(row()).not.toHaveTextContent('Rent');
-        });
-    });
-
     it('marks a row that arrived since the last visit, in both themes', () => {
         renderRow({ isNew: true });
 

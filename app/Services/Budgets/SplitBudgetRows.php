@@ -36,7 +36,7 @@ class SplitBudgetRows
     /**
      * Share each row the original holds among its parts and take it off the
      * original. A row goes where the budget, as it tracks today, would put it
-     * reading each part as a posting of its own carrying the original's
+     * reading each part as a transaction of its own carrying the original's
      * labels. When those shares do not add up to the row (tracking changed
      * since, ownership rounded once for the whole row, an archived budget),
      * the row is shared by part amount instead, the residue on the last part,
@@ -131,7 +131,6 @@ class SplitBudgetRows
 
             return $standIn
                 ->setRelation('labels', $labels)
-                ->setRelation('splits', new EloquentCollection)
                 ->setRelation('account', $account);
         })->all();
     }

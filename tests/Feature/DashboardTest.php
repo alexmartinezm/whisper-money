@@ -62,7 +62,7 @@ test('dashboard top categories roll child spending up into the parent', function
         ->assertJsonPath('props.topCategories.0.amount', 3000);
 });
 
-test('dashboard cashflow uses split category types instead of the parent sign', function () {
+test('dashboard cashflow uses the category types of split parts instead of the original\'s sign', function () {
     // The widget reads CashflowSummaryService now, which converts each row into
     // the user's currency, so the rate provider has to be faked for the account
     // currency the factory picks.
@@ -81,7 +81,7 @@ test('dashboard cashflow uses split category types instead of the parent sign', 
     $food = Category::factory()->create(['user_id' => $user->id, 'space_id' => $account->space_id, 'type' => CategoryType::Expense]);
     $home = Category::factory()->create(['user_id' => $user->id, 'space_id' => $account->space_id, 'type' => CategoryType::Expense]);
 
-    fileUnderLegacyLines($transaction, [
+    splitIntoParts($transaction, [
         ['category_id' => $food->id, 'amount' => 6000],
         ['category_id' => $home->id, 'amount' => 4000],
     ]);
@@ -91,7 +91,7 @@ test('dashboard cashflow uses split category types instead of the parent sign', 
         'X-Inertia-Partial-Component' => 'dashboard',
         'X-Inertia-Partial-Data' => 'cashflowSummary',
     ])->assertOk()
-        // The parent's positive sign never makes it income: its lines are
+        // The original's positive sign never makes it income: its parts are in
         // expense categories. Money coming back into expense categories is a
         // refund, and refunds net against spending even below zero (#987).
         ->assertJsonPath('props.cashflowSummary.current.income', 0)

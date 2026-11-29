@@ -125,8 +125,6 @@ interface TransactionTableProps {
     statementPayments?: Map<string, CreditCardPayment>;
     /** Rows AI is categorizing right now, drawn with a spinner. */
     categorizingIds?: Set<string>;
-    /** Lists a split transaction's lines in these categories, the rest as one. */
-    categoryFilterIds?: ReadonlySet<string>;
     /** Marks a row that arrived since the last visit. */
     isNewRow?: (transaction: DecryptedTransaction) => boolean;
     /** Added to every cell of the desktop rows. */
@@ -189,7 +187,6 @@ export function TransactionTable({
     hiddenLabelId,
     statementPayments,
     categorizingIds,
-    categoryFilterIds,
     isNewRow,
     rowCellClassName,
     maxHeight,
@@ -287,7 +284,6 @@ export function TransactionTable({
             hiddenLabelId,
             statementPayments,
             categorizingIds,
-            categoryFilterIds,
             displayRow,
             badgeOf,
         });
@@ -313,7 +309,6 @@ export function TransactionTable({
         hiddenLabelId,
         statementPayments,
         categorizingIds,
-        categoryFilterIds,
         displayRow,
         badgeOf,
     ]);
@@ -439,7 +434,6 @@ export function TransactionTable({
                                 labels,
                                 categorizingIds,
                                 isNewRow,
-                                categoryFilterIds,
                                 hiddenLabelId,
                                 statementPayments,
                                 displayRow,

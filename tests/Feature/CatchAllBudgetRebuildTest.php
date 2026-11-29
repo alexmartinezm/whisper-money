@@ -13,7 +13,6 @@ use App\Models\BudgetTransaction;
 use App\Models\Category;
 use App\Models\Label;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Models\User;
 use App\Services\BudgetManagementService;
 use App\Services\BudgetTransactionService;
@@ -83,22 +82,22 @@ function expense(User $user, Category $category, string $date, int $amount = -10
 }
 
 /**
- * @param  array<int, array{0: Category, 1: int}>  $lines
+ * Split $transaction with the splitter into one part per [category, amount],
+ * each carrying the original's labels; the splitter puts the parts into their
+ * budgets as the app does.
+ *
+ * @param  array<int, array{0: Category, 1: int}>  $parts
+ * @return list<Transaction> the parts, in order
  */
-function splitInto(Transaction $transaction, array $lines): Transaction
+function splitInto(Transaction $transaction, array $parts): array
 {
-    foreach ($lines as $position => [$category, $amount]) {
-        TransactionSplit::factory()->create([
-            'transaction_id' => $transaction->id,
-            'category_id' => $category->id,
-            'amount' => $amount,
-            'position' => $position,
-        ]);
-    }
+    $labelIds = $transaction->labels()->pluck('labels.id')->all();
 
-    app(BudgetTransactionService::class)->assignTransaction($transaction->fresh());
-
-    return $transaction;
+    return splitIntoParts($transaction, array_map(fn (array $part): array => [
+        'category_id' => $part[0]->id,
+        'amount' => $part[1],
+        'label_ids' => $labelIds,
+    ], $parts))->all();
 }
 
 /**
@@ -344,36 +343,38 @@ test('an expense stays in a longer catch-all period when no budget period covers
     expect(periodTransactionIds($current))->toBe([$march->id]);
 });
 
-test('a rebuild counts split lines and ownership the way the snapshots do', function () {
+test('a rebuild counts split parts and ownership the way the snapshots do', function () {
     $account = Account::factory()->create(['user_id' => $this->user->id, 'space_id' => $this->user->personalSpace->id, 'ownership_percentage' => 50]);
     $catchAll = createBudget($this->user, 'yearly', isCatchAll: true);
     $current = $catchAll->getCurrentPeriod();
-    $transaction = splitInto(
+    [$tracked, $untracked] = splitInto(
         expense($this->user, $this->category, '2026-10-05', -10000, attributes: ['account_id' => $account->id]),
         [[$this->category, -3000], [$this->other, -7000]],
     );
 
-    expect(snapshotAmount($current, $transaction))->toBe(5000);
+    expect(snapshotAmount($current, $tracked) + snapshotAmount($current, $untracked))->toBe(5000);
 
     $budget = createBudget($this->user, 'monthly', categoryIds: [$this->category->id]);
 
-    expect(snapshotAmount($current, $transaction))->toBe(3500)
-        ->and(snapshotAmount($budget->getCurrentPeriod(), $transaction))->toBe(1500);
+    expect(snapshotAmount($current, $untracked))->toBe(3500)
+        ->and(snapshotAmount($current, $tracked))->toBeNull()
+        ->and(snapshotAmount($budget->getCurrentPeriod(), $tracked))->toBe(1500);
 });
 
-test('a label budget takes a split transaction whole out of the catch-all', function () {
+test('a label on every part takes a split transaction whole out of the catch-all', function () {
     $catchAll = createBudget($this->user, 'yearly', isCatchAll: true);
     $current = $catchAll->getCurrentPeriod();
-    $transaction = splitInto(
+    $parts = splitInto(
         expense($this->user, $this->category, '2026-10-05', -10000, $this->label),
         [[$this->category, -3000], [$this->other, -7000]],
     );
 
-    expect(snapshotAmount($current, $transaction))->toBe(10000);
+    expect(snapshotAmount($current, $parts[0]) + snapshotAmount($current, $parts[1]))->toBe(10000);
 
     createBudget($this->user, 'monthly', labelIds: [$this->label->id]);
 
-    expect(snapshotAmount($current, $transaction))->toBeNull();
+    expect(snapshotAmount($current, $parts[0]))->toBeNull()
+        ->and(snapshotAmount($current, $parts[1]))->toBeNull();
 });
 
 test('a closed period is judged by the rows other budgets hold, not by what they track today', function () {
@@ -601,10 +602,12 @@ describe('the rebuild job', function () {
 });
 
 /**
- * Double counts in a closed and in a running period, a split one among them,
- * and one expense the running period never picked up.
+ * Double counts in a closed and in a running period, the tracked part of a
+ * split among them, and one expense the running period never picked up.
+ * `closedSplitHeld` is the part the budget counts, `closedSplit` the one only
+ * the catch-all counts.
  *
- * @return array{catchAll: Budget, september: BudgetPeriod, october: BudgetPeriod, budget: Budget, closedWhole: Transaction, closedSplit: Transaction, closedOwn: Transaction, runningWhole: Transaction, missed: Transaction}
+ * @return array{catchAll: Budget, september: BudgetPeriod, october: BudgetPeriod, budget: Budget, closedWhole: Transaction, closedSplitHeld: Transaction, closedSplit: Transaction, closedOwn: Transaction, runningWhole: Transaction, missed: Transaction}
  */
 function driftedCatchAll(object $test): array
 {
@@ -614,17 +617,17 @@ function driftedCatchAll(object $test): array
     $october = periodOn($catchAll, '2026-10-10');
 
     $closedWhole = expense($test->user, $test->category, '2026-09-05', -1000);
-    $closedSplit = splitInto(expense($test->user, $test->category, '2026-09-06', -10000), [[$test->category, -3000], [$test->other, -7000]]);
+    [$closedSplitHeld, $closedSplit] = splitInto(expense($test->user, $test->category, '2026-09-06', -10000), [[$test->category, -3000], [$test->other, -7000]]);
     $closedOwn = expense($test->user, $test->other, '2026-09-07', -2500);
     $runningWhole = expense($test->user, $test->category, '2026-10-05', -4000);
     $missed = expense($test->user, $test->other, '2026-10-06', -500);
     BudgetTransaction::query()->where('transaction_id', $missed->id)->delete();
 
     doubleCount($september, $closedWhole, 1000);
-    doubleCount($september, $closedSplit, 10000);
+    doubleCount($september, $closedSplitHeld, 3000);
     doubleCount($october, $runningWhole, 4000);
 
-    return compact('catchAll', 'september', 'october', 'budget', 'closedWhole', 'closedSplit', 'closedOwn', 'runningWhole', 'missed');
+    return compact('catchAll', 'september', 'october', 'budget', 'closedWhole', 'closedSplitHeld', 'closedSplit', 'closedOwn', 'runningWhole', 'missed');
 }
 
 test('the rebuild command heals double counts, on closed periods only by what is double counted', function () {
@@ -632,14 +635,14 @@ test('the rebuild command heals double counts, on closed periods only by what is
 
     $this->artisan('budgets:rebuild-catch-all')
         ->expectsOutputToContain('Running periods: 1 proved double count(s) were released, 0 were reduced; 0 row(s) were released for another reason, 0 were adjusted, 1 were absorbed')
-        ->expectsOutputToContain('Closed periods: 1 proved double count(s) were released, 1 were reduced; a closed period absorbs nothing')
+        ->expectsOutputToContain('Closed periods: 2 proved double count(s) were released, 0 were reduced; a closed period absorbs nothing')
         ->assertSuccessful();
 
     expect(periodTransactionIds($world['september']))->toEqualCanonicalizing([$world['closedSplit']->id, $world['closedOwn']->id])
         ->and(snapshotAmount($world['september'], $world['closedSplit']))->toBe(7000)
         ->and(snapshotAmount($world['september'], $world['closedOwn']))->toBe(2500)
         ->and(periodTransactionIds($world['october']))->toBe([$world['missed']->id])
-        ->and(budgetTransactionIds($world['budget']))->toEqualCanonicalizing([$world['closedWhole']->id, $world['closedSplit']->id, $world['runningWhole']->id]);
+        ->and(budgetTransactionIds($world['budget']))->toEqualCanonicalizing([$world['closedWhole']->id, $world['closedSplitHeld']->id, $world['runningWhole']->id]);
 
     Mail::assertNothingSent();
 
@@ -666,7 +669,7 @@ test('the dry run writes nothing and reports exactly what the real run then does
     $this->artisan('budgets:rebuild-catch-all', ['--dry-run' => true])
         ->expectsOutputToContain('DRY RUN')
         ->expectsOutputToContain('Running periods: 1 proved double count(s) would be released, 0 would be reduced; 0 row(s) would be released for another reason, 0 would be adjusted, 1 would be absorbed')
-        ->expectsOutputToContain('Closed periods: 1 proved double count(s) would be released, 1 would be reduced')
+        ->expectsOutputToContain('Closed periods: 2 proved double count(s) would be released, 0 would be reduced')
         ->assertSuccessful();
 
     $writes = array_values(array_filter($statements, fn (string $sql): bool => preg_match('/^\s*(insert|update|delete|replace|truncate)\b/i', $sql) === 1));
@@ -680,7 +683,7 @@ test('the dry run writes nothing and reports exactly what the real run then does
     $real = collect([$world['september'], $world['october']])->map(fn (BudgetPeriod $period): array => $this->rebuilder->rebuildCatchAllPeriod($period->fresh()))->all();
 
     expect($real)->toBe($drift)
-        ->and($real[0])->toBe(rebuildChanges(['released_double_count' => 1, 'reduced_double_count' => 1, 'spent_change' => -4000]))
+        ->and($real[0])->toBe(rebuildChanges(['released_double_count' => 2, 'spent_change' => -4000]))
         ->and($real[1])->toBe(rebuildChanges(['released_double_count' => 1, 'absorbed' => 1, 'spent_change' => -3500]));
 });
 
@@ -795,76 +798,33 @@ describe('a split transaction in a closed period', function () {
         $this->third = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Expense]);
     });
 
-    test('is not touched when the holder moved on: its row no longer says which line it counts', function () {
-        $transaction = splitInto(expense($this->user, $this->category, '2026-09-05', -10000), [[$this->category, -3000], [$this->other, -7000]]);
-
-        expect(snapshotAmount($this->september, $transaction))->toBe(7000);
-
-        switchTracking($this->user, $this->holder, $this->other);
-
-        expect($this->rebuilder->rebuildCatchAllPeriod($this->september->fresh()))->toBe(rebuildChanges(['left_alone' => [[
-            'transaction_id' => $transaction->id,
-            'transaction_date' => '2026-09-05',
-            'amount' => 7000,
-            'reason' => BudgetTransactionService::HOLDER_ROW_UNEXPLAINED,
-        ]]]))
-            ->and(snapshotAmount($this->september, $transaction))->toBe(7000)
-            ->and(snapshotAmount(periodOn($this->holder, '2026-09-10'), $transaction))->toBe(3000);
-    });
-
-    test('keeps even a real double count when the holder moved on, and lists it', function () {
-        $transaction = splitInto(expense($this->user, $this->category, '2026-09-05', -10000), [[$this->category, -3000], [$this->other, -7000]]);
-        doubleCount($this->september, $transaction, 10000);
-
-        switchTracking($this->user, $this->holder, $this->other);
-
-        $this->artisan('budgets:rebuild-catch-all', ['--dry-run' => true])
-            ->expectsOutputToContain('1 transaction(s) left alone')
-            ->expectsOutputToContain($transaction->id)
-            ->assertSuccessful();
-
-        $this->artisan('budgets:rebuild-catch-all')->assertSuccessful();
-
-        expect(snapshotAmount($this->september, $transaction))->toBe(10000);
-    });
-
-    test('loses exactly the lines every holder is proved to count', function () {
+    test('loses exactly the parts every holder is proved to count', function () {
         $second = createBudget($this->user, 'monthly', categoryIds: [$this->other->id]);
-        $transaction = splitInto(expense($this->user, $this->category, '2026-09-05', -10000), [[$this->category, -3000], [$this->other, -5000], [$this->third, -2000]]);
-        doubleCount($this->september, $transaction, 10000);
+        [$held, $heldBySecond, $untracked] = splitInto(expense($this->user, $this->category, '2026-09-05', -10000), [[$this->category, -3000], [$this->other, -5000], [$this->third, -2000]]);
+        doubleCount($this->september, $held, 3000);
+        doubleCount($this->september, $heldBySecond, 5000);
 
-        expect(snapshotAmount(periodOn($second, '2026-09-10'), $transaction))->toBe(5000)
-            ->and($this->rebuilder->rebuildCatchAllPeriod($this->september->fresh()))->toBe(rebuildChanges(['reduced_double_count' => 1, 'spent_change' => -8000]))
-            ->and(snapshotAmount($this->september, $transaction))->toBe(2000);
+        expect(snapshotAmount(periodOn($second, '2026-09-10'), $heldBySecond))->toBe(5000)
+            ->and($this->rebuilder->rebuildCatchAllPeriod($this->september->fresh()))->toBe(rebuildChanges(['released_double_count' => 2, 'spent_change' => -8000]))
+            ->and(snapshotAmount($this->september, $held))->toBeNull()
+            ->and(snapshotAmount($this->september, $heldBySecond))->toBeNull()
+            ->and(snapshotAmount($this->september, $untracked))->toBe(2000);
     });
 
     test('is not touched when nothing overlaps', function () {
-        $transaction = splitInto(expense($this->user, $this->category, '2026-09-05', -10000), [[$this->category, -3000], [$this->other, -7000]]);
+        [$held, $untracked] = splitInto(expense($this->user, $this->category, '2026-09-05', -10000), [[$this->category, -3000], [$this->other, -7000]]);
 
         expect($this->rebuilder->rebuildCatchAllPeriod($this->september->fresh()))->toBe(rebuildChanges())
-            ->and(snapshotAmount($this->september, $transaction))->toBe(7000);
+            ->and(snapshotAmount($this->september, $held))->toBeNull()
+            ->and(snapshotAmount($this->september, $untracked))->toBe(7000);
     });
 
-    test('never grows, even when the lines nobody holds add up to more than it counted', function () {
-        $transaction = splitInto(expense($this->user, $this->category, '2026-09-05', -10000), [[$this->category, -3000], [$this->other, -7000]]);
-        doubleCount($this->september, $transaction, 2000);
+    test('never grows, even when the part nobody holds is more than it counted', function () {
+        [, $untracked] = splitInto(expense($this->user, $this->category, '2026-09-05', -10000), [[$this->category, -3000], [$this->other, -7000]]);
+        doubleCount($this->september, $untracked, 2000);
 
         expect($this->rebuilder->rebuildCatchAllPeriod($this->september->fresh()))->toBe(rebuildChanges())
-            ->and(snapshotAmount($this->september, $transaction))->toBe(2000);
-    });
-
-    test('is left alone in a running period too when a frozen row cannot be read', function () {
-        $transaction = splitInto(expense($this->user, $this->category, '2026-10-05', -10000), [[$this->category, -3000], [$this->other, -7000]]);
-        $holderRow = BudgetTransaction::query()->where('transaction_id', $transaction->id)->where('budget_period_id', $this->holder->getCurrentPeriod()->id)->sole();
-        $this->holder->update(['archived_at' => now()]);
-        $this->holder->categories()->sync([$this->other->id]);
-        doubleCount($this->catchAll->getCurrentPeriod(), $transaction, 10000);
-
-        $changes = $this->rebuilder->rebuildCatchAllPeriod($this->catchAll->getCurrentPeriod());
-
-        expect(array_column($changes['left_alone'], 'reason'))->toBe([BudgetTransactionService::HOLDER_ROW_UNEXPLAINED])
-            ->and(snapshotAmount($this->catchAll->getCurrentPeriod(), $transaction))->toBe(10000)
-            ->and($holderRow->fresh()->amount)->toBe(3000);
+            ->and(snapshotAmount($this->september, $untracked))->toBe(2000);
     });
 });
 
@@ -990,23 +950,29 @@ test('a failed backfill costs the catch-all nothing', function (string $date, ar
     'its period has ended' => ['2026-09-05', []],
 ]);
 
-test('a running tracking claim with no row moves nothing, however a split with a refund line adds up', function () {
+test('a running tracking claim with no row moves nothing, even on the expense part of a split with a refund part', function () {
     $catchAll = createBudget($this->user, 'yearly', isCatchAll: true);
     $current = $catchAll->getCurrentPeriod();
     $budget = createBudget($this->user, 'monthly', categoryIds: [$this->category->id]);
-    $transaction = splitInto(expense($this->user, $this->other, '2026-10-05', -4000), [[$this->other, 6000], [$this->category, -10000]]);
-    BudgetTransaction::query()->where('transaction_id', $transaction->id)->delete();
-    doubleCount($current, $transaction, 4000);
+    // Parts of mixed sign, which the splitter refuses, built on the original
+    // row by row.
+    $original = expense($this->user, $this->other, '2026-10-05', -4000);
+    $refund = expense($this->user, $this->other, '2026-10-05', 6000, attributes: ['split_parent_id' => $original->id]);
+    $claimed = expense($this->user, $this->category, '2026-10-05', -10000, attributes: ['split_parent_id' => $original->id]);
+    $original->deleteQuietly();
+    BudgetTransaction::query()->whereIn('transaction_id', [$original->id, $refund->id, $claimed->id])->delete();
+    doubleCount($current, $refund, -6000);
+    doubleCount($current, $claimed, 10000);
 
-    // Claiming the -100 line would leave the catch-all at -60, further from 0
-    // than the 40 it holds, with nothing proving the budget counts that line.
+    // Claiming the -100 part would leave the catch-all at -60, further from 0
+    // than the 40 it holds, with nothing proving the budget counts that part.
     expect($this->rebuilder->rebuildCatchAllPeriod($current))->toBe(rebuildChanges(['left_alone' => [[
-        'transaction_id' => $transaction->id,
+        'transaction_id' => $claimed->id,
         'transaction_date' => '2026-10-05',
-        'amount' => 4000,
+        'amount' => 10000,
         'reason' => BudgetTransactionService::CLAIMED_NOT_HELD,
     ]]]))
-        ->and(snapshotAmount($current, $transaction))->toBe(4000)
+        ->and(snapshotAmount($current, $refund) + snapshotAmount($current, $claimed))->toBe(4000)
         ->and(budgetTransactionIds($budget))->toBe([]);
 });
 
@@ -1031,7 +997,10 @@ test('a transaction in doubt with no catch-all row is reported as not absorbed, 
     $catchAll = createBudget($this->user, 'yearly', isCatchAll: true);
     $current = $catchAll->getCurrentPeriod();
     $budget = createBudget($this->user, 'monthly', categoryIds: [$this->category->id]);
-    $transaction = splitInto(expense($this->user, $this->category, '2026-09-05', -10000), [[$this->category, -3000], [$this->other, -7000]]);
+    // The closed budget period holds only part of it, so its row proves
+    // nothing and the transaction is in doubt.
+    $transaction = expense($this->user, $this->category, '2026-09-05', -1000);
+    BudgetTransaction::query()->where('transaction_id', $transaction->id)->where('budget_period_id', periodOn($budget, '2026-09-10')->id)->update(['amount' => 300]);
     switchTracking($this->user, $budget, $this->other);
     BudgetTransaction::query()->where('budget_period_id', $current->id)->delete();
 

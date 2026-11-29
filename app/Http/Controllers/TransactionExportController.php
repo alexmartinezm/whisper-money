@@ -47,7 +47,7 @@ class TransactionExportController extends Controller
         $counts = $exporter->countRowsAndEncryptedDescriptions($selected, $filters);
 
         $transactions = $exporter
-            ->withRowRelations($selected->sortedForList(), $filters)
+            ->withRowRelations($selected->sortedForList())
             ->lazy(500);
 
         return response()->streamDownload(function () use ($transactions, $exporter, $filters): void {

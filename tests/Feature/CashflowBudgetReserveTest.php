@@ -10,7 +10,6 @@ use App\Models\Category;
 use App\Models\ExchangeRate;
 use App\Models\Label;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Models\User;
 use Illuminate\Support\Facades\Http;
 
@@ -427,28 +426,38 @@ test('a range reads as a quarter once it is longer than a month', function (stri
 ]);
 
 /**
- * A transaction on the test account split the old way, into lines with no
- * category of its own on the parent: one line per [category, amount].
+ * A transaction on the test account split into parts, one per [category,
+ * amount], each carrying $label. Parts of one sign go through the splitter;
+ * parts of mixed sign, which it refuses, are built row by row on the original,
+ * which is then soft-deleted.
  *
- * @param  list<array{0: Category, 1: int}>  $lines
+ * @param  list<array{0: Category, 1: int}>  $parts
  */
-function splitTransactionOn(object $test, array $lines, ?Label $label = null, string $date = '2026-10-10'): Transaction
+function splitTransactionOn(object $test, array $parts, ?Label $label = null, string $date = '2026-10-10'): Transaction
 {
-    $transaction = expenseOn($test, null, array_sum(array_column($lines, 1)), $label, $date);
+    $amount = array_sum(array_column($parts, 1));
+    $transaction = expenseOn($test, null, $amount, null, $date);
+    $oneSign = collect($parts)->every(fn (array $part): bool => ($part[1] > 0) === ($amount > 0));
 
-    foreach (array_values($lines) as $position => [$category, $amount]) {
-        TransactionSplit::factory()->create([
-            'transaction_id' => $transaction->id,
-            'category_id' => $category->id,
-            'amount' => $amount,
-            'position' => $position,
-        ]);
+    if ($oneSign) {
+        splitIntoParts($transaction, array_map(fn (array $part): array => [
+            'category_id' => $part[0]->id,
+            'amount' => $part[1],
+            'label_ids' => $label ? [$label->id] : [],
+        ], $parts));
+
+        return $transaction;
     }
+
+    foreach ($parts as [$category, $partAmount]) {
+        expenseOn($test, $category, $partAmount, $label, $date, ['split_parent_id' => $transaction->id]);
+    }
+    $transaction->deleteQuietly();
 
     return $transaction;
 }
 
-test('a split line in a fixed budget category is fixed and its untracked line general', function () {
+test('a split part in a fixed budget category is fixed and its untracked part general', function () {
     $rent = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Expense]);
     $shopping = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Expense]);
 
@@ -465,9 +474,9 @@ test('a split line in a fixed budget category is fixed and its untracked line ge
         ->and($summary['expense'])->toBe(64000);
 });
 
-test('a split transaction carrying a variable budget label counts every expense line as variable, to the cent', function () {
-    // A half-owned account: each line is weighed on its own, as the expense
-    // total weighs it, so the parent's single rounding would leave a cent out.
+test('a split transaction carrying a variable budget label counts every expense part as variable, to the cent', function () {
+    // A half-owned account: each part is weighed on its own, as the expense
+    // total weighs it, so the original's single rounding would leave a cent out.
     $this->account->update(['ownership_percentage' => 50]);
     $food = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Expense]);
     $shopping = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Expense]);
@@ -485,7 +494,7 @@ test('a split transaction carrying a variable budget label counts every expense 
         ->and($summary['general_expense'])->toBe(0);
 });
 
-test('a split line in an income category is not an expense, even under a tracked label', function () {
+test('a split part in an income category is not an expense, even under a tracked label', function () {
     $rent = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Expense]);
     $salary = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Income]);
     $flat = Label::factory()->create(['user_id' => $this->user->id]);
@@ -503,7 +512,7 @@ test('a split line in an income category is not an expense, even under a tracked
         ->and($summary['general_expense'])->toBe(0);
 });
 
-test('a split line reached by a fixed and a variable budget counts once, as fixed', function () {
+test('a split part reached by a fixed and a variable budget counts once, as fixed', function () {
     $rent = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Expense]);
     $shopping = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Expense]);
     $move = Label::factory()->create(['user_id' => $this->user->id]);
@@ -561,7 +570,7 @@ test('the previous period carries the expense split but nothing reserved', funct
         ->and($previous)->not->toHaveKeys(['reserved', 'budgets']);
 });
 
-test('the previous period reads a split transaction line by line', function () {
+test('the previous period reads a split transaction part by part', function () {
     $rent = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Expense]);
     $food = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Expense]);
     $shopping = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Expense]);
@@ -609,10 +618,13 @@ test('each period splits by its own budgets, from the transactions the summary a
         $response = $this->getJson('/api/cashflow/summary?'.http_build_query(['from' => '2026-10-01', 'to' => '2026-10-31']))->assertOk();
     })['queries'];
 
+    // Both periods come from one SQL aggregate, labels included: the parts are
+    // plain rows, so no transaction is hydrated and no label pivot is read.
     expect($response->json('current'))->toMatchArray(['fixed_expense' => 72000, 'variable_expense' => 0, 'general_expense' => 6000, 'expense' => 78000])
         ->and($response->json('previous'))->toMatchArray(['fixed_expense' => 0, 'variable_expense' => 5000, 'general_expense' => 70000, 'expense' => 75000])
-        ->and(collect($queries)->filter(fn (string $sql): bool => str_starts_with($sql, 'select `transactions`.*'))->count())->toBe(1)
-        ->and(collect($queries)->filter(fn (string $sql): bool => str_contains($sql, 'pivot_transaction_id'))->count())->toBe(1)
+        ->and(collect($queries)->filter(fn (string $sql): bool => str_starts_with($sql, 'select `transactions`.`account_id`'))->count())->toBe(1)
+        ->and(collect($queries)->filter(fn (string $sql): bool => str_starts_with($sql, 'select `transactions`.*'))->count())->toBe(0)
+        ->and(collect($queries)->filter(fn (string $sql): bool => str_contains($sql, 'pivot_transaction_id'))->count())->toBe(0)
         ->and(collect($queries)->filter(fn (string $sql): bool => str_starts_with($sql, 'select `budgets`.*'))->count())->toBe(1);
 });
 

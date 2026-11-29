@@ -17,7 +17,6 @@ import { TransactionsHeaderActions } from '@/components/transactions/transaction
 import AppSidebarLayout from '@/layouts/app/app-sidebar-layout';
 import { type CursorPaginatedResponse } from '@/lib/cursor-pagination';
 import { isNewSince } from '@/lib/new-transactions';
-import { wantedCategoryIds } from '@/lib/transaction-category-filter';
 import { type ServerDayTotal } from '@/lib/transaction-day-groups';
 import { describeActiveFilters } from '@/lib/transaction-filter-chips';
 import { facetChips } from '@/lib/transaction-filter-facets';
@@ -97,7 +96,6 @@ export default function Transactions({
         transactions: serverTransactions,
         dayTotals: initialDayTotals,
         appliedFilters,
-        categories,
     });
     const { rows: allTransactions, filters } = source;
     const refreshTransactions = source.reload;
@@ -116,11 +114,6 @@ export default function Transactions({
         (transaction: ServerTransaction) =>
             isNewSince(transaction, lastVisitAtMount),
         [lastVisitAtMount],
-    );
-
-    const categoryFilterIds = useMemo(
-        () => wantedCategoryIds(filters, categories),
-        [categories, filters],
     );
 
     const hasTransactionalAccounts = useMemo(
@@ -160,7 +153,6 @@ export default function Transactions({
                         enableSavedFilters
                         onTransactionsChanged={source.refreshSummary}
                         categorizingIds={ai.categorizingIds}
-                        categoryFilterIds={categoryFilterIds}
                         isNewRow={isNewRow}
                         rowCellClassName="pt-2.5 pb-2"
                         confirmBulkByTyping

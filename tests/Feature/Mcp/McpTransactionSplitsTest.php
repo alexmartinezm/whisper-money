@@ -16,7 +16,6 @@ use App\Models\Category;
 use App\Models\Label;
 use App\Models\Space;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Models\User;
 use App\Services\TransactionSplitter;
 use Illuminate\Database\Eloquent\Collection;
@@ -111,7 +110,7 @@ it('splits a transaction into parts, each with its own category and labels, and 
         ->and($payload['parts'][0]['category_source'])->toBe('manual')
         ->and($payload['parts'][0]['labels'])->toBe([['id' => $label->id, 'name' => 'Shared']])
         ->and($payload['parts'][1]['category_id'])->toBeNull()
-        ->and($payload['parts'][1]['is_split'])->toBeFalse()
+        ->and($payload['parts'][1])->not->toHaveKeys(['splits', 'is_split'])
         ->and($parts->pluck('amount')->all())->toBe([-6000, -4000])
         ->and($parts->pluck('ai_model')->unique()->all())->toBe([null])
         ->and($parts->pluck('categorized_by_rule_id')->unique()->all())->toBe([null])
@@ -245,38 +244,23 @@ it('merges a split back from any of its parts, with the category the original ha
         ->and($transaction->fresh()->trashed())->toBeFalse();
 });
 
-it('refuses to merge a transaction that was never split, and one still split into the old lines', function () {
-    [$user, , $transaction, $food] = splitMcpFixture();
+it('refuses to merge a transaction that was never split', function () {
+    [$user, , $transaction] = splitMcpFixture();
 
     callMcpSplitTool($user, ['transaction_id' => $transaction->id], tool: MergeTransactionSplits::class)
         ->assertHasErrors(['not part of a split']);
 
-    TransactionSplit::factory()->create(['transaction_id' => $transaction->id, 'category_id' => $food->id, 'amount' => -6000, 'position' => 0]);
-    TransactionSplit::factory()->create(['transaction_id' => $transaction->id, 'category_id' => $food->id, 'amount' => -4000, 'position' => 1]);
-
-    callMcpSplitTool($user, ['transaction_id' => $transaction->id], tool: MergeTransactionSplits::class)
-        ->assertHasErrors(['not part of a split']);
-
-    expect($transaction->splits()->count())->toBe(2);
+    expect($transaction->fresh()->trashed())->toBeFalse();
 });
 
-it('refuses to split one part of a split again, and a transaction still split into the old lines', function () {
-    [$user, , $transaction, $food] = splitMcpFixture();
+it('refuses to split one part of a split again', function () {
+    [$user, , $transaction] = splitMcpFixture();
     $part = app(TransactionSplitter::class)->split($transaction, [['amount' => -6000], ['amount' => -4000]])->first();
 
     callMcpSplitTool($user, ['transaction_id' => $part->id, 'splits' => [['amount' => -3000], ['amount' => -3000]]])
         ->assertHasErrors(['already one part of a split']);
 
-    [$owner, , $legacy, $other] = splitMcpFixture();
-    TransactionSplit::factory()->create(['transaction_id' => $legacy->id, 'category_id' => $other->id, 'amount' => -6000, 'position' => 0]);
-    TransactionSplit::factory()->create(['transaction_id' => $legacy->id, 'category_id' => $other->id, 'amount' => -4000, 'position' => 1]);
-
-    callMcpSplitTool($owner, ['transaction_id' => $legacy->id, 'splits' => [['amount' => -5000], ['amount' => -5000]]])
-        ->assertHasErrors(['converted']);
-
-    expect(mcpSplitParts($part))->toHaveCount(0)
-        ->and(mcpSplitParts($legacy))->toHaveCount(0)
-        ->and($legacy->splits()->count())->toBe(2);
+    expect(mcpSplitParts($part))->toHaveCount(0);
 });
 
 it('refuses to delete one part of a split, a manual one included', function () {
@@ -312,24 +296,6 @@ it('locks every core field of a part, its date included, and still writes its no
         ->notes->toBe('The camera, not the lens')
         ->category_id->toBeNull()
         ->and($part->fresh()->transaction_date->toDateString())->toBe('2026-07-18');
-});
-
-it('still refuses a category or amount change on a transaction split into the old lines', function () {
-    [$user, , $transaction, $food] = splitMcpFixture();
-    TransactionSplit::factory()->create(['transaction_id' => $transaction->id, 'category_id' => $food->id, 'amount' => -6000, 'position' => 0]);
-    TransactionSplit::factory()->create(['transaction_id' => $transaction->id, 'category_id' => $food->id, 'amount' => -4000, 'position' => 1]);
-
-    callMcpSplitTool($user, ['transaction_id' => $transaction->id, 'category_id' => $food->id], tool: CategorizeTransaction::class)
-        ->assertHasErrors(['split into lines the old way']);
-    callMcpSplitTool($user, ['transaction_id' => $transaction->id, 'category_id' => $food->id], tool: UpdateTransaction::class)
-        ->assertHasErrors(['split into lines the old way']);
-
-    $payload = mcpPayload(callMcpSplitTool($user, ['transaction_id' => $transaction->id, 'notes' => 'Shared'], tool: UpdateTransaction::class)->assertOk());
-
-    expect($payload['transaction']['is_split'])->toBeTrue()
-        ->and($payload['transaction']['split_parent_id'])->toBeNull()
-        ->and(collect($payload['transaction']['splits'])->pluck('amount')->all())->toBe([-6000, -4000])
-        ->and($transaction->fresh()->category_id)->toBeNull();
 });
 
 it('refuses a new split while splitting is switched off, and still merges one back', function () {

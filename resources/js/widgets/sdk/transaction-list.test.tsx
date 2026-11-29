@@ -70,27 +70,6 @@ function apiRow(overrides: Record<string, unknown> = {}) {
     };
 }
 
-/** A split transaction as the API answers it: one row, its lines nested. */
-const SPLIT_ROW = apiRow({
-    id: 'tx-split',
-    category: null,
-    amount: -9000,
-    splits: [
-        {
-            id: 'line-2',
-            category: { id: 'cat-other', name: 'Taller' },
-            amount: -2000,
-            position: 1,
-        },
-        {
-            id: 'line-1',
-            category: { id: moto.id, name: moto.name },
-            amount: -7000,
-            position: 0,
-        },
-    ],
-});
-
 const ROWS = [
     apiRow(),
     apiRow({
@@ -303,7 +282,7 @@ describe('<TransactionList>', () => {
     function renderWithHostTable(
         children: ReactNode,
         render: RenderWidgetTransactionTable,
-        data: Record<string, unknown> = { tx: { data: [...ROWS, SPLIT_ROW] } },
+        data: Record<string, unknown> = { tx: { data: ROWS } },
     ) {
         return renderList(
             <WidgetTransactionTableProvider
@@ -404,15 +383,6 @@ describe('<TransactionList>', () => {
         expect(screen.getByText('No transactions')).toBeInTheDocument();
     });
 
-    it('draws a split transaction as one row with its lines, at its own amount', () => {
-        renderList(<TransactionList transactions={[SPLIT_ROW]} />);
-
-        expect(rows()).toHaveLength(1);
-        expect(rows()[0]).toHaveTextContent('Split · 2');
-        expect(rows()[0]).toHaveTextContent(/Moto-€70\.00.*Taller-€20\.00/);
-        expect(bands()[0]).toHaveTextContent('-€90.00');
-    });
-
     it('draws what the server could not read as still encrypted', () => {
         renderList(
             <TransactionList
@@ -424,29 +394,28 @@ describe('<TransactionList>', () => {
         expect(rows()[0]).not.toHaveTextContent('Casco nuevo');
     });
 
-    it('hands the host a split transaction as one row with its lines', () => {
+    it("hands the host only the user's own categories, never a placeholder", () => {
+        const taller = apiRow({
+            id: 'tx-taller',
+            category: { id: 'cat-other', name: 'Taller' },
+        });
         const render = vi.fn<RenderWidgetTransactionTable>(() => null);
         renderWithHostTable(
-            <TransactionList transactions={[SPLIT_ROW]} />,
+            <TransactionList transactions={[taller]} />,
             render,
+            {
+                tx: { data: [taller] },
+            },
         );
 
         const [held] = render.mock.calls[0][0].transactions;
 
-        expect(render.mock.calls[0][0].transactions).toHaveLength(1);
-        expect(held).toMatchObject({ amount: -9000, category_id: null });
+        expect(held).toMatchObject({
+            id: 'tx-taller',
+            category_id: 'cat-other',
+        });
         // Taller is not one of the user's categories: the editable table
         // gets no placeholder for it, only the read-only list draws one.
-        expect(
-            held.splits?.map((line) => [
-                line.category_id,
-                line.category?.name,
-                line.amount,
-            ]),
-        ).toEqual([
-            ['cat-other', undefined, -2000],
-            [moto.id, 'Moto', -7000],
-        ]);
         expect(render.mock.calls[0][0].categories).toEqual([moto]);
     });
 
@@ -637,16 +606,6 @@ describe('<TransactionList> read-only, with room for the table', () => {
         expect(tableRows()).toHaveLength(2);
         fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
         expect(tableRows()).toHaveLength(3);
-    });
-
-    it('draws a split transaction as one row, its lines in the Category column', () => {
-        renderList(<TransactionList transactions={[SPLIT_ROW]} />);
-
-        expect(tableRows()).toHaveLength(1);
-        expect(tableRows()[0]).toHaveTextContent(
-            /Split · 2.*Moto.*-€70\.00.*Taller.*-€20\.00/,
-        );
-        expect(bands()[0]).toHaveTextContent('-€90.00');
     });
 
     it('masks amounts and descriptions in privacy mode', () => {

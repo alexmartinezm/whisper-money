@@ -49,7 +49,6 @@ interface CreateColumnsOptions {
     onUnsplit: (transaction: DecryptedTransaction) => void;
     /** Ids of transactions AI is categorizing in the background right now. */
     categorizingIds?: Set<string>;
-    categoryFilterIds?: ReadonlySet<string>;
     /** A label every row already carries, so showing it would say nothing. */
     hiddenLabelId?: string;
     /**
@@ -78,7 +77,6 @@ export function createTransactionColumns({
     onSplit,
     onUnsplit,
     categorizingIds,
-    categoryFilterIds,
     hiddenLabelId,
     statementPayments,
     displayRow,
@@ -121,11 +119,9 @@ export function createTransactionColumns({
                 banks={banks}
                 onUpdate={onUpdate}
                 onCategorized={onCategorized}
-                onEdit={onEdit}
                 className="relative -top-0.5 max-w-[150px] md:max-w-[180px]"
                 withoutChevronIcon
                 isCategorizing={categorizingIds?.has(transaction.id)}
-                categoryFilterIds={categoryFilterIds}
             />
         )),
         accountColumn(displayRow),

@@ -8,7 +8,6 @@ use App\Models\Category;
 use App\Models\Label;
 use App\Models\Space;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Models\User;
 use Illuminate\Support\Str;
 
@@ -104,17 +103,17 @@ it('takes an account, category or label of another member, and refuses one from 
     'label' => ['label_ids', 'label'],
 ]);
 
-it('counts a split transaction by its lines, and every line under its label', function () {
+it('counts a split transaction by its parts, and every part under its label', function () {
     ['user' => $user, 'owner' => $owner, 'space' => $space, 'theirs' => $theirs] = mcpAggregateSpace();
     $food = Category::factory()->create(['user_id' => $owner->id, 'space_id' => $space->id, 'type' => CategoryType::Expense, 'name' => 'Food']);
     $home = Category::factory()->create(['user_id' => $owner->id, 'space_id' => $space->id, 'type' => CategoryType::Expense, 'name' => 'Home']);
     $trip = Label::factory()->create(['user_id' => $owner->id, 'space_id' => $space->id, 'name' => 'Trip']);
     $split = Transaction::factory()->create(['user_id' => $owner->id, 'account_id' => $theirs->id, 'category_id' => null, 'amount' => -5_000, 'currency_code' => 'EUR', 'transaction_date' => '2026-10-07']);
-    $split->labels()->attach($trip->id);
 
-    foreach ([[$food, -3_000], [$home, -2_000]] as $position => [$category, $amount]) {
-        TransactionSplit::factory()->create(['transaction_id' => $split->id, 'category_id' => $category->id, 'amount' => $amount, 'position' => $position]);
-    }
+    splitIntoParts($split, [
+        ['amount' => -3_000, 'category_id' => $food->id, 'label_ids' => [$trip->id]],
+        ['amount' => -2_000, 'category_id' => $home->id, 'label_ids' => [$trip->id]],
+    ]);
 
     WhisperMoneyServer::actingAs($user)
         ->tool(AggregateTransactions::class, ['from' => '2026-10-01', 'to' => '2026-10-31', 'group_by' => ['category'], 'metrics' => ['sum'], 'category_ids' => [$food->id, $home->id], 'space' => $space->id])
@@ -124,7 +123,7 @@ it('counts a split transaction by its lines, and every line under its label', fu
     WhisperMoneyServer::actingAs($user)
         ->tool(AggregateTransactions::class, ['from' => '2026-10-01', 'to' => '2026-10-31', 'group_by' => ['label'], 'label_ids' => [$trip->id], 'space' => $space->id])
         ->assertOk()
-        ->assertSee('"buckets":[{"label_id":"'.$trip->id.'","label_name":"Trip","currency":"EUR","sum":-5000,"count":1,"sum_formatted":"€-50.00"}]');
+        ->assertSee('"buckets":[{"label_id":"'.$trip->id.'","label_name":"Trip","currency":"EUR","sum":-5000,"count":2,"sum_formatted":"€-50.00"}]');
 });
 
 it('takes a list as a comma-separated string too', function () {

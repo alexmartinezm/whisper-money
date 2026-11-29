@@ -7,7 +7,6 @@ use App\Models\Category;
 use App\Models\Label;
 use App\Models\Space;
 use App\Models\Transaction;
-use App\Models\TransactionSplit;
 use App\Models\User;
 use Illuminate\Support\Str;
 
@@ -30,21 +29,20 @@ function apiAggregateRow(Account $account, string $date, int $amount, ?Category 
 }
 
 /**
- * Splits $transaction into lines, each [category, amount], as the fork keeps
- * a split: lines on the one transaction, not child rows.
+ * Splits $transaction into parts, each [category, amount], every part carrying
+ * the original's labels.
  *
- * @param  list<array{0: Category, 1: int}>  $lines
+ * @param  list<array{0: Category, 1: int}>  $parts
  */
-function apiAggregateSplit(Transaction $transaction, array $lines): Transaction
+function apiAggregateSplit(Transaction $transaction, array $parts): Transaction
 {
-    foreach ($lines as $position => [$category, $amount]) {
-        TransactionSplit::factory()->create([
-            'transaction_id' => $transaction->id,
-            'category_id' => $category->id,
-            'amount' => $amount,
-            'position' => $position,
-        ]);
-    }
+    $labelIds = $transaction->labels()->pluck('labels.id')->all();
+
+    splitIntoParts($transaction, array_map(fn (array $part): array => [
+        'category_id' => $part[0]->id,
+        'amount' => $part[1],
+        'label_ids' => $labelIds,
+    ], $parts));
 
     return $transaction;
 }
@@ -315,7 +313,7 @@ describe('filters', function () {
 });
 
 describe('split transactions', function () {
-    it('files each line under its own category and counts the transaction once in each', function () {
+    it('files each part under its own category and counts it once in each', function () {
         ['user' => $user, 'account' => $account, 'food' => $food, 'salary' => $salary] = apiAggregateBook();
         $home = Category::factory()->create(['user_id' => $user->id, 'type' => CategoryType::Expense, 'name' => 'Home']);
         apiAggregateSplit(apiAggregateRow($account, '2026-10-05', -10_000), [[$food, -6_000], [$home, -4_000]]);
@@ -332,7 +330,7 @@ describe('split transactions', function () {
             ]);
     });
 
-    it('adds a split transaction up once, however many lines it has', function () {
+    it('adds a split transaction up as its parts, one row each', function () {
         ['user' => $user, 'account' => $account, 'food' => $food, 'groceries' => $groceries] = apiAggregateBook();
         apiAggregateSplit(apiAggregateRow($account, '2026-10-05', -10_000), [[$food, -6_000], [$groceries, -4_000]]);
 
@@ -340,11 +338,11 @@ describe('split transactions', function () {
             ->getJson(apiAggregateUrl(['from' => '2026-10-01', 'to' => '2026-10-31', 'group_by' => ['month'], 'metrics' => 'sum,count,avg,max']))
             ->assertOk()
             ->assertJsonPath('data.buckets', [
-                ['month' => '2026-10', 'currency' => 'EUR', 'sum' => -10_000, 'count' => 1, 'avg' => -10_000, 'max' => -10_000],
+                ['month' => '2026-10', 'currency' => 'EUR', 'sum' => -10_000, 'count' => 2, 'avg' => -5_000, 'max' => -4_000],
             ]);
     });
 
-    it('keeps only the lines a category or type filter matches', function (string $filter, int $sum) {
+    it('keeps only the parts a category or type filter matches', function (string $filter, int $sum) {
         ['user' => $user, 'account' => $account, 'food' => $food, 'groceries' => $groceries] = apiAggregateBook();
         $transfer = Category::factory()->create(['user_id' => $user->id, 'type' => CategoryType::Transfer, 'name' => 'Between accounts']);
         apiAggregateSplit(apiAggregateRow($account, '2026-10-05', -10_000), [[$groceries, -6_000], [$transfer, -4_000]]);
@@ -363,12 +361,13 @@ describe('split transactions', function () {
         'type' => ['type', -4_000],
     ]);
 
-    it('reads each line\'s type, and keeps every line under a label', function () {
+    it('reads each part\'s type, and keeps every part under a label', function () {
         ['user' => $user, 'account' => $account, 'food' => $food] = apiAggregateBook();
         $savings = Category::factory()->create(['user_id' => $user->id, 'type' => CategoryType::Savings, 'name' => 'Rainy day']);
         $trip = Label::factory()->create(['user_id' => $user->id, 'name' => 'Trip']);
-        apiAggregateSplit(apiAggregateRow($account, '2026-10-05', -10_000), [[$food, -7_000], [$savings, -3_000]])
-            ->labels()->attach($trip->id);
+        $original = apiAggregateRow($account, '2026-10-05', -10_000);
+        $original->labels()->attach($trip->id);
+        apiAggregateSplit($original, [[$food, -7_000], [$savings, -3_000]]);
 
         $byType = withHeaders(apiV1Bearer($user))
             ->getJson(apiAggregateUrl(['from' => '2026-10-01', 'to' => '2026-10-31', 'group_by' => ['type']]))
@@ -380,11 +379,11 @@ describe('split transactions', function () {
             ->getJson(apiAggregateUrl(['from' => '2026-10-01', 'to' => '2026-10-31', 'group_by' => ['label'], 'label_ids' => [$trip->id]]))
             ->assertOk()
             ->assertJsonPath('data.buckets', [
-                ['label_id' => $trip->id, 'label_name' => 'Trip', 'currency' => 'EUR', 'sum' => -10_000, 'count' => 1],
+                ['label_id' => $trip->id, 'label_name' => 'Trip', 'currency' => 'EUR', 'sum' => -10_000, 'count' => 2],
             ]);
     });
 
-    it('weighs each line by the owner\'s share of the account', function () {
+    it('weighs each part by the owner\'s share of the account', function () {
         ['user' => $user, 'food' => $food, 'salary' => $salary] = apiAggregateBook();
         $shared = Account::factory()->create(['user_id' => $user->id, 'currency_code' => 'EUR', 'ownership_percentage' => 50]);
         apiAggregateSplit(apiAggregateRow($shared, '2026-10-05', -2_002), [[$food, -1_001], [$salary, -1_001]]);
