@@ -177,7 +177,7 @@ dataset('authenticated pages (smoke)', [
     'categorize' => ['/transactions/categorize', 'Smoke uncategorized coffee'],
     'accounts' => ['/accounts', 'View and manage your bank accounts'],
     'account' => ['/accounts/{account}', 'Smoke Checking'],
-    'budgets' => ['/budgets', 'Planning'],
+    'budgets' => ['/budgets', 'Budgets'],
     'budget' => ['/budgets/{budget}', 'Smoke Budget'],
     'savings goal' => ['/savings-goals/{savingsGoal}', 'Smoke Goal'],
     'cashflow' => ['/cashflow', 'Track your income, expenses, and savings'],
