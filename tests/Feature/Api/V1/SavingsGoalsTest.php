@@ -364,7 +364,7 @@ describe('create', function () {
             ->assertUnprocessable()
             ->json('errors.auto_tag_account_id.0');
 
-        expect($error)->toContain('already feeds the running monthly goal "Emergency fund"')
+        expect($error)->toContain('already feeds the running goal "Emergency fund"')
             ->and($user->savingsGoals()->count())->toBe(1);
     });
 
@@ -380,7 +380,7 @@ describe('create', function () {
             ->assertUnprocessable()
             ->json('errors.auto_tag_account_id.0');
 
-        expect($error)->toContain('already feeds a running monthly goal')
+        expect($error)->toContain('already feeds a running goal')
             ->not->toContain('Secret surgery');
     });
 
@@ -774,6 +774,6 @@ describe('the MCP tools, which read a whole space', function () {
             'monthly_target_type' => 'amount',
             'monthly_target_amount' => 30_000,
             'auto_tag_account_id' => $account->id,
-        ])->assertHasErrors(['already feeds the running monthly goal "Their goal"']);
+        ])->assertHasErrors(['already feeds the running goal "Their goal"']);
     });
 });
