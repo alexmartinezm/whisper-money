@@ -34,6 +34,7 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useSyncContext } from '@/contexts/sync-context';
+import { useBackCloses } from '@/hooks/use-back-closes';
 import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
 import { ownsBalanceUpdates } from '@/hooks/use-owns-balance-updates';
@@ -253,6 +254,7 @@ export function EditTransactionDialog({
 }: EditTransactionDialogProps) {
     const locale = useLocale();
     const { formatAmount } = useFormatAmount();
+    useBackCloses(open, () => onOpenChange(false));
     const { auth, currencies } = usePage<SharedData>().props;
     const userCurrencyCode = auth.user.currency_code;
 
