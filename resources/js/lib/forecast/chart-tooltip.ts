@@ -34,7 +34,7 @@ export function chartTooltipData(
     point: ForecastChartPoint,
     forecast: ForecastData | ForecastAllData,
 ): ChartTooltipData {
-    const all = forecast.scope === 'all';
+    const all = forecast.scope !== 'account';
 
     return {
         month: point.month,

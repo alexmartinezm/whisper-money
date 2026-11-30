@@ -134,7 +134,7 @@ export function ForecastChartTooltipCard({
 }: ForecastChartTooltipCardProps) {
     const locale = useLocale();
     const currency = forecast.currencyCode;
-    const total = forecast.scope === 'all';
+    const total = forecast.scope !== 'account';
     const threshold = forecast.account?.alertThreshold ?? null;
 
     return (
