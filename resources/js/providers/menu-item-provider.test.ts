@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest';
 import {
     footerNavItems,
     getMainNavItems,
+    getMobileLabel,
     getMobileNavItems,
+    getMoreNavItems,
+    getOrganizeNavItems,
+    isNavItemActive,
+    isSettingsPage,
 } from './menu-item-provider';
 
 const features = (overrides: Partial<Features> = {}) =>
@@ -39,14 +44,12 @@ describe('menu item provider', () => {
             'Cashflow',
             'Cuentas',
             'Movim.',
-            'Plan',
         ]);
         expect(mobileBar({}, 'en')).toEqual([
             'Home',
             'Cashflow',
             'Accounts',
             'Movements',
-            'Plan',
         ]);
     });
 
@@ -54,6 +57,7 @@ describe('menu item provider', () => {
         expect(mobileBar({}, 'es-ES')).toEqual(mobileBar({}, 'es'));
         expect(mobileBar({}, 'es-MX')).toEqual(mobileBar({}, 'es'));
         expect(mobileBar({}, 'en-GB')).toEqual(mobileBar({}, 'en'));
+        expect(getMobileLabel('more', 'es-MX')).toBe('Más');
     });
 
     it('falls back to English for a language without labels', () => {
@@ -62,19 +66,20 @@ describe('menu item provider', () => {
             'Cashflow',
             'Accounts',
             'Movements',
-            'Plan',
         ]);
+        expect(getMobileLabel('more', 'de-DE')).toBe('More');
     });
 
     it('labels the mobile bar in French', () => {
         // The fork's own French labels, kept until the rename (sync adaptation).
-        const flagOff = ['Accueil', 'Cashflow', 'Comptes', 'Mouv.', 'Plan'];
-        const flagOn = ['Accueil', 'Cashflow', 'Prévision', 'Mouv.', 'Plan'];
+        const flagOff = ['Accueil', 'Cashflow', 'Comptes', 'Mouv.'];
+        const flagOn = ['Accueil', 'Cashflow', 'Prévision', 'Mouv.'];
 
         expect(mobileBar({}, 'fr')).toEqual(flagOff);
         expect(mobileBar({}, 'fr-FR')).toEqual(flagOff);
         expect(mobileBar({ forecast: true }, 'fr')).toEqual(flagOn);
         expect(mobileBar({ forecast: true }, 'fr-FR')).toEqual(flagOn);
+        expect(getMobileLabel('more', 'fr')).toBe('Plus');
     });
 
     it('puts Forecast after Cashflow with the flag on, in both the sidebar and the mobile bar', () => {
@@ -96,14 +101,12 @@ describe('menu item provider', () => {
             'Cashflow',
             'Previsión',
             'Movim.',
-            'Plan',
         ]);
         expect(mobileBar({ forecast: true }, 'en')).toEqual([
             'Home',
             'Cashflow',
             'Forecast',
             'Movements',
-            'Plan',
         ]);
     });
 
@@ -113,7 +116,6 @@ describe('menu item provider', () => {
             'Cashflow',
             'Prévision',
             'Mouv.',
-            'Plan',
         ]);
     });
 
@@ -133,7 +135,7 @@ describe('menu item provider', () => {
                 'Transactions',
                 'Planning',
             ],
-            bar: ['Accueil', 'Cashflow', 'Comptes', 'Mouv.', 'Plan'],
+            bar: ['Accueil', 'Cashflow', 'Comptes', 'Mouv.'],
         },
         {
             flags: { recurringTransactions: true },
@@ -145,7 +147,7 @@ describe('menu item provider', () => {
                 'Planning',
                 'Recurring',
             ],
-            bar: ['Accueil', 'Cashflow', 'Comptes', 'Mouv.', 'Plan', 'Récur.'],
+            bar: ['Accueil', 'Cashflow', 'Comptes', 'Mouv.', 'Récur.'],
         },
         {
             flags: { forecast: true },
@@ -157,7 +159,7 @@ describe('menu item provider', () => {
                 'Transactions',
                 'Planning',
             ],
-            bar: ['Accueil', 'Cashflow', 'Prévision', 'Mouv.', 'Plan'],
+            bar: ['Accueil', 'Cashflow', 'Prévision', 'Mouv.'],
         },
         {
             flags: { forecast: true, recurringTransactions: true },
@@ -170,7 +172,7 @@ describe('menu item provider', () => {
                 'Planning',
                 'Recurring',
             ],
-            bar: ['Accueil', 'Cashflow', 'Prévision', 'Mouv.', 'Plan'],
+            bar: ['Accueil', 'Cashflow', 'Prévision', 'Mouv.'],
         },
     ])(
         'lays out the sidebar and the mobile bar with $flags (sync adaptation)',
@@ -183,4 +185,66 @@ describe('menu item provider', () => {
             expect(mobileBar(flags, 'fr')).toEqual(bar);
         },
     );
+
+    it('moves Budgets into More, and Accounts after it once Forecast takes its tab', () => {
+        const more = (flags: Partial<Features>) =>
+            getMoreNavItems(getMainNavItems(features(flags), 'en')).map(
+                (item) => item.id,
+            );
+
+        expect(more({})).toEqual(['budgets']);
+        expect(more({ forecast: true })).toEqual(['budgets', 'accounts']);
+    });
+
+    it('keeps the bar at four tabs plus More in every flag state', () => {
+        for (const flags of [{}, { forecast: true }, { cashflow: false }]) {
+            expect(
+                getMobileNavItems(getMainNavItems(features(flags), 'en'))
+                    .length,
+            ).toBeLessThanOrEqual(4);
+        }
+    });
+
+    it('lists the Organize pages, Categorization holding its three tabs', () => {
+        const organize = getOrganizeNavItems();
+
+        expect(organize.map((item) => item.title)).toEqual([
+            'Categorization',
+            'Monthly summaries',
+            'Manage accounts',
+        ]);
+        expect(organize[0].children?.map((item) => item.title)).toEqual([
+            'Categories',
+            'Labels',
+            'Rules',
+        ]);
+    });
+
+    it('marks a hub active on any of its pages, and nothing else', () => {
+        const [categorization, summaries, manageAccounts] =
+            getOrganizeNavItems();
+
+        expect(
+            isNavItemActive('/settings/automation-rules?x=1', categorization),
+        ).toBe(true);
+        expect(isNavItemActive('/settings/labels', categorization)).toBe(true);
+        expect(isNavItemActive('/summaries/abc', summaries)).toBe(true);
+        expect(isNavItemActive('/settings/accounts', manageAccounts)).toBe(
+            true,
+        );
+        expect(isNavItemActive('/settings/accounts', categorization)).toBe(
+            false,
+        );
+        expect(isNavItemActive('/settings/labelsx', categorization)).toBe(
+            false,
+        );
+    });
+
+    it('tells settings pages from the Organize pages that share /settings', () => {
+        expect(isSettingsPage('/settings/appearance')).toBe(true);
+        expect(isSettingsPage('/settings/billing')).toBe(true);
+        expect(isSettingsPage('/settings/categories')).toBe(false);
+        expect(isSettingsPage('/settings/accounts')).toBe(false);
+        expect(isSettingsPage('/transactions')).toBe(false);
+    });
 });

@@ -24,7 +24,7 @@ import { CreateAccountDialog } from '@/components/accounts/create-account-dialog
 import { DeleteAccountDialog } from '@/components/accounts/delete-account-dialog';
 import { EditAccountDialog } from '@/components/accounts/edit-account-dialog';
 import { BankLogo } from '@/components/bank-logo';
-import HeadingSmall from '@/components/heading-small';
+import { PageHeader } from '@/components/page-header';
 import { SettingsTable } from '@/components/shared/settings-table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -45,7 +45,6 @@ import {
 import { Input } from '@/components/ui/input';
 import { TableCell, TableRow } from '@/components/ui/table';
 import AppLayout from '@/layouts/app-layout';
-import SettingsLayout from '@/layouts/settings/layout';
 import { type BreadcrumbItem } from '@/types';
 import { type Account, formatAccountType } from '@/types/account';
 
@@ -367,13 +366,13 @@ export default function Accounts({ accounts }: AccountsPageProps) {
         <AppLayout breadcrumbs={breadcrumbs}>
             <Head title={__('Bank accounts')} />
 
-            <SettingsLayout>
-                <div className="space-y-6">
-                    <HeadingSmall
-                        title={__('Bank accounts')}
-                        description={__('Manage your bank accounts')}
-                    />
+            <div className="mx-auto flex w-full max-w-page flex-col gap-6 p-4 sm:p-6">
+                <PageHeader
+                    title={__('Bank accounts')}
+                    description={__('Manage your bank accounts')}
+                />
 
+                <div className="max-w-3xl">
                     <div className="space-y-4">
                         <div className="flex items-center justify-between gap-4">
                             <Input
@@ -409,7 +408,7 @@ export default function Accounts({ accounts }: AccountsPageProps) {
                         />
                     </div>
                 </div>
-            </SettingsLayout>
+            </div>
         </AppLayout>
     );
 }

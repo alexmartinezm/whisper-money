@@ -1,5 +1,11 @@
+import {
+    MOBILE_TAB_LABEL_CLASS,
+    MobileMoreTab,
+    mobileTabClass,
+} from '@/components/mobile-more-tab';
 import { NavFooter } from '@/components/nav-footer';
 import { NavMain } from '@/components/nav-main';
+import { NavOrganize } from '@/components/nav-organize';
 import { NavUser } from '@/components/nav-user';
 import {
     Sidebar,
@@ -11,11 +17,15 @@ import {
     SidebarMenuItem,
 } from '@/components/ui/sidebar';
 import { useWebHaptics } from '@/hooks/use-web-haptics';
-import { cn, resolveUrl } from '@/lib/utils';
 import {
     footerNavItems,
     getMainNavItems,
+    getMobileLabel,
     getMobileNavItems,
+    getMoreNavItems,
+    getOrganizeNavItems,
+    isNavItemActive,
+    isSettingsPage,
 } from '@/providers/menu-item-provider';
 import { dashboard } from '@/routes';
 import { SharedData } from '@/types';
@@ -34,17 +44,22 @@ export function AppSidebar() {
         [page.props.features, language],
     );
     const mobileNavItems = getMobileNavItems(mainNavItems);
+    // More is lit while the page open is one only the sheet leads to.
+    const inMore =
+        [...getMoreNavItems(mainNavItems), ...getOrganizeNavItems()].some(
+            (item) => isNavItemActive(page.url, item),
+        ) || isSettingsPage(page.url);
     const { trigger } = useWebHaptics();
 
     return (
         <>
             {/* The selection bar takes the nav's place while rows are being picked. */}
             <div
-                className="fixed right-4 bottom-6 left-4 z-50 flex items-center justify-evenly gap-1 rounded-full border border-border/75 bg-sidebar/50 px-2 py-2 shadow-lg shadow-black/20 backdrop-blur group-has-[[data-test=mobile-bulk-actions-bar]]/sidebar-wrapper:hidden md:hidden"
+                className="fixed right-4 bottom-6 left-4 z-50 flex items-center justify-evenly gap-0.5 rounded-full border border-border/75 bg-sidebar/50 px-2 py-2 shadow-lg shadow-black/20 backdrop-blur group-has-[[data-test=mobile-bulk-actions-bar]]/sidebar-wrapper:hidden md:hidden"
                 data-test="mobile-nav"
             >
                 {mobileNavItems.map((item) => {
-                    const isActive = page.url.startsWith(resolveUrl(item.href));
+                    const isActive = isNavItemActive(page.url, item);
                     const label = item.mobileTitle ?? item.title;
                     const Icon = item.icon as LucideIcon | null;
                     return (
@@ -52,26 +67,19 @@ export function AppSidebar() {
                             key={item.title}
                             href={item.href}
                             onClick={() => trigger('selection')}
-                            className={cn([
-                                // min-w-0 lets flex-1 shrink past the label's
-                                // intrinsic width, so the pill keeps fitting as
-                                // items are added instead of overflowing.
-                                'flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-full px-2 py-2 transition-all duration-200',
-                                {
-                                    'bg-primary/5 dark:bg-primary/15': isActive,
-                                    'opacity-50 hover:opacity-75': !isActive,
-                                },
-                            ])}
+                            className={mobileTabClass(isActive)}
                         >
-                            {Icon && (
-                                <Icon className="size-5 shrink-0 text-primary" />
-                            )}
-                            <span className="w-full truncate text-center text-[10px] leading-none font-medium text-primary">
+                            {Icon && <Icon className="size-5 text-primary" />}
+                            <span className={MOBILE_TAB_LABEL_CLASS}>
                                 {label}
                             </span>
                         </Link>
                     );
                 })}
+                <MobileMoreTab
+                    label={getMobileLabel('more', language)}
+                    active={inMore}
+                />
             </div>
 
             <Sidebar collapsible="icon" variant="inset">
@@ -92,6 +100,7 @@ export function AppSidebar() {
                 </SidebarContent>
 
                 <SidebarFooter>
+                    <NavOrganize />
                     {footerNavItems.length > 0 && (
                         <NavFooter items={footerNavItems} className="mt-auto" />
                     )}

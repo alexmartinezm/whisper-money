@@ -215,10 +215,11 @@ describe('user menu (desktop)', () => {
 
         expect(within(menu).getByText('Organize')).toBeInTheDocument();
         expect(menuItemLabels(menu)).toEqual([
-            'Categories',
-            'Labels',
-            'Automation rules',
-            'Month in review',
+            'Categorization',
+            'Monthly summaries',
+            'Manage accounts',
+            'Profile',
+            'Plan and billing',
             'Privacy mode',
             'Settings',
             'AppearanceSystem',
@@ -226,11 +227,11 @@ describe('user menu (desktop)', () => {
             'Log out',
         ]);
         expect(
-            within(menu).getByRole('menuitem', { name: /categories/i }),
+            within(menu).getByRole('menuitem', { name: /categorization/i }),
         ).toHaveAttribute('href', '/settings/categories');
         expect(
-            within(menu).getByRole('menuitem', { name: /month in review/i }),
-        ).toHaveAttribute('href', '/monthly-summary');
+            within(menu).getByRole('menuitem', { name: /manage accounts/i }),
+        ).toHaveAttribute('href', '/settings/accounts');
         expect(within(menu).getByText('Version 1.2.3')).toBeInTheDocument();
     });
 
@@ -240,7 +241,7 @@ describe('user menu (desktop)', () => {
 
         fireEvent.click(
             within(openDropdown()).getByRole('menuitem', {
-                name: /categories/i,
+                name: /categorization/i,
             }),
         );
 
@@ -263,28 +264,25 @@ describe('user menu (desktop)', () => {
         expect(screen.getByRole('menu')).toBeInTheDocument();
     });
 
-    it('opens the settings submenu grouped by data, account and integrations', () => {
+    it('keeps only preferences in the settings submenu', () => {
         setPage({ hasProPlan: true });
         render(<NavUser />);
         openDropdown();
 
         const settings = openSubmenu(/^settings$/i);
 
-        for (const title of ['Data', 'Account', 'Integrations']) {
+        for (const title of ['Preferences', 'Integrations']) {
             expect(within(settings).getByText(title)).toBeInTheDocument();
         }
         expect(menuItemLabels(settings)).toEqual([
-            'Bank accounts',
-            'Connections',
-            'Profile',
             'Notifications',
-            'Plan and billing',
+            'Connections',
             'AI Connector (MCP)',
             'API',
         ]);
         expect(
-            within(settings).getByRole('menuitem', { name: /bank accounts/i }),
-        ).toHaveAttribute('href', '/settings/accounts');
+            within(settings).getByRole('menuitem', { name: /connections/i }),
+        ).toHaveAttribute('href', '/settings/connections');
     });
 
     it('grows a submenu out of its row and only fades it under reduced motion', () => {
@@ -335,13 +333,15 @@ describe('user menu (desktop)', () => {
         render(<NavUser />);
         openDropdown();
 
+        expect(screen.queryByRole('menuitem', { name: 'Profile' })).toBeNull();
+        expect(
+            screen.queryByRole('menuitem', { name: /plan and billing/i }),
+        ).toBeNull();
+        expect(screen.queryByText('Account')).toBeNull();
+
         const settings = openSubmenu(/^settings$/i);
 
-        expect(menuItemLabels(settings)).toEqual([
-            'Bank accounts',
-            'Connections',
-        ]);
-        expect(within(settings).queryByText('Account')).toBeNull();
+        expect(menuItemLabels(settings)).toEqual(['Connections']);
     });
 
     it('picks the theme and the chart colors as radio items', () => {
@@ -485,7 +485,15 @@ describe('user menu (phone)', () => {
         return screen.getByTestId('user-menu-sheet');
     }
 
-    it('opens a bottom sheet whose Organize tiles start with Accounts', () => {
+    function groupLinks(sheet: HTMLElement, title: string): string[] {
+        return [
+            ...within(sheet)
+                .getByText(title)
+                .parentElement!.querySelectorAll('a'),
+        ].map((row) => row.getAttribute('href') ?? '');
+    }
+
+    it('opens a bottom sheet with Money, Organize and Account groups', () => {
         setPage({ hasProPlan: true });
         mobile.value = true;
         render(<NavUser />);
@@ -493,68 +501,35 @@ describe('user menu (phone)', () => {
         const sheet = openSheet();
 
         expect(screen.queryByRole('menu')).toBeNull();
-        const tiles = within(sheet)
-            .getByText('Organize')
-            .parentElement!.querySelectorAll('a');
-        expect([...tiles].map((tile) => tile.textContent)).toEqual([
-            'Accounts',
-            'Categories',
-            'Labels',
-            'Rules',
+        expect(groupLinks(sheet, 'Money')).toEqual(['/budgets']);
+        expect(
+            within(sheet).getByText('Spending limits and savings goals'),
+        ).toBeInTheDocument();
+        expect(groupLinks(sheet, 'Organize')).toEqual([
+            '/settings/categories',
+            '/summaries',
+            '/settings/accounts',
         ]);
-        expect(tiles[0]).toHaveAttribute('href', '/accounts');
+        expect(groupLinks(sheet, 'Account')).toEqual([
+            '/settings/account',
+            '/settings/billing',
+        ]);
         expect(
             within(sheet).getByRole('switch', { name: /privacy mode/i }),
         ).toHaveAttribute('aria-checked', 'false');
         expect(within(sheet).queryByText('Admin')).toBeNull();
     });
 
-    /*
-     * With both flags the mobile bar gives Recurring's place to Forecast, so
-     * the sheet lists it after the Organize rows; otherwise the bar keeps it,
-     * or the page is off (sync adaptation).
-     */
-    it.each([
-        { forecast: false, recurringTransactions: false, listed: false },
-        { forecast: false, recurringTransactions: true, listed: false },
-        { forecast: true, recurringTransactions: false, listed: false },
-        { forecast: true, recurringTransactions: true, listed: true },
-    ])(
-        'lists Recurring in the sheet only with both flags: %o',
-        ({ forecast, recurringTransactions, listed }) => {
-            setPage({ forecast, recurringTransactions });
-            mobile.value = true;
-            render(<NavUser />);
+    it('adds Accounts after Budgets once Forecast takes its tab', () => {
+        setPage({ forecast: true });
+        mobile.value = true;
+        render(<NavUser />);
 
-            const sheet = openSheet();
-            const recurring = within(sheet).queryByRole('link', {
-                name: 'Recurring',
-            });
-
-            if (!listed) {
-                expect(recurring).toBeNull();
-
-                return;
-            }
-
-            expect(recurring).toHaveAttribute('href', '/recurring');
-            // After the Organize rows, so the tiles do not move.
-            const rows = [...recurring!.parentElement!.querySelectorAll('a')];
-            expect(rows.map((row) => row.textContent)).toEqual([
-                'Month in review',
-                'Recurring',
-            ]);
-            const tiles = within(sheet)
-                .getByText('Organize')
-                .parentElement!.querySelectorAll('a');
-            expect([...tiles].map((tile) => tile.textContent)).toEqual([
-                'Accounts',
-                'Categories',
-                'Labels',
-                'Rules',
-            ]);
-        },
-    );
+        expect(groupLinks(openSheet(), 'Money')).toEqual([
+            '/budgets',
+            '/accounts',
+        ]);
+    });
 
     it('drills into a level and comes back', async () => {
         setPage({ isAdmin: true });
@@ -574,8 +549,8 @@ describe('user menu (phone)', () => {
             ),
         );
         expect(
-            within(sheet).getByRole('link', { name: /bank accounts/i }),
-        ).toHaveAttribute('href', '/settings/accounts');
+            within(sheet).getByRole('link', { name: /connections/i }),
+        ).toHaveAttribute('href', '/settings/connections');
         await waitFor(() =>
             expect(within(sheet).queryByText('Organize')).toBeNull(),
         );
