@@ -31,7 +31,6 @@ import {
 } from '@/components/ui/stat-tile';
 import {
     CashflowBudgetMargin,
-    CashflowPeriodType,
     CashflowSummary,
 } from '@/hooks/use-cashflow-data';
 import {
@@ -41,6 +40,7 @@ import {
     hasPeriodData,
 } from '@/lib/cashflow-available';
 import { CASHFLOW_BLOCKS, isExpenseBlock } from '@/lib/cashflow-block';
+import { type PeriodType } from '@/lib/period-param';
 import { cn } from '@/lib/utils';
 import { type CashflowBlock } from '@/types/transaction';
 import { __ } from '@/utils/i18n';
@@ -53,7 +53,8 @@ interface CashflowDetailsDrawerProps {
     current: CashflowSummary;
     previous: CashflowSummary;
     currency: string;
-    periodType: CashflowPeriodType;
+    /** The calendar view whose budgets the reserve counts (a custom range reads as the closest one). */
+    periodType: PeriodType;
     periodLabel: string;
     hrefs?: CashflowBlockHrefs;
 }
@@ -380,7 +381,7 @@ function BudgetsPanel({
  * Where the budgets this view leaves out are reserved: each view only counts
  * the budgets whose period fits it (CashflowBudgetReserveService).
  */
-function reservedElsewhereHint(periodType: CashflowPeriodType): string {
+function reservedElsewhereHint(periodType: PeriodType): string {
     if (periodType === 'year') {
         return __(
             'Weekly and monthly budgets are reserved in the Month view, quarterly ones in the Quarter view',
