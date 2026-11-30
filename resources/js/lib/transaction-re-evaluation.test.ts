@@ -118,7 +118,7 @@ describe('reEvaluateTransactionRules', () => {
             transaction_ids: ['t-1'],
         });
         expect(axios.get).toHaveBeenCalledWith('/re-evaluate/status/job-1');
-        expect(toast.success).toHaveBeenCalledWith('Re-evaluation complete!', {
+        expect(toast.success).toHaveBeenCalledWith('Rules applied', {
             id: 'toast-1',
             description: '3 transaction(s) updated.',
         });
@@ -133,7 +133,7 @@ describe('reEvaluateTransactionRules', () => {
         ).resolves.toBe('failed');
 
         expect(toast.error).toHaveBeenCalledWith(
-            'Failed to re-evaluate rules. Please try again.',
+            'Failed to apply rules. Please try again.',
             { id: 'toast-1' },
         );
     });
@@ -158,7 +158,7 @@ describe('reEvaluateTransactionRules', () => {
 
         expect(axios.get).toHaveBeenCalledTimes(3);
         expect(toast.loading).toHaveBeenCalledTimes(1);
-        expect(toast.info).toHaveBeenCalledWith('Re-evaluation queued', {
+        expect(toast.info).toHaveBeenCalledWith('Rules queued', {
             id: 'toast-1',
             description:
                 'Your transactions will be updated in the background shortly. Reload the page later to see the changes.',
@@ -179,7 +179,7 @@ describe('reEvaluateTransactionRules', () => {
         ).resolves.toBe('done');
         expect(toast.info).not.toHaveBeenCalled();
         expect(toast.loading).toHaveBeenLastCalledWith(
-            'Re-evaluating 0 of 10 transactions...',
+            'Applying rules… 0 of 10 transactions',
             { id: 'toast-1' },
         );
     });

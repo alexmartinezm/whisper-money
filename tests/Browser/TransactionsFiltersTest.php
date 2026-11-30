@@ -256,7 +256,7 @@ it('keeps the page actions in the header on desktop', function () {
         ->assertMissing('[aria-label="Export CSV"]')
         ->assertMissing('[aria-label="Analysis"]')
         ->click('[data-testid="transactions-header-actions"] [aria-label="More actions"]')
-        ->assertSee('Update categories automatically')
+        ->assertSee('Apply rules to existing transactions')
         ->click('[role="menuitem"]:has-text("Export CSV")')
         ->assertSee('CSV downloaded')
         ->assertNoJavascriptErrors();
@@ -383,7 +383,7 @@ it('drops the sheet draft on ✕ and keeps the page actions in the phone header'
         ->assertSee('Weekly groceries market')
         ->click('[data-testid="transactions-header-actions"] [aria-label="More actions"]')
         ->assertSee('Categorize')
-        ->assertSee('Update categories automatically')
+        ->assertSee('Apply rules to existing transactions')
         ->click('[role="menuitem"]:has-text("Export CSV")')
         ->assertSee('CSV downloaded')
         ->assertNoJavascriptErrors();
