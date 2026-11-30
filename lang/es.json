@@ -4290,10 +4290,10 @@
     "Could not load this charge.": "No se ha podido cargar este cargo.",
     "You can bring it back any time from Organize > Manage accounts.": "Puedes recuperarla cuando quieras desde Organizar > Gestionar cuentas.",
     "The label “:name” is archived. Unarchive it in Categorization → Labels to use it.": "La etiqueta «:name» está archivada. Desarchívala en Categorización → Etiquetas para usarla.",
-    "Categorization": "Categorización",
     "Categories, labels and the rules that file your transactions": "Categorías, etiquetas y las reglas que clasifican tus movimientos",
     "Balances and net worth": "Saldos y patrimonio neto",
     "Spending limits and savings goals": "Límites de gasto y objetivos de ahorro",
     "Money": "Dinero",
-    "Preferences": "Preferencias"
+    "Preferences": "Preferencias",
+    "Categories, labels & rules": "Categorías, etiquetas y reglas"
 }

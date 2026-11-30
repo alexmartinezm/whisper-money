@@ -215,7 +215,7 @@ describe('user menu (desktop)', () => {
 
         expect(within(menu).getByText('Organize')).toBeInTheDocument();
         expect(menuItemLabels(menu)).toEqual([
-            'Categorization',
+            'Categories, labels & rules',
             'Monthly summaries',
             'Manage accounts',
             'Profile',
@@ -227,7 +227,9 @@ describe('user menu (desktop)', () => {
             'Log out',
         ]);
         expect(
-            within(menu).getByRole('menuitem', { name: /categorization/i }),
+            within(menu).getByRole('menuitem', {
+                name: /categories, labels & rules/i,
+            }),
         ).toHaveAttribute('href', '/settings/categories');
         expect(
             within(menu).getByRole('menuitem', { name: /manage accounts/i }),
@@ -241,7 +243,7 @@ describe('user menu (desktop)', () => {
 
         fireEvent.click(
             within(openDropdown()).getByRole('menuitem', {
-                name: /categorization/i,
+                name: /categories, labels & rules/i,
             }),
         );
 

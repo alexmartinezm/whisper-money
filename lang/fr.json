@@ -3349,10 +3349,10 @@
     "Could not load this charge.": "Impossible de charger ce paiement.",
     "The label “:name” is archived. Unarchive it in Categorization → Labels to use it.": "L’étiquette « :name » est archivée. Désarchivez-la dans Catégorisation → Balises pour l’utiliser.",
     "You can bring it back any time from Organize > Manage accounts.": "Vous pouvez le rétablir à tout moment depuis Organiser > Gérer les comptes.",
-    "Categorization": "Catégorisation",
     "Categories, labels and the rules that file your transactions": "Catégories, balises et les règles qui classent vos transactions",
     "Balances and net worth": "Soldes et patrimoine net",
     "Spending limits and savings goals": "Plafonds de dépenses et objectifs d'épargne",
     "Money": "Argent",
-    "Preferences": "Préférences"
+    "Preferences": "Préférences",
+    "Categories, labels & rules": "Catégories, balises et règles"
 }
