@@ -2733,7 +2733,6 @@
     "From :account": "Depuis :account",
     "1 account looks inactive — archive it after import": "1 compte semble inactif : archivez-le après l'import",
     ":count accounts look inactive — archive them after import": ":count comptes semblent inactifs : archivez-les après l'import",
-    "An account looks inactive when it ends at a zero balance or has had no movements for over a year. Archived accounts keep their history, and you can bring them back any time from Organize > Manage accounts.": "Un compte semble inactif lorsqu'il se termine avec un solde nul ou n'a eu aucun mouvement depuis plus d'un an. Les comptes archivés conservent leur historique, et vous pouvez les rétablir à tout moment depuis Organiser > Gérer les comptes.",
     "Archive after import": "Archiver après l'import",
     "The :attribute must be a date between :min and :max.": "Le champ :attribute doit être une date comprise entre :min et :max.",
     "Suggested by AI": "Suggestion faite par l’IA",
@@ -3348,12 +3347,14 @@
     ":count charges": ":count paiements",
     "Could not load this charge.": "Impossible de charger ce paiement.",
     "The label “:name” is archived. Unarchive it in Categorization → Labels to use it.": "L’étiquette « :name » est archivée. Désarchivez-la dans Catégorisation → Balises pour l’utiliser.",
-    "You can bring it back any time from Organize > Manage accounts.": "Vous pouvez le rétablir à tout moment depuis Organiser > Gérer les comptes.",
     "Categories, labels and the rules that file your transactions": "Catégories, balises et les règles qui classent vos transactions",
     "Balances and net worth": "Soldes et patrimoine net",
     "Spending limits and savings goals": "Plafonds de dépenses et objectifs d'épargne",
     "Money": "Argent",
     "Preferences": "Préférences",
     "Categories, labels & rules": "Catégories, balises et règles",
-    "Manage accounts": "Gérer les comptes"
+    "An account looks inactive when it ends at a zero balance or has had no movements for over a year. Archived accounts keep their history, and you can bring them back any time from the bottom of the Accounts page.": "Un compte semble inactif lorsqu'il se termine avec un solde nul ou n'a eu aucun mouvement depuis plus d'un an. Les comptes archivés conservent leur historique, et vous pouvez les rétablir à tout moment depuis le bas de la page Comptes.",
+    "You can bring it back any time from the archived accounts at the bottom of the Accounts page.": "Vous pouvez le rétablir à tout moment depuis les comptes archivés, en bas de la page Comptes.",
+    "Archived accounts (:count)": "Comptes archivés (:count)",
+    "Unarchive :name": "Désarchiver :name"
 }

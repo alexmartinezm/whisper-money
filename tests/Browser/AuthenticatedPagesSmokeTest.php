@@ -184,7 +184,6 @@ dataset('authenticated pages (smoke)', [
     'monthly summary' => ['/monthly-summary', 'A reading of one closed month'],
     'profile settings' => ['/settings/profile', 'Profile information'],
     'account settings' => ['/settings/account', 'Profile information'],
-    'bank account settings' => ['/settings/accounts', 'Bank accounts'],
     'appearance settings' => ['/settings/appearance', 'Appearance settings'],
     'automation rule settings' => ['/settings/automation-rules', 'Categories, labels & rules'],
     'category settings' => ['/settings/categories', 'Categories, labels & rules'],

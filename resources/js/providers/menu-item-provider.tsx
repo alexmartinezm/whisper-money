@@ -2,7 +2,6 @@ import { index as accountsIndex } from '@/actions/App/Http/Controllers/AccountCo
 import { index as budgetsIndex } from '@/actions/App/Http/Controllers/BudgetController';
 import { index as forecastIndex } from '@/actions/App/Http/Controllers/ForecastController';
 import { index as recurringIndex } from '@/actions/App/Http/Controllers/RecurringSeriesController';
-import { index as manageAccountsIndex } from '@/actions/App/Http/Controllers/Settings/AccountController';
 import { index as automationRulesIndex } from '@/actions/App/Http/Controllers/Settings/AutomationRuleController';
 import { index as categoriesIndex } from '@/actions/App/Http/Controllers/Settings/CategoryController';
 import { index as labelsIndex } from '@/actions/App/Http/Controllers/Settings/LabelController';
@@ -15,7 +14,6 @@ import {
     ChartSpline,
     CreditCard,
     FileText,
-    Landmark,
     Layers,
     LayoutGrid,
     PiggyBank,
@@ -217,13 +215,6 @@ export function getOrganizeNavItems(): NavItem[] {
             title: 'Month in review',
             href: monthlySummaryIndex(),
             icon: FileText,
-        },
-        {
-            type: 'nav-item',
-            id: 'manage-accounts',
-            title: 'Manage accounts',
-            href: manageAccountsIndex(),
-            icon: Landmark,
         },
     ];
 }

@@ -3514,7 +3514,6 @@
     "From :account": "Desde :account",
     "1 account looks inactive — archive it after import": "1 cuenta parece inactiva: archívala después de importar",
     ":count accounts look inactive — archive them after import": ":count cuentas parecen inactivas: archívalas después de importar",
-    "An account looks inactive when it ends at a zero balance or has had no movements for over a year. Archived accounts keep their history, and you can bring them back any time from Organize > Manage accounts.": "Una cuenta parece inactiva cuando termina con saldo cero o lleva más de un año sin movimientos. Las cuentas archivadas conservan su historial y puedes recuperarlas cuando quieras desde Organizar > Gestionar cuentas.",
     "Archive after import": "Archivar después de importar",
     "The :attribute must be a date between :min and :max.": "El campo :attribute debe ser una fecha entre :min y :max.",
     "Suggested by AI": "Sugerencia hecha con IA",
@@ -4288,7 +4287,6 @@
     "1 charge": "1 cargo",
     ":count charges": ":count cargos",
     "Could not load this charge.": "No se ha podido cargar este cargo.",
-    "You can bring it back any time from Organize > Manage accounts.": "Puedes recuperarla cuando quieras desde Organizar > Gestionar cuentas.",
     "The label “:name” is archived. Unarchive it in Categorization → Labels to use it.": "La etiqueta «:name» está archivada. Desarchívala en Categorización → Etiquetas para usarla.",
     "Categories, labels and the rules that file your transactions": "Categorías, etiquetas y las reglas que clasifican tus movimientos",
     "Balances and net worth": "Saldos y patrimonio neto",
@@ -4296,5 +4294,8 @@
     "Money": "Dinero",
     "Preferences": "Preferencias",
     "Categories, labels & rules": "Categorías, etiquetas y reglas",
-    "Manage accounts": "Gestionar cuentas"
+    "You can bring it back any time from the archived accounts at the bottom of the Accounts page.": "Puedes recuperarla cuando quieras desde las cuentas archivadas, al final de la página Cuentas.",
+    "An account looks inactive when it ends at a zero balance or has had no movements for over a year. Archived accounts keep their history, and you can bring them back any time from the bottom of the Accounts page.": "Una cuenta parece inactiva cuando termina con saldo cero o lleva más de un año sin movimientos. Las cuentas archivadas conservan su historial y puedes recuperarlas cuando quieras desde el final de la página Cuentas.",
+    "Archived accounts (:count)": "Cuentas archivadas (:count)",
+    "Unarchive :name": "Desarchivar :name"
 }

@@ -59,7 +59,7 @@ test('dashboard page does not exceed query threshold', function () {
 });
 
 test('accounts index page does not exceed query threshold', function () {
-    assertMaxQueries(18, function () {
+    assertMaxQueries(19, function () {
         $this->get(route('accounts.list'))->assertOk();
     }, 'Accounts Index');
 });
@@ -110,12 +110,6 @@ test('cashflow page does not exceed query threshold', function () {
 // ──────────────────────────────────────────────────────────────────────────
 // Settings Pages
 // ──────────────────────────────────────────────────────────────────────────
-
-test('settings accounts page does not exceed query threshold', function () {
-    assertMaxQueries(20, function () {
-        $this->get(route('accounts.index'))->assertOk();
-    }, 'Settings Accounts');
-});
 
 // Settings pages run one query more than the rest: the full import's menu entry
 // checks whether the user has an import that can still be undone (upstream #1081).

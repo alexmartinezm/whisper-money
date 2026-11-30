@@ -217,7 +217,6 @@ describe('user menu (desktop)', () => {
         expect(menuItemLabels(menu)).toEqual([
             'Categories, labels & rules',
             'Month in review',
-            'Manage accounts',
             'Profile',
             'Plan and billing',
             'Privacy mode',
@@ -232,8 +231,8 @@ describe('user menu (desktop)', () => {
             }),
         ).toHaveAttribute('href', '/settings/categories');
         expect(
-            within(menu).getByRole('menuitem', { name: /manage accounts/i }),
-        ).toHaveAttribute('href', '/settings/accounts');
+            within(menu).queryByRole('menuitem', { name: /manage accounts/i }),
+        ).toBeNull();
         // The fork's on-demand page, not upstream's list (sync adaptation).
         expect(
             within(menu).getByRole('menuitem', { name: /month in review/i }),
@@ -514,7 +513,6 @@ describe('user menu (phone)', () => {
         expect(groupLinks(sheet, 'Organize')).toEqual([
             '/settings/categories',
             '/monthly-summary',
-            '/settings/accounts',
         ]);
         expect(groupLinks(sheet, 'Account')).toEqual([
             '/settings/account',

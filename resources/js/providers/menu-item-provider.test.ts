@@ -221,7 +221,6 @@ describe('menu item provider', () => {
         expect(organize.map((item) => item.title)).toEqual([
             'Categories, labels & rules',
             'Month in review',
-            'Manage accounts',
         ]);
         expect(organize[0].children?.map((item) => item.title)).toEqual([
             'Categories',
@@ -231,8 +230,7 @@ describe('menu item provider', () => {
     });
 
     it('marks a hub active on any of its pages, and nothing else', () => {
-        const [categorization, summaries, manageAccounts] =
-            getOrganizeNavItems();
+        const [categorization, summaries] = getOrganizeNavItems();
 
         expect(
             isNavItemActive('/settings/automation-rules?x=1', categorization),
@@ -242,10 +240,7 @@ describe('menu item provider', () => {
         expect(
             isNavItemActive('/monthly-summary?month=2026-11', summaries),
         ).toBe(true);
-        expect(isNavItemActive('/settings/accounts', manageAccounts)).toBe(
-            true,
-        );
-        expect(isNavItemActive('/settings/accounts', categorization)).toBe(
+        expect(isNavItemActive('/settings/appearance', categorization)).toBe(
             false,
         );
         expect(isNavItemActive('/settings/labelsx', categorization)).toBe(
@@ -257,7 +252,6 @@ describe('menu item provider', () => {
         expect(isSettingsPage('/settings/appearance')).toBe(true);
         expect(isSettingsPage('/settings/billing')).toBe(true);
         expect(isSettingsPage('/settings/categories')).toBe(false);
-        expect(isSettingsPage('/settings/accounts')).toBe(false);
         expect(isSettingsPage('/transactions')).toBe(false);
     });
 });

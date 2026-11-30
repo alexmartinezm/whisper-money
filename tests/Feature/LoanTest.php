@@ -535,9 +535,9 @@ it('can update a loan account with loan details', function () {
         'original_amount' => 15000000,
     ];
 
-    $response = $this->patch(route('accounts.update', $account), $data);
+    $response = $this->from(route('accounts.show', $account))->patch(route('accounts.update', $account), $data);
 
-    $response->assertRedirect(route('accounts.index'));
+    $response->assertRedirect(route('accounts.show', $account));
 
     assertDatabaseHas('loan_details', [
         'account_id' => $account->id,
@@ -573,9 +573,9 @@ it('can update existing loan detail via account update', function () {
         'original_amount' => 20000000,
     ];
 
-    $response = $this->patch(route('accounts.update', $account), $data);
+    $response = $this->from(route('accounts.show', $account))->patch(route('accounts.update', $account), $data);
 
-    $response->assertRedirect(route('accounts.index'));
+    $response->assertRedirect(route('accounts.show', $account));
 
     assertDatabaseHas('loan_details', [
         'account_id' => $account->id,
@@ -606,9 +606,9 @@ it('creates loan detail when updating a loan account with all required fields an
         'original_amount' => 200000,
     ];
 
-    $response = $this->patch(route('accounts.update', $account), $data);
+    $response = $this->from(route('accounts.show', $account))->patch(route('accounts.update', $account), $data);
 
-    $response->assertRedirect(route('accounts.index'));
+    $response->assertRedirect(route('accounts.show', $account));
 
     assertDatabaseHas('loan_details', [
         'account_id' => $account->id,
@@ -635,9 +635,9 @@ it('does not crash when updating a loan account with partial loan data and no ex
         'loan_start_date' => '2011-09-23',
     ];
 
-    $response = $this->patch(route('accounts.update', $account), $data);
+    $response = $this->from(route('accounts.show', $account))->patch(route('accounts.update', $account), $data);
 
-    $response->assertRedirect(route('accounts.index'));
+    $response->assertRedirect(route('accounts.show', $account));
     $response->assertSessionHasErrors(['annual_interest_rate', 'loan_term_months', 'original_amount']);
 
     // Should not have created a loan detail with incomplete data
@@ -670,9 +670,9 @@ it('can partially update existing loan detail via account update', function () {
         'loan_start_date' => '2011-09-23',
     ];
 
-    $response = $this->patch(route('accounts.update', $account), $data);
+    $response = $this->from(route('accounts.show', $account))->patch(route('accounts.update', $account), $data);
 
-    $response->assertRedirect(route('accounts.index'));
+    $response->assertRedirect(route('accounts.show', $account));
 
     assertDatabaseHas('loan_details', [
         'account_id' => $account->id,
