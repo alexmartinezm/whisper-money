@@ -316,7 +316,7 @@ it('can edit an existing account from its page', function () {
         ->click('[role="menuitem"]:has-text("Edit account")')
         ->assertSee('Edit Account')
         ->fill('#display_name', 'Updated Account Name')
-        ->click('button[type="submit"]:has-text("Update")')
+        ->click('button[type="submit"]:has-text("Save")')
         ->assertDontSee('Edit Account');
 
     $page->navigate('/accounts', ['waitUntil' => 'domcontentloaded']);
