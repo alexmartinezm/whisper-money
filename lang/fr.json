@@ -3352,5 +3352,7 @@
     "An account looks inactive when it ends at a zero balance or has had no movements for over a year. Archived accounts keep their history, and you can bring them back any time from the bottom of the Accounts page.": "Un compte semble inactif lorsqu'il se termine avec un solde nul ou n'a eu aucun mouvement depuis plus d'un an. Les comptes archivés conservent leur historique, et vous pouvez les rétablir à tout moment depuis le bas de la page Comptes.",
     "You can bring it back any time from the archived accounts at the bottom of the Accounts page.": "Vous pouvez le rétablir à tout moment depuis les comptes archivés, en bas de la page Comptes.",
     "Archived accounts (:count)": "Comptes archivés (:count)",
-    "Unarchive :name": "Désarchiver :name"
+    "Unarchive :name": "Désarchiver :name",
+    "Mortgage owed amount": "Montant dû du prêt immobilier",
+    "Edit…": "Modifier…"
 }
