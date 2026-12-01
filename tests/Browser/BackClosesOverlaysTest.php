@@ -190,3 +190,21 @@ it('keeps the visit when the entry tapped was already prefetched', function () {
     goBack($page)->assertPathIs('/transactions');
     goBack($page)->assertPathIs('/dashboard')->assertNoJavascriptErrors();
 });
+
+it('closes the delete confirmation the transaction dialog hands over to', function () {
+    // Delete closes the dialog and opens the confirmation in one go: the
+    // confirmation's entry waits for the dialog's to be popped.
+    $page = transactionsFromDashboard(390, 844)
+        ->click('MAPFRE HOGAR')
+        ->assertVisible('[role="dialog"]');
+    tagPage($page)
+        ->click('[role="dialog"] button[aria-label="Delete"]')
+        ->assertVisible('[role="alertdialog"]');
+
+    assertNotRemounted(goBack($page))
+        ->assertPathIs('/transactions')
+        ->assertMissing('[role="alertdialog"]')
+        ->assertMissing('[role="dialog"]');
+
+    goBack($page)->assertPathIs('/dashboard')->assertNoJavascriptErrors();
+});
