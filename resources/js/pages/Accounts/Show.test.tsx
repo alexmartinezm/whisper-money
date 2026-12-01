@@ -359,12 +359,15 @@ describe('AccountShow', () => {
         );
     });
 
-    it('opens the import balances drawer for connected accounts', () => {
+    it('opens the import balances drawer for connected accounts', async () => {
         renderPage(connectedAccount);
 
-        fireEvent.click(
-            screen.getByRole('button', { name: 'Import balances' }),
-        );
+        expect(
+            screen.queryByRole('button', { name: 'Import balances' }),
+        ).not.toBeInTheDocument();
+
+        const menu = await openMoreOptionsMenu();
+        fireEvent.click(within(menu).getByText('Import balances'));
 
         expect(importBalancesDrawer).toHaveBeenLastCalledWith(
             expect.objectContaining({ open: true, accountId: 'account-1' }),
@@ -382,15 +385,50 @@ describe('AccountShow', () => {
         );
     });
 
-    it('names the balance actions after what the account holds', () => {
-        renderPage({ ...connectedAccount, type: 'loan' });
+    describe('a loan', () => {
+        const loan = { ...connectedAccount, type: 'loan' as const };
 
-        expect(
-            screen.getByRole('button', { name: 'Update owed amount' }),
-        ).toBeInTheDocument();
-        expect(
-            screen.getByRole('button', { name: 'Import owed amounts' }),
-        ).toBeInTheDocument();
+        // "Update owed amount" next to "Import owed amounts" pushed "More
+        // options" off a phone's screen: one button stays, the rest moves into
+        // the menu.
+        it('updates the owed amount from the one button next to the menu', () => {
+            renderPage(loan);
+
+            expect(
+                screen.queryByRole('button', { name: 'Import owed amounts' }),
+            ).not.toBeInTheDocument();
+
+            const updateButton = screen.getByRole('button', {
+                name: 'Update owed amount',
+            });
+            expect(updateButton.parentElement).toHaveClass(
+                'w-full',
+                'sm:w-auto',
+            );
+
+            fireEvent.click(updateButton);
+            expect(updateBalanceDialog).toHaveBeenLastCalledWith(
+                expect.objectContaining({ open: true, account: loan }),
+            );
+        });
+
+        it('keeps the owed amount history and the account actions in the menu', async () => {
+            renderPage(loan);
+
+            const menu = await openMoreOptionsMenu();
+            expect(
+                within(menu).getByText('See owed amounts'),
+            ).toBeInTheDocument();
+            expect(within(menu).getByText('Edit…')).toBeInTheDocument();
+            expect(
+                within(menu).getByText('Archive account'),
+            ).toBeInTheDocument();
+
+            fireEvent.click(within(menu).getByText('Import owed amounts'));
+            expect(importBalancesDrawer).toHaveBeenLastCalledWith(
+                expect.objectContaining({ open: true, accountId: 'account-1' }),
+            );
+        });
     });
 
     describe('a property', () => {
@@ -666,7 +704,7 @@ describe('AccountShow', () => {
         renderPage();
 
         const menu = await openMoreOptionsMenu();
-        fireEvent.click(within(menu).getByText('Edit account'));
+        fireEvent.click(within(menu).getByText('Edit…'));
 
         expect(editAccountDialog).toHaveBeenLastCalledWith(
             expect.objectContaining({ open: true, initialTab: 'account' }),
@@ -714,7 +752,7 @@ describe('AccountShow', () => {
 
             const menu = await openMoreOptionsMenu();
             expect(within(menu).queryByText('See balances')).toBeNull();
-            expect(within(menu).getByText('Edit account')).toBeInTheDocument();
+            expect(within(menu).getByText('Edit…')).toBeInTheDocument();
             expect(
                 within(menu).getByText('Archive account'),
             ).toBeInTheDocument();

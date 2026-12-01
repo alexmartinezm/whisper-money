@@ -897,11 +897,11 @@
     "Import Your Transactions in Seconds": "Importez vos transactions en quelques secondes",
     "Import a year's worth of transactions in under 10 seconds. Simply export a CSV or XLS file from your bank and drag it into Whisper Money. All data is encrypted locally before upload.": "Importez l’équivalent d’une année complète de transactions en moins de 10 secondes. Exportez simplement un fichier CSV ou XLS depuis votre banque et faites-le glisser dans Whisper Money. Toutes les données sont cryptées localement avant le téléchargement.",
     "Import balance history from CSV files": "Importer l'historique des soldes à partir de fichiers CSV",
-    "Import balances": "Soldes d'importation",
+    "Import balances": "Importer les soldes",
     "Import in Seconds": "Ça compte en quelques secondes",
     "Import in seconds": "Ça compte en quelques secondes",
-    "Import market values": "Valeurs marchandes des importations",
-    "Import owed amounts": "Montants des importations dus",
+    "Import market values": "Importer les valeurs marchandes",
+    "Import owed amounts": "Importer les montants dus",
     "Import transactions": "Opérations d'importation",
     "Import transactions for your account. You can export transaction history from your bank's website.": "Importez des transactions pour votre compte. Vous pouvez exporter l'historique des transactions depuis le site Web de votre banque.",
     "Import transactions from CSV or Excel files": "Importer des transactions à partir de fichiers CSV ou Excel",
@@ -3365,5 +3365,7 @@
     "Changes in :count tabs": "Modifications dans :count onglets",
     "Edit :name": "Modifier :name",
     "The account, the property and its mortgage, in one place.": "Le compte, le bien et son prêt immobilier, au même endroit.",
-    "The account and its loan terms, in one place.": "Le compte et les conditions du prêt, au même endroit."
+    "The account and its loan terms, in one place.": "Le compte et les conditions du prêt, au même endroit.",
+    "Loading last market value...": "Chargement de la dernière valeur marchande...",
+    "Set the market value of this property on a specific date.": "Fixe la valeur marchande de cette propriété à une date précise."
 }
