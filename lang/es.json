@@ -4247,7 +4247,6 @@
     "Projection only": "Solo proyección",
     "Alert": "Aviso",
     "Choose which accounts go into the forecast": "Elegir qué cuentas entran en la previsión",
-    "My accounts": "Mis cuentas",
     ":accounts is projection-only and not counted as money you can spend.": ":accounts es solo de proyección y no cuenta como dinero que puedes gastar.",
     ":accounts are projection-only and not counted as money you can spend.": ":accounts son solo de proyección y no cuentan como dinero que puedes gastar.",
     "Estimated from your last 3 months.": "Estimada a partir de tus últimos 3 meses.",
@@ -4269,5 +4268,9 @@
     "What each category usually moves in a month, based on your last 3 months or your budget.": "Lo que suele mover cada categoría en un mes, según tus últimos 3 meses o tu presupuesto.",
     "We cannot use :budgets: they are not monthly, follow labels or mix categories, so their categories are based on your last 3 months.": "No podemos usar :budgets: no son mensuales, siguen etiquetas o mezclan categorías, así que sus categorías se basan en tus últimos 3 meses.",
     "You could drop to :amount around :date because of :causes.": "Podrías bajar a :amount hacia el :date por :causes.",
-    "You could drop to :amount around :date.": "Podrías bajar a :amount hacia el :date."
+    "You could drop to :amount around :date.": "Podrías bajar a :amount hacia el :date.",
+    "your main categories, adding up your available money": "tus categorías principales, sumando tu dinero disponible",
+    "Your categories adding up your available money, from your last 3 months; tap a figure to change it on its account. Below, how each account closes.": "Tus categorías sumando tu dinero disponible, a partir de tus últimos 3 meses; toca una cifra para cambiarla en su cuenta. Debajo, cómo cierra cada cuenta.",
+    "Your plan · available money": "Tu plan · dinero disponible",
+    "Available money": "Dinero disponible"
 }

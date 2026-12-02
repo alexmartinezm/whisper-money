@@ -33,7 +33,7 @@ const GROUP_LABEL =
 
 interface ForecastAccountTabsProps {
     accounts: ForecastAccountTab[];
-    /** The account shown, or `mine` for "My accounts" and `all` for "All accounts". */
+    /** The account shown, or `mine` for "Available money" and `all` for "All accounts". */
     selectedId: string;
     horizon: ForecastHorizon;
     /** Sizes the trigger where it sits, as the phone's row with the horizon. */
@@ -41,11 +41,12 @@ interface ForecastAccountTabsProps {
 }
 
 /**
- * The account filter, on a computer and on a phone: a menu with "My accounts"
- * (the day-to-day money, without the projection-only accounts) and "All
- * accounts", then the accounts the forecast covers (the ones it warns about, then the projection-only
- * ones), each with its type, trend and warning, and the way to choose the
- * accounts. Picking one shows it, as the URL says.
+ * The account filter, on a computer and on a phone: a menu with "Available
+ * money" (the day-to-day money, without the projection-only accounts) and
+ * "All accounts", then the accounts the forecast covers (the ones it warns
+ * about, then the projection-only ones), each with its type, trend and
+ * warning, and the way to choose the accounts. Picking one shows it, as the
+ * URL says.
  */
 export function ForecastAccountTabs({
     accounts,
@@ -65,7 +66,7 @@ export function ForecastAccountTabs({
     const triggerLabel = selected
         ? accountLabel(selected.name)
         : selectedId === 'mine'
-          ? __('My accounts')
+          ? __('Available money')
           : __('All accounts');
     const show = (account: string) =>
         router.visit(forecastIndex({ query: { account, horizon } }).url, {
@@ -144,7 +145,7 @@ export function ForecastAccountTabs({
                     {(selectedId === 'mine' ||
                         (spending.length > 0 && projectionOnly.length > 0)) && (
                         <AccountOption
-                            name={__('My accounts')}
+                            name={__('Available money')}
                             hint={spendingNames}
                             selected={selectedId === 'mine'}
                             hasAlert={false}
@@ -276,7 +277,7 @@ function AccountOption({
 }
 
 /**
- * Under the filter on "My accounts": which accounts it leaves out and why,
+ * Under the filter on "Available money": which accounts it leaves out and why,
  * "401(k) and Crypto are projection-only and not counted as money you can
  * spend". Nothing when none is left out.
  */
