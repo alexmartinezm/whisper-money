@@ -9,7 +9,7 @@ export default defineConfig({
         environment: 'jsdom',
         globals: true,
         include: ['resources/js/**/*.test.{ts,tsx}'],
-        setupFiles: ['./vitest.setup.ts'],
+        setupFiles: ['./vitest.polyfills.ts', './vitest.setup.ts'],
     },
     resolve: {
         alias: {

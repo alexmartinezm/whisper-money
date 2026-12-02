@@ -8,6 +8,7 @@ import {
     expect,
     it,
     vi,
+    type Mock,
 } from 'vitest';
 import { loadWidgetModule, registerWidgetModules } from './load-widget-module';
 import { widgetSdkModule } from './runtime/widget-runtime';
@@ -24,8 +25,8 @@ import {
     ROW_PAINT_NAMES,
 } from './validator/chart-attribute-names';
 import {
-    type PropKind,
     RECHARTS_COMPONENTS,
+    type PropKind,
 } from './validator/component-props';
 import { createWidgetModuleRegistry } from './widget-module-registry';
 
@@ -39,13 +40,15 @@ import { createWidgetModuleRegistry } from './widget-module-registry';
 type Props = Record<string, unknown>;
 type Jsx = (type: unknown, props: Props, key?: unknown) => ReactNode;
 
+type Recorder = Mock<(...args: unknown[]) => unknown>;
+
 interface Probe {
     /** Called by anything the chart must never run. */
-    handler: ReturnType<typeof vi.fn>;
+    handler: Recorder;
     /** Records what a widget function was called with. */
-    args: ReturnType<typeof vi.fn>;
+    args: Recorder;
     /** Records each date a widget function changed. */
-    touched: ReturnType<typeof vi.fn>;
+    touched: Recorder;
     /** The rows a widget declared, as it handed them to its chart. */
     kept: unknown;
     /** Which of a widget's functions acts on its arguments. */
@@ -394,9 +397,9 @@ afterAll(() => vi.unstubAllGlobals());
 
 beforeEach(() => {
     probe = {
-        handler: vi.fn(),
-        args: vi.fn(),
-        touched: vi.fn(),
+        handler: vi.fn<(...args: unknown[]) => unknown>(),
+        args: vi.fn<(...args: unknown[]) => unknown>(),
+        touched: vi.fn<(...args: unknown[]) => unknown>(),
         kept: undefined,
         slot: '',
     };

@@ -103,16 +103,9 @@ describe.each<DrawerLayout>(['panel', 'picker'])(
     },
 );
 
-/**
- * The drawer's top: 16px under the status bar, `panned` px down the page, as
- * the DOM spells it back (this jsdom folds the two lengths of a `calc()`).
- */
-const BELOW_STATUS_BAR = (panned: number) => {
-    const probe = document.createElement('div');
-    probe.style.top = `calc(${panned}px + env(safe-area-inset-top) + 16px)`;
-
-    return probe.style.top;
-};
+/** The drawer's top: 16px under the status bar, `panned` px down the page. */
+const BELOW_STATUS_BAR = (panned: number) =>
+    `calc(${panned}px + env(safe-area-inset-top) + 16px)`;
 
 /** A visual viewport a phone's keyboard has shrunk by `keyboard` px. */
 function stubVisualViewport({

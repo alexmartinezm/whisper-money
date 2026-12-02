@@ -8,7 +8,15 @@ import {
     waitFor,
 } from '@testing-library/react';
 import { type ReactNode } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+    afterEach,
+    beforeEach,
+    describe,
+    expect,
+    it,
+    onTestFinished,
+    vi,
+} from 'vitest';
 import {
     trustedBlur,
     trustedClick,
@@ -251,6 +259,56 @@ describe('<UserWidget>', () => {
     });
 });
 
+/**
+ * Holds the timeouts set for `delay` ms until `elapse()` runs the ones still
+ * pending, as that delay passing would; every other timeout runs as usual.
+ * vitest's fake timers cannot be used here: they always build a fake `Date`
+ * on top of the real one, whose statics the widget runtime loaded in this
+ * file has frozen (harden-intrinsics.ts).
+ */
+function holdTimeouts(delay: number): { elapse: () => void } {
+    const realSetTimeout = globalThis.setTimeout as (
+        ...args: unknown[]
+    ) => unknown;
+    const realClearTimeout = globalThis.clearTimeout as (id: unknown) => void;
+    const held = new Map<object, () => void>();
+    const spies = [
+        vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+            handler: unknown,
+            ms?: number,
+            ...args: unknown[]
+        ) => {
+            if (ms !== delay || typeof handler !== 'function') {
+                return realSetTimeout(handler, ms, ...args);
+            }
+
+            const id = {};
+            held.set(id, () => handler(...args));
+
+            return id;
+        }) as unknown as typeof setTimeout),
+        vi.spyOn(globalThis, 'clearTimeout').mockImplementation(((
+            id: unknown,
+        ) => {
+            if (typeof id === 'object' && id !== null && held.delete(id)) {
+                return;
+            }
+
+            realClearTimeout(id);
+        }) as unknown as typeof clearTimeout),
+    ];
+
+    onTestFinished(() => spies.forEach((spy) => spy.mockRestore()));
+
+    return {
+        elapse: () => {
+            const due = [...held.values()];
+            held.clear();
+            due.forEach((run) => run());
+        },
+    };
+}
+
 describe('useUserWidgetsGate', () => {
     beforeEach(() => {
         pageProps(true);
@@ -275,9 +333,7 @@ describe('useUserWidgetsGate', () => {
     });
 
     it('marks the load before the widgets mount and clears it once they drew', () => {
-        // Timers only: the widget runtime loaded above froze the `Date` binding
-        // (harden-intrinsics.ts), which faking Date would have to replace.
-        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        const graceTimers = holdTimeouts(SETTLE_GRACE_MS);
         const { result } = renderHook(() => useUserWidgetsGate(['a', 'b']));
 
         expect(result.current.mode).toBe('run');
@@ -285,11 +341,11 @@ describe('useUserWidgetsGate', () => {
 
         const gate = result.current as { settle: (id: string) => void };
         act(() => gate.settle('a'));
-        act(() => vi.advanceTimersByTime(SETTLE_GRACE_MS));
+        act(() => graceTimers.elapse());
         expect(localStorage.getItem(LOADING_MARKER_KEY)).not.toBeNull();
 
         act(() => gate.settle('b'));
-        act(() => vi.advanceTimersByTime(SETTLE_GRACE_MS));
+        act(() => graceTimers.elapse());
         expect(localStorage.getItem(LOADING_MARKER_KEY)).toBeNull();
     });
 

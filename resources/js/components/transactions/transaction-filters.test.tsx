@@ -17,7 +17,7 @@ import {
     within,
 } from '@testing-library/react';
 import axios from 'axios';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { TransactionFilters } from './transaction-filters';
 
 // The phone's bar and filters sheet; the desktop chips toolbar has its own tests.
@@ -66,6 +66,11 @@ const october: Partial<FiltersType> = {
     dateTo: toLocalDate('2026-10-31'),
 };
 
+type CountMatching = (
+    filters: FiltersType,
+    signal: AbortSignal,
+) => Promise<number>;
+
 function renderFilters(
     filters: Partial<FiltersType> = {},
     {
@@ -73,14 +78,14 @@ function renderFilters(
         labels = [],
         hideAccountFilter = false,
         enableSavedFilters = false,
-        countMatching = vi.fn().mockResolvedValue(21),
+        countMatching = vi.fn<CountMatching>().mockResolvedValue(21),
         facets = FILTER_FACETS,
     }: {
         categories?: Category[];
         labels?: Label[];
         hideAccountFilter?: boolean;
         enableSavedFilters?: boolean;
-        countMatching?: ReturnType<typeof vi.fn>;
+        countMatching?: Mock<CountMatching>;
         facets?: readonly FilterFacet[];
     } = {},
 ) {
@@ -193,7 +198,11 @@ describe('TransactionFilters phone sheet', () => {
     it('reads "See transactions" while the count is on its way', () => {
         renderFilters(
             {},
-            { countMatching: vi.fn(() => new Promise(() => {})) },
+            {
+                countMatching: vi.fn<CountMatching>(
+                    () => new Promise(() => {}),
+                ),
+            },
         );
         openSheet();
 
