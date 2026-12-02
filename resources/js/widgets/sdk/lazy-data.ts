@@ -7,10 +7,7 @@ import { readEntries, readList, REFUSED, type Reader } from './widget-input';
 
 /** One endpoint param a `load()` reads with, as the SDK copied it. */
 export type LazyParamValue =
-    | string
-    | number
-    | boolean
-    | readonly (string | number)[];
+    string | number | boolean | readonly (string | number)[];
 
 /**
  * The endpoint params a `load()` reads with over the manifest's own: the

@@ -24,8 +24,7 @@ export function categoryTrackingOptions(
         (category) => {
             const colorClasses = getCategoryColorClasses(category.color);
             const IconComponent = Icons[category.icon as keyof typeof Icons] as
-                | Icons.LucideIcon
-                | undefined;
+                Icons.LucideIcon | undefined;
 
             return {
                 value: category.id,

@@ -124,8 +124,7 @@ async function read(
     );
     const body = (await response.json().catch(() => null)) as unknown;
     const answer = (response.ok ? body : { status: response.status, body }) as
-        | (WidgetCallAnswer & { revision?: unknown })
-        | null;
+        (WidgetCallAnswer & { revision?: unknown }) | null;
 
     if (response.ok && answer !== null && answer.revision !== revision) {
         throw new ReadFailure(

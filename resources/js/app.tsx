@@ -143,8 +143,7 @@ createInertiaApp({
     setup({ el, App, props }) {
         const root = createRoot(el);
         const initialPageProps = props.initialPage?.props as
-            | Partial<SharedData>
-            | undefined;
+            Partial<SharedData> | undefined;
         const initialUser = initialPageProps?.auth?.user ?? null;
         const initialIsAuthenticated = Boolean(initialUser);
         const hasEncryptionSetup =
@@ -193,8 +192,7 @@ createInertiaApp({
         router.on('navigate', (event) => {
             const pageProps = event.detail.page.props as unknown as SharedData;
             const translations = pageProps?.translations as
-                | Record<string, string>
-                | undefined;
+                Record<string, string> | undefined;
 
             if (translations !== undefined) {
                 setTranslations(translations);

@@ -16,21 +16,15 @@ const dbMock = vi.hoisted(() => ({
 }));
 
 const axiosMock = vi.hoisted(() => ({
-    delete: vi.fn(
-        async (): Promise<{ data: Record<string, unknown> }> => ({
-            data: {},
-        }),
-    ),
-    post: vi.fn(
-        async (): Promise<{ data: Record<string, unknown> }> => ({
-            data: {},
-        }),
-    ),
-    patch: vi.fn(
-        async (): Promise<{ data: Record<string, unknown> }> => ({
-            data: { updated_count: 2 },
-        }),
-    ),
+    delete: vi.fn(async (): Promise<{ data: Record<string, unknown> }> => ({
+        data: {},
+    })),
+    post: vi.fn(async (): Promise<{ data: Record<string, unknown> }> => ({
+        data: {},
+    })),
+    patch: vi.fn(async (): Promise<{ data: Record<string, unknown> }> => ({
+        data: { updated_count: 2 },
+    })),
 }));
 
 // Keep the real withDb (reads globalThis live); swap only the Dexie-backed db.

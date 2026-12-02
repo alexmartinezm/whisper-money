@@ -523,9 +523,9 @@ export function ForecastPlanTable({
     const columns = useMemo<ColumnDef<PlanRow>[]>(
         () => [
             { id: 'concept' },
-            ...forecast.months.map(
-                (column): ColumnDef<PlanRow> => ({ id: column.month }),
-            ),
+            ...forecast.months.map((column): ColumnDef<PlanRow> => ({
+                id: column.month,
+            })),
         ],
         [forecast.months],
     );

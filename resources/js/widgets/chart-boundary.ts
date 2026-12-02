@@ -85,11 +85,7 @@ const ELEMENT_TYPE: unknown = ownDataValue(createElement(Fragment), '$$typeof');
  * - `legendText`: `Legend`'s `formatter`; the item's text.
  */
 export type FunctionTreatment =
-    | 'key'
-    | 'tickText'
-    | 'tooltipValue'
-    | 'tooltipLabel'
-    | 'legendText';
+    'key' | 'tickText' | 'tooltipValue' | 'tooltipLabel' | 'legendText';
 
 /**
  * The treatment of every prop of kind `dataKey` or `formatter`, by component.
