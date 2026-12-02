@@ -25,6 +25,7 @@ import {
     type TreeGuide,
     treeGuides,
 } from '@/lib/category-tree';
+import * as Icons from '@/lib/lucide-icons';
 import { cn } from '@/lib/utils';
 import {
     type Category,
@@ -32,7 +33,6 @@ import {
     getCategoryTintClasses,
 } from '@/types/category';
 import { __ } from '@/utils/i18n';
-import * as Icons from 'lucide-react';
 import {
     Check,
     ChevronsUpDown,

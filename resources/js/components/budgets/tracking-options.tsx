@@ -1,6 +1,7 @@
 import { LabelIcon } from '@/components/shared/label-icon';
 import { type MultiSelectOption } from '@/components/ui/multi-select';
 import { buildCategoryTree, flattenCategoryTree } from '@/lib/category-tree';
+import * as Icons from '@/lib/lucide-icons';
 import { cn } from '@/lib/utils';
 import { getCategoryColorClasses, type Category } from '@/types/category';
 import {
@@ -8,7 +9,6 @@ import {
     isArchivedLabel,
     type Label,
 } from '@/types/label';
-import * as Icons from 'lucide-react';
 
 /**
  * The tracking pickers shared by the create and edit budget dialogs.

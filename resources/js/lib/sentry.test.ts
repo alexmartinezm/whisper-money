@@ -8,6 +8,9 @@ import {
     isOutlookSafeLinksNoise,
     isPostMessageDataCloneNoise,
     isSafariCashbackExtensionNoise,
+    SENTRY_COLLECTION_OPTIONS,
+    SENTRY_DATA_COLLECTION,
+    SENTRY_SESSION_LIFECYCLE,
 } from './sentry';
 
 function exceptionEvent(type: string, value: string): Event {
@@ -639,5 +642,35 @@ describe('isLocalHostname', () => {
         '192.168.1.10',
     ])('reports from %s', (hostname) => {
         expect(isLocalHostname(hostname)).toBe(false);
+    });
+});
+
+describe('what the browser SDK collects', () => {
+    it('sets every data collection key, collecting only what 10.x did', () => {
+        expect(SENTRY_DATA_COLLECTION).toStrictEqual({
+            userInfo: true,
+            httpHeaders: { request: true, response: false },
+            urlQueryParams: true,
+            cookies: false,
+            httpBodies: [],
+            graphQL: { document: false, variables: false },
+            genAI: { inputs: false, outputs: false },
+            mcp: { inputs: false, outputs: false },
+            databaseQueryData: false,
+            queues: false,
+            stackFrameVariables: false,
+        });
+    });
+
+    it('attaches no synthetic stack trace and keeps client reports', () => {
+        expect(SENTRY_COLLECTION_OPTIONS).toStrictEqual({
+            dataCollection: SENTRY_DATA_COLLECTION,
+            attachStacktrace: false,
+            sendClientReports: true,
+        });
+    });
+
+    it('starts a session on page load and on every navigation', () => {
+        expect(SENTRY_SESSION_LIFECYCLE).toBe('route');
     });
 });

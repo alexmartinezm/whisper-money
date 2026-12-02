@@ -41,6 +41,8 @@ import {
     isPostMessageDataCloneNoise,
     isSafariCashbackExtensionNoise,
     isUnattendedRequestNoise,
+    SENTRY_COLLECTION_OPTIONS,
+    SENTRY_SESSION_LIFECYCLE,
 } from './lib/sentry';
 import { installSessionExpiryRecovery } from './lib/session-expiry-recovery';
 import { trackUnattendedRequests } from './lib/unattended-requests';
@@ -57,9 +59,15 @@ installFailedNavigationToast();
 Sentry.init({
     dsn: import.meta.env.SENTRY_LARAVEL_DSN,
     environment: import.meta.env.MODE,
-    integrations: [],
+    // An array keeps every default integration; this one only pins when
+    // sessions start (lib/sentry.ts).
+    integrations: [
+        Sentry.browserSessionIntegration({
+            lifecycle: SENTRY_SESSION_LIFECYCLE,
+        }),
+    ],
     tracesSampleRate: 0,
-    sendDefaultPii: true,
+    ...SENTRY_COLLECTION_OPTIONS,
     beforeSend(event) {
         if (
             isChunkLoadErrorEvent(event) ||
