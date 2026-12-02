@@ -38,6 +38,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Laravel\Ai\Exceptions\ProviderConnectionException;
 use Laravel\Ai\Exceptions\ProviderOverloadedException;
 use Laravel\Mcp\Server\Testing\TestResponse as McpTestResponse;
 use Laravel\Passport\Client;
@@ -86,7 +87,10 @@ const ANIMATIONS_SETTLED = "document.getAnimations().every(a => a.playState !== 
 
 dataset('transient provider failures', [
     'provider overloaded' => fn (): Throwable => ProviderOverloadedException::forProvider('gemini'),
-    'provider unreachable' => fn (): Throwable => new ConnectionException(
+    'provider unreachable' => fn (): Throwable => ProviderConnectionException::forProvider('gemini', previous: new ConnectionException(
+        'cURL error 6: Could not resolve host: generativelanguage.googleapis.com',
+    )),
+    'http client unreachable' => fn (): Throwable => new ConnectionException(
         'cURL error 6: Could not resolve host: generativelanguage.googleapis.com',
     ),
 ]);
