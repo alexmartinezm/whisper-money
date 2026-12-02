@@ -1,13 +1,9 @@
 import { PrivacyModeProvider } from '@/contexts/privacy-mode-context';
 import { type RowSelectionMode } from '@/hooks/use-mobile-selection-mode';
+import { type AppColumnDef, appTableOptions } from '@/lib/table-features';
 import { summarizeDay } from '@/lib/transaction-day-groups';
 import { type DecryptedTransaction } from '@/types/transaction';
-import {
-    type ColumnDef,
-    getCoreRowModel,
-    type RowSelectionState,
-    useReactTable,
-} from '@tanstack/react-table';
+import { type RowSelectionState, useTable } from '@tanstack/react-table';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -71,7 +67,7 @@ const TRANSACTIONS = [
     },
 ] as unknown as DecryptedTransaction[];
 
-const COLUMNS: ColumnDef<DecryptedTransaction>[] = [
+const COLUMNS: AppColumnDef<DecryptedTransaction>[] = [
     { id: 'select', cell: () => null },
     {
         id: 'description',
@@ -107,11 +103,11 @@ function TransactionsList({
     data?: DecryptedTransaction[];
 }) {
     const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
-    const table = useReactTable({
+    const table = useTable({
+        ...appTableOptions,
         data,
         columns: COLUMNS,
         getRowId: (row) => row.id,
-        getCoreRowModel: getCoreRowModel(),
         onRowSelectionChange: setRowSelection,
         state: { rowSelection },
     });

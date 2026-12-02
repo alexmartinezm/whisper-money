@@ -18,6 +18,7 @@ import { useStoredColumnVisibility } from '@/hooks/use-stored-column-visibility'
 import { useTransactionBulkActions } from '@/hooks/use-transaction-bulk-actions';
 import { useTransactionRowEditing } from '@/hooks/use-transaction-row-editing';
 import { PHONE_INSET } from '@/lib/compact-list-style';
+import { type AppRow, appTableOptions } from '@/lib/table-features';
 import { type SharedData } from '@/types';
 import {
     type Account,
@@ -37,11 +38,8 @@ import { __ } from '@/utils/i18n';
 import { usePage } from '@inertiajs/react';
 import {
     type ColumnFiltersState,
-    getCoreRowModel,
-    getFilteredRowModel,
-    type Row,
     type RowSelectionState,
-    useReactTable,
+    useTable,
 } from '@tanstack/react-table';
 import { type VirtualItem, type Virtualizer } from '@tanstack/react-virtual';
 import {
@@ -321,13 +319,12 @@ export function TransactionTable({
         markOf,
     ]);
 
-    const table = useReactTable({
+    const table = useTable({
+        ...appTableOptions,
         data: source.rows,
         columns,
         onColumnFiltersChange: setColumnFilters,
         getRowId: (row) => row.id.toString(),
-        getCoreRowModel: getCoreRowModel(),
-        getFilteredRowModel: getFilteredRowModel(),
         onColumnVisibilityChange: setColumnVisibility,
         onRowSelectionChange: setRowSelection,
         enableRowSelection: true,
@@ -340,7 +337,7 @@ export function TransactionTable({
 
     const renderTransactionRow = useCallback(
         (
-            row: Row<DecryptedTransaction>,
+            row: AppRow<DecryptedTransaction>,
             virtualRow: VirtualItem,
             rowVirtualizer: Virtualizer<HTMLDivElement, Element>,
         ) => (
