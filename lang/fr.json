@@ -3372,5 +3372,10 @@
     "My share of this account (%)": "Ma part de ce compte (%)",
     "For accounts you share with someone else. Income and expenses only count towards your figures by this percentage. Changing it also rewrites what this account has already spent in your budgets, past periods included.": "Pour les comptes que vous partagez avec quelqu’un d’autre. Les revenus et les dépenses ne comptent dans vos chiffres qu’à hauteur de ce pourcentage. Le modifier réécrit aussi ce que ce compte a déjà dépensé dans vos budgets, périodes passées comprises.",
     "Apply it to the balance too, so only my share counts towards net worth": "L’appliquer aussi au solde, pour que seule ma part compte dans le patrimoine net",
-    "Enter the full amount held in the account. You own :percentage% of it, and that is the share shown everywhere else.": "Saisissez le montant total détenu sur le compte. Vous en possédez :percentage %, et c’est cette part qui s’affiche partout ailleurs."
+    "Enter the full amount held in the account. You own :percentage% of it, and that is the share shown everywhere else.": "Saisissez le montant total détenu sur le compte. Vous en possédez :percentage %, et c’est cette part qui s’affiche partout ailleurs.",
+    "1 transaction selected": "1 transaction sélectionnée",
+    ":count transactions selected": ":count transactions sélectionnées",
+    "No results": "Aucun résultat",
+    "No category matches “:query”": "Aucune catégorie ne correspond à « :query »",
+    "Clear search": "Effacer la recherche"
 }

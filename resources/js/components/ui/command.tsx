@@ -1,8 +1,9 @@
 import * as React from "react"
 import { Command as CommandPrimitive } from "cmdk"
-import { SearchIcon } from "lucide-react"
+import { CircleX, SearchIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { __ } from "@/utils/i18n"
 import {
   Dialog,
   DialogContent,
@@ -58,10 +59,18 @@ function CommandDialog({
   )
 }
 
+/**
+ * The search field of a `Command`. Given `onClear`, it shows a button that
+ * empties it while it has text, and keeps the field focused (so a phone's
+ * keyboard stays up).
+ */
 function CommandInput({
   className,
+  onClear,
   ...props
-}: React.ComponentProps<typeof CommandPrimitive.Input>) {
+}: React.ComponentProps<typeof CommandPrimitive.Input> & {
+  onClear?: () => void
+}) {
   return (
     <div
       data-slot="command-input-wrapper"
@@ -76,6 +85,18 @@ function CommandInput({
         )}
         {...props}
       />
+      {onClear && props.value ? (
+        <button
+          type="button"
+          aria-label={__("Clear search")}
+          // Keeps the focus, and the keyboard, on the field.
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={onClear}
+          className="text-muted-foreground -mr-1.5 flex size-8 shrink-0 items-center justify-center rounded-full"
+        >
+          <CircleX className="size-[18px]" />
+        </button>
+      ) : null}
     </div>
   )
 }
