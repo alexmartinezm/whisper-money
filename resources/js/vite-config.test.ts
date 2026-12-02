@@ -29,6 +29,13 @@ vi.mock('@tailwindcss/vite', () => ({
 }));
 vi.mock('@vitejs/plugin-react', () => ({
     default: () => ({ name: 'react-stub' }),
+    reactCompilerPreset: () => ({ name: 'react-compiler-preset-stub' }),
+}));
+vi.mock('@rolldown/plugin-babel', () => ({
+    default: (options: Record<string, unknown>) => ({
+        name: 'babel-stub',
+        options,
+    }),
 }));
 
 const SENTRY_VARIABLES = [
@@ -62,6 +69,36 @@ function stubUploadEnvironment(): void {
     vi.stubEnv('SENTRY_ORG', 'my-org');
     vi.stubEnv('SENTRY_PROJECT', 'my-project');
 }
+
+describe('vite.config.ts build pipeline', () => {
+    beforeEach(() => {
+        SENTRY_VARIABLES.forEach((name) => vi.stubEnv(name, ''));
+    });
+
+    afterEach(() => {
+        vi.unstubAllEnvs();
+    });
+
+    it('runs the React Compiler through Babel', async () => {
+        const config = await loadConfig();
+
+        expect(config.plugins).toContainEqual({
+            name: 'babel-stub',
+            options: { presets: [{ name: 'react-compiler-preset-stub' }] },
+        });
+    });
+
+    it("keeps Vite 7's browser target floor", async () => {
+        const config = await loadConfig();
+
+        expect(config.build?.target).toEqual([
+            'chrome107',
+            'edge107',
+            'firefox104',
+            'safari16',
+        ]);
+    });
+});
 
 describe('vite.config.ts and Sentry source maps', () => {
     let warn: MockInstance;
