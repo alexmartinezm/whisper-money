@@ -1,4 +1,6 @@
 import {
+    brokerCashAccountId,
+    brokerCurrency,
     unknownBroker,
     type BrokerImport,
 } from '@/lib/broker-imports/broker-import';
@@ -14,6 +16,7 @@ import {
     MyInvestorSecuritiesPreview,
     MyInvestorSecuritiesSummaryStrip,
 } from './import-step-broker-myinvestor';
+import { BrokerWarning } from './import-step-broker-parts';
 import {
     ImportStepBrokerTradeRepublic,
     TradeRepublicFileNotice,
@@ -83,6 +86,39 @@ export function BrokerFileNotice({ broker }: { broker: BrokerImport }) {
         default:
             return unknownBroker(broker);
     }
+}
+
+/**
+ * Says the account picked on the first step is kept in another currency than
+ * the file, so the file's movements go elsewhere. Nothing for a file with no
+ * cash side, or when the account picked is the one the plan uses.
+ */
+export function BrokerCurrencyNotice({
+    broker,
+    pickedAccount,
+}: {
+    broker: BrokerImport;
+    pickedAccount: Account | null;
+}) {
+    const fileCurrency = brokerCurrency(broker);
+
+    if (
+        !pickedAccount ||
+        broker.kind === 'myinvestor_securities' ||
+        pickedAccount.currency_code === fileCurrency ||
+        brokerCashAccountId(broker) === pickedAccount.id
+    ) {
+        return null;
+    }
+
+    return (
+        <BrokerWarning>
+            {__(
+                'The account you picked is kept in :account and this file is in :file, so its movements go to another account. You choose which on the next step.',
+                { account: pickedAccount.currency_code, file: fileCurrency },
+            )}
+        </BrokerWarning>
+    );
 }
 
 /** The strip the preview opens with for a broker file. */

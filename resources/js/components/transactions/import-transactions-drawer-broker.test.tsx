@@ -20,6 +20,7 @@ const {
     fetchColumnSuggestions,
     loadBrokerLinks,
     saveBrokerLink,
+    ordersCheck,
 } = vi.hoisted(() => ({
     create: vi.fn(),
     checkDuplicates: vi.fn(),
@@ -27,7 +28,23 @@ const {
     fetchColumnSuggestions: vi.fn(async () => null),
     loadBrokerLinks: vi.fn(),
     saveBrokerLink: vi.fn(),
+    ordersCheck: vi.fn(),
 }));
+
+// The real check, behind a mock so one test can hold a file's check back.
+vi.mock('@/lib/broker-imports/myinvestor-orders', async (importOriginal) => {
+    const actual =
+        await importOriginal<
+            typeof import('@/lib/broker-imports/myinvestor-orders')
+        >();
+
+    return {
+        ...actual,
+        isMyInvestorOrdersFile: ordersCheck.mockImplementation(
+            actual.isMyInvestorOrdersFile,
+        ),
+    };
+});
 
 // A broker file is read in the browser and never described to the AI: the
 // suggestion is on here so a request for one would be seen.
@@ -544,6 +561,63 @@ describe('ImportTransactionsDrawer with broker imports on', () => {
             expect(
                 screen.queryByText(/can be imported without an account/),
             ).toBeNull();
+        });
+
+        it('whose orders check ends after another file was picked leaves that file alone', async () => {
+            let settle: (isOrdersList: boolean) => void = () => {};
+            ordersCheck.mockImplementationOnce(
+                () =>
+                    new Promise<boolean>((resolve) => {
+                        settle = resolve;
+                    }),
+            );
+            renderDrawer([]);
+
+            fireEvent.click(
+                await screen.findByText("Upload the file and we'll create it"),
+            );
+            upload(
+                'bank.csv',
+                new File(['Date,Amount\n2026-01-01,10\n'], 'bank.csv'),
+            );
+            await waitFor(() => expect(ordersCheck).toHaveBeenCalled());
+
+            upload('trade-republic-sample.csv');
+            await screen.findByText('This is a Trade Republic export');
+            await act(async () => settle(false));
+
+            expect(
+                screen.getByText('This is a Trade Republic export'),
+            ).not.toBeNull();
+            expect(
+                screen.queryByText(/can be imported without an account/),
+            ).toBeNull();
+        });
+    });
+
+    describe('a file kept in another currency than the account picked', () => {
+        const notice = /kept in USD and this file is in EUR/;
+
+        it('says the movements go to another account', async () => {
+            renderDrawer([testAccount({ id: 'usd', currency_code: 'USD' })]);
+
+            fireEvent.click(await screen.findByRole('radio'));
+            fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+            upload('trade-republic-sample.csv');
+            await screen.findByText('This is a Trade Republic export');
+
+            expect(screen.getByText(notice)).not.toBeNull();
+        });
+
+        it('says nothing when the account is in the file’s currency', async () => {
+            renderDrawer([checking]);
+
+            fireEvent.click(await screen.findByRole('radio'));
+            fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+            upload('trade-republic-sample.csv');
+            await screen.findByText('This is a Trade Republic export');
+
+            expect(screen.queryByText(notice)).toBeNull();
         });
     });
 

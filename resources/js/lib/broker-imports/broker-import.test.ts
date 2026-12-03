@@ -81,6 +81,19 @@ describe('withBrokerCashAccount', () => {
             kind: 'create',
         });
     });
+
+    it('keeps the account the cash already goes to when one in dollars is picked', async () => {
+        const accounts = [euros, dollars];
+        const toEuros = withBrokerCashAccount(
+            await readTradeRepublic(),
+            euros.id,
+            accounts,
+        );
+
+        expect(withBrokerCashAccount(toEuros, dollars.id, accounts)).toBe(
+            toEuros,
+        );
+    });
 });
 
 const RUN_OPTIONS = {

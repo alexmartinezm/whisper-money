@@ -64,6 +64,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ImportStepAccount } from './import-step-account';
 import {
+    BrokerCurrencyNotice,
     BrokerFileNotice,
     BrokerImportSummary,
     BrokerPortfolioPreview,
@@ -325,6 +326,12 @@ export function ImportTransactionsDrawer({
                 setState(withoutFile);
             }
 
+            return true;
+        }
+
+        // The orders check read the file once more: another file may have
+        // been picked meanwhile, and this one must not be mapped over it.
+        if (read !== brokerRead.current) {
             return true;
         }
 
@@ -922,7 +929,17 @@ export function ImportTransactionsDrawer({
                         }}
                         onBack={() => moveToStep(ImportStep.SelectAccount)}
                         showBackButton={!wasSingleAccountAutoSelected}
-                        notice={broker && <BrokerFileNotice broker={broker} />}
+                        notice={
+                            broker && (
+                                <>
+                                    <BrokerFileNotice broker={broker} />
+                                    <BrokerCurrencyNotice
+                                        broker={broker}
+                                        pickedAccount={selectedAccount}
+                                    />
+                                </>
+                            )
+                        }
                     />
                 );
 

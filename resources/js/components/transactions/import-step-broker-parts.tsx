@@ -113,7 +113,9 @@ export function AccountSelect<Choice extends PortfolioChoice>({
                 <SelectTrigger id={id}>
                     <SelectValue />
                 </SelectTrigger>
-                <SelectContent>
+                {/* Rendered in a portal, outside the drawer's own
+                    ph-no-capture: the options are account names. */}
+                <SelectContent className="ph-no-capture">
                     {accounts.map((account) => (
                         <SelectItem key={account.id} value={account.id}>
                             {accountLabel(account)}

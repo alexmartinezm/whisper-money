@@ -1,4 +1,5 @@
 import {
+    cashAccountOptions,
     chosenAccountId,
     isBankConnected,
 } from '@/lib/broker-imports/broker-accounts';
@@ -257,16 +258,34 @@ export function brokerImportsPortfolioOnly(
 }
 
 /**
+ * Whether the file's cash can go to the account: one that takes transactions
+ * and is kept in the file's currency.
+ */
+export function brokerCashCanGoTo(
+    broker: BrokerImport,
+    accountId: UUID,
+    accounts: Account[],
+): boolean {
+    return cashAccountOptions(accounts, brokerCurrency(broker)).some(
+        (account) => account.id === accountId,
+    );
+}
+
+/**
  * The import with its transactions going to an account picked elsewhere.
- * The pick goes through the same rules as the first read of the file: an
- * account the cash cannot go to, such as one in another currency, leaves the
- * cash where those rules send it instead.
+ * An account the cash cannot go to, such as one in another currency, changes
+ * nothing: the cash stays where the plan already sends it, so a remembered
+ * or chosen account is not traded for a new one.
  */
 export function withBrokerCashAccount(
     broker: BrokerImport,
     accountId: UUID,
     accounts: Account[],
 ): BrokerImport {
+    if (!brokerCashCanGoTo(broker, accountId, accounts)) {
+        return broker;
+    }
+
     switch (broker.kind) {
         case 'trade_republic':
             return {
