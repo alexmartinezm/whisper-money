@@ -41,18 +41,11 @@ it('reads months that hold up even in the worst case as fine', function () {
     expect((new ForecastAlertEvaluator)->evaluate([alertMonth('2026-12', 5000, 100)], 0)['level'])->toBe('ok');
 });
 
-it('counts the months with a strong problem', function () {
-    $months = [alertMonth('2026-12', -1, -1), alertMonth('2027-01', 100, -50), alertMonth('2027-02', 400, 400)];
-
-    expect((new ForecastAlertEvaluator)->strongCount($months, 0))->toBe(1)
-        ->and((new ForecastAlertEvaluator)->strongCount($months, 500))->toBe(3);
-});
-
 it('never warns without a threshold', function () {
     $months = [alertMonth('2026-12', -90000, -95000)];
 
     expect((new ForecastAlertEvaluator)->evaluate($months, null)['level'])->toBe('ok')
-        ->and((new ForecastAlertEvaluator)->strongCount($months, null))->toBe(0);
+        ->and((new ForecastAlertEvaluator)->levelOf($months[0], null))->toBeNull();
 });
 
 it('holds an account to its wanted minimum, else to zero, except a card or a loan, which live below zero', function (AccountType $type, ?int $minimum, ?int $threshold) {

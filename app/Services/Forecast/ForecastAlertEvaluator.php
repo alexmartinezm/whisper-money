@@ -73,16 +73,6 @@ class ForecastAlertEvaluator
     }
 
     /**
-     * How many of the months are a strong problem.
-     *
-     * @param  list<array<string, int|string|null>>  $months
-     */
-    public function strongCount(array $months, ?int $threshold): int
-    {
-        return $threshold === null ? 0 : count(array_filter($months, fn (array $month): bool => $this->isStrong($month, $threshold)));
-    }
-
-    /**
      * @param  array<string, int|string|null>  $month
      */
     private function isStrong(array $month, int $threshold): bool

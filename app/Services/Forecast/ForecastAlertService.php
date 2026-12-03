@@ -134,15 +134,13 @@ class ForecastAlertService
         $key = (string) $month['month'];
 
         if ($level === ForecastAlertLevel::Soft) {
-            // Still at or above zero at its lowest: it is the wanted minimum
-            // the balance falls under, not zero.
-            return new ForecastAlertFinding($accountId, $key, $level, (int) $month['pessimisticMin'] >= 0);
+            return new ForecastAlertFinding($accountId, $key, $level);
         }
 
         $lowest = (int) $month['min'];
         $lowestOn = $month['minDate'] === null ? null : (string) $month['minDate'];
 
-        return new ForecastAlertFinding($accountId, $key, $level, $lowest >= 0, $lowest, $lowestOn, $this->causes->for($plan, $accountId, $key));
+        return new ForecastAlertFinding($accountId, $key, $level, $lowest, $lowestOn, $this->causes->for($plan, $accountId, $key));
     }
 
     /**
