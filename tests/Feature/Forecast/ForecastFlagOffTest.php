@@ -23,7 +23,6 @@ use App\Models\ForecastSnapshot;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\Forecast\ForecastAudience;
-use App\Services\Forecast\ForecastCalendar;
 use App\Services\Forecast\RecurringCharges;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Events\CallQueuedListener;
@@ -283,12 +282,12 @@ describe('the weekly count of new suggestions in forecast:refresh', function () 
     it('counts nothing, caches nothing and resolves the flag for nobody without it, at the weekly hour', function () {
         [$user, $account] = forecastFlagOffOwner();
         // Without events the matching listener stays out of it, and nothing fills the space in: name it.
+        // Since #1432 only yearly payments are suggested: a home insurance every June.
         Transaction::withoutEvents(function () use ($account): void {
-            for ($month = 0; $month < 12; $month++) {
-                forecastCharge($account, ForecastCalendar::addMonths('2025-12-01', $month), -85000, 'ALQUILER PISO CENTRO', attributes: ['space_id' => $account->space_id]);
-            }
+            forecastCharge($account, '2025-06-10', -32000, 'MAPFRE SEGURO HOGAR POLIZA', attributes: ['space_id' => $account->space_id]);
+            forecastCharge($account, '2026-06-08', -34500, 'MAPFRE SEGURO HOGAR POLIZA', attributes: ['space_id' => $account->space_id]);
         });
-        $key = "forecast:new-suggestions:{$user->id}:{$user->activeSpace()->id}";
+        $key = "forecast:new-yearly-suggestions:{$user->id}:{$user->activeSpace()->id}";
         // Monday 06:10 in Madrid: the run where the weekly steps go.
         $this->travelTo('2026-11-30 05:10:00');
 
@@ -488,7 +487,7 @@ describe('every forecast route', function () {
             // The charge the card drops and keeps.
             'key' => $gym->key,
             // The review's answers: a yearly payment typed in.
-            'lines' => [], 'dismissed' => [],
+            'annual' => [], 'dismissed' => [],
             'manual' => [['name' => 'IBI', 'amount' => -48000, 'month' => 4, 'accountId' => $account->id, 'frequency' => 'yearly']],
         ];
         $send = function (bool $flagOn) use ($user, $bindings, $body): void {

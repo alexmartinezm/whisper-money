@@ -17,9 +17,6 @@ use App\Models\ForecastReviewCompletion;
 use App\Models\Space;
 use App\Models\Transaction;
 use App\Models\User;
-use App\Services\Forecast\ForecastCalendar;
-use App\Services\Forecast\ForecastDailySpend;
-use App\Services\Forecast\ForecastMatcher;
 use App\Services\Forecast\ForecastPlanBuilder;
 use App\Services\Forecast\ForecastReviewPresenter;
 use App\Services\Forecast\ForecastSuggestionCount;
@@ -281,8 +278,8 @@ describe('step 1: how next month is estimated', function () {
         expect(reviewRows(reviewData($this->user), 'expenses'))->toBe([['Housing', 85000, 'median'], ['Leisure', 0, 'adjustment']]);
     });
 
-    it('shows a user without Pro next month too', function () {
-        $free = User::factory()->onboarded()->paywallSeen()->create(['currency_code' => 'EUR']);
+    it('shows a user without a subscription next month too (sync adaptation)', function () {
+        $free = User::factory()->onboarded()->create(['currency_code' => 'EUR', 'paywall_seen_at' => now()]);
         Feature::for($free)->activate(Forecast::class);
         $account = Account::factory()->create(['type' => AccountType::Checking, 'user_id' => $free->id, 'currency_code' => 'EUR']);
         forecastMonthlyCharges($account, '2026-08-01', 3, -85000, 'ALQUILER', forecastExpenseCategory($free, name: 'Housing'));
@@ -294,7 +291,7 @@ describe('step 1: how next month is estimated', function () {
     });
 
     it('sends nothing to estimate without an account', function () {
-        $empty = User::factory()->onboarded()->paywallSeen()->create();
+        $empty = User::factory()->onboarded()->create(['paywall_seen_at' => now()]);
 
         expect(reviewData($empty))->toMatchArray(['estimates' => null, 'uncategorized' => null, 'annual' => [], 'accounts' => []]);
     });
@@ -306,7 +303,7 @@ describe('the uncategorized notice', function () {
      * without one in each of August, September and October.
      */
     beforeEach(function () {
-        $this->solo = User::factory()->onboarded()->paywallSeen()->create(['currency_code' => 'EUR']);
+        $this->solo = User::factory()->onboarded()->create(['currency_code' => 'EUR', 'paywall_seen_at' => now()]);
         $this->soloAccount = Account::factory()->create(['type' => AccountType::Checking, 'user_id' => $this->solo->id, 'currency_code' => 'EUR']);
         $this->spend = function (int $categorized, int $uncategorized): void {
             $groceries = forecastExpenseCategory($this->solo, name: 'Groceries');
@@ -561,93 +558,80 @@ describe('the count of new suggestions', function () {
 /*
  * Upstream has no data encrypted on the device; this instance may (sync
  * adaptation). A charge whose description is still encrypted
- * (`description_iv`) is read as having none, so its suggestion has an empty
- * name and is recognised by amount and day; an account whose name is still
- * encrypted (`name_iv`) is sent with an empty name. The review labels both,
- * and confirming stores nothing derived from the ciphertext.
+ * (`description_iv`) is read as having none: a yearly suggestion needs a
+ * fingerprint, so such a charge is only suggested when the bank gave a
+ * creditor name, and is named after it. An account whose name is still
+ * encrypted (`name_iv`) is sent with an empty name, which the review labels.
+ * Confirming stores nothing derived from the ciphertext.
  */
 describe('data encrypted on the device (sync adaptation)', function () {
     /**
-     * A gym charged on the 20th for the last 12 months, each description
+     * A gym's yearly fee, charged in October 2025 and 2026, each description
      * encrypted with its own IV, so each ciphertext differs.
      *
-     * @return list<Transaction>
+     * @param  array<string, mixed>  $attributes
      */
-    function reviewEncryptedGym(Account $account): array
+    function reviewEncryptedYearlyFee(Account $account, array $attributes = []): void
     {
-        $charges = [];
-
-        for ($month = 0; $month < 12; $month++) {
-            $date = ForecastCalendar::addMonths('2025-11-20', $month);
-            $charges[] = forecastCharge($account, $date, -4500, "U2FsdGVkX1+cipherGym{$month}==", attributes: ['description_iv' => "iv-gym-{$month}", 'creditor_name' => null]);
+        foreach (['2025-10-20' => -24000, '2026-10-19' => -25000] as $date => $amount) {
+            forecastCharge($account, $date, $amount, "U2FsdGVkX1+cipherGym{$date}==", attributes: ['description_iv' => "iv-{$amount}", 'creditor_name' => null, ...$attributes]);
         }
-
-        return $charges;
     }
 
-    it('sends no ciphertext: an encrypted charge has no name and an encrypted account an empty one', function () {
+    it('sends no ciphertext: an encrypted account has an empty name everywhere the review names it', function () {
         $this->checking->update(['name' => 'U2FsdGVkX1+cipherChecking==', 'name_iv' => 'iv-checking', 'encrypted' => true]);
-        reviewEncryptedGym($this->checking);
 
         $review = reviewData($this->user);
-        $gym = collect($review['recurring'])->firstWhere('amount', -4500);
 
-        expect($gym)->not->toBeNull()
-            ->and($gym['name'])->toBe('')
-            ->and($gym['mergeable'])->toBeFalse()
-            ->and($gym['accountName'])->toBe('')
-            ->and(collect($review['accounts'])->firstWhere('id', $this->checking->id)['name'])->toBe('')
+        expect(collect($review['accounts'])->firstWhere('id', $this->checking->id)['name'])->toBe('')
+            ->and($review['annual'][0]['accountName'])->toBe('')
+            ->and(collect([...$review['estimates']['income'], ...$review['estimates']['expenses']])->pluck('accountName')->unique()->all())->toBe([''])
+            ->and($review['estimates']['transfers'][0]['fromAccountName'])->toBe('')
             ->and(json_encode($review))->not->toContain('cipher');
     });
 
-    it('sends an empty name for the other side of a transfer to an account with an encrypted name', function () {
+    it('sends an empty name for the other side of a usual transfer to an account with an encrypted name', function () {
         $this->savings->update(['name' => 'U2FsdGVkX1+cipherSavings==', 'name_iv' => 'iv-savings', 'encrypted' => true]);
-        $transfers = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Transfer]);
-        forecastMonthlyCharges($this->checking, '2025-12-03', 12, -20000, 'TRASPASO AHORRO', $transfers);
-        forecastMonthlyCharges($this->savings, '2025-12-03', 12, 20000, 'TRASPASO AHORRO', $transfers);
 
         $review = reviewData($this->user);
-        $transfer = collect($review['recurring'])->first(fn (array $suggestion): bool => $suggestion['kind'] === 'transfer' && $suggestion['accountId'] === $this->checking->id);
 
-        expect($transfer['destinationAccountId'])->toBe($this->savings->id)
-            ->and($transfer['destinationAccountName'])->toBe('')
+        expect($review['estimates']['transfers'][0])->toMatchArray(['fromAccountName' => 'Checking', 'toAccountName' => ''])
             ->and(json_encode($review))->not->toContain('cipher');
     });
 
-    it('confirms an encrypted charge as a line with no name and no recognition rule, labelled on the page', function () {
-        reviewEncryptedGym($this->checking);
-        $gym = collect(reviewData($this->user)['recurring'])->firstWhere('amount', -4500);
+    it('does not suggest a yearly charge whose description is encrypted and has no creditor name', function () {
+        reviewEncryptedYearlyFee($this->checking);
 
-        // The review sends the name back as it got it: empty.
-        postReview($this->user, ['lines' => [['keys' => [$gym['key']], 'name' => '']]])->assertSessionHasNoErrors();
+        $review = reviewData($this->user);
+
+        expect(collect($review['annual'])->pluck('name')->all())->toBe(['MAPFRE SEGURO HOGAR POLIZA'])
+            ->and(json_encode($review))->not->toContain('cipher');
+    });
+
+    it('suggests it by the creditor name the bank gave, and adds it with nothing from the ciphertext', function () {
+        reviewEncryptedYearlyFee($this->checking, ['creditor_name' => 'Basic-Fit Spain S.L.']);
+        $review = reviewData($this->user);
+        $gym = collect($review['annual'])->firstWhere('amount', -24500);
+
+        expect($gym['name'])->toBe('Basic-Fit Spain S.L.')
+            ->and(json_encode($review))->not->toContain('cipher');
+
+        postReview($this->user, ['annual' => [$gym['key']]])->assertSessionHasNoErrors();
 
         $line = ForecastItem::query()->sole();
 
-        expect($line->name)->toBe('')
-            ->and($line->match_rules_json)->toBeNull()
-            ->and($line->fingerprint)->toBe("~{$this->checking->id}:out:20")
-            ->and($line->matches()->count())->toBe(12)
+        expect($line->name)->toBe('Basic-Fit Spain S.L.')
+            ->and($line->source)->toBe(ForecastItemSource::Manual)
+            ->and($line->matches()->count())->toBe(2)
             ->and(json_encode($line->getAttributes()))->not->toContain('cipher');
-
-        // Since #1424 a detected line no longer projects, so the plan leaves
-        // it out. Editing a line keeps its source: only a line typed in by
-        // hand, or the successor a reschedule leaves behind, is manual and
-        // projects. Turn it manual here to see how the plan labels it.
-        $line->forceFill(['source' => ForecastItemSource::Manual])->save();
-        $this->user->update(['locale' => 'en']);
-        $props = $this->actingAs($this->user)->get(route('forecast.index', ['account' => $this->checking->id]))->viewData('page')['props'];
-        $row = collect($props['forecast']['plan']['expenses'])->flatMap(fn (array $group): array => $group['items'])->firstWhere('id', $line->id);
-
-        expect($row['name'])->toBe('Unnamed line')
-            ->and(json_encode($props['forecast']))->not->toContain('cipher');
     });
 });
 
 /*
  * The review's dates are the owner's (sync adaptation): a payment typed in
- * for the month in progress starts today, and the day-to-day spend speaks of
- * next month, both on the owner's clock, at a moment when it is another day
- * and another month in UTC.
+ * for the month in progress starts today, next month's estimates and the
+ * three months the uncategorized notice reads follow the owner's clock, at a
+ * moment when it is another day and another month in UTC.
  */
 describe('the owner\'s today (sync adaptation)', function () {
     it('starts a payment typed in on the owner\'s today', function (string $timezone, string $now, string $currentMonthStart, string $passedMonthStart) {
@@ -670,18 +654,17 @@ describe('the owner\'s today (sync adaptation)', function () {
         'behind UTC' => ['America/Los_Angeles', '2026-12-01 05:00:00', '2026-11-30', '2026-12-01'],
     ]);
 
-    it('works out the review on the owner\'s today', function (string $timezone, string $now, string $today) {
+    it('estimates the owner\'s next month and reads the owner\'s last three months', function (string $timezone, string $now, string $month, string $from, string $to) {
+        forecastMonthlyCharges($this->checking, '2026-08-06', 4, -200000, fn (int $index): string => "SHOP {$index}");
         $this->user->update(['timezone' => $timezone]);
         $this->travelTo($now);
-        $this->mock(ForecastDailySpend::class)
-            ->shouldReceive('for')
-            ->once()
-            ->withArgs(fn (User $user, string $spaceId, string $given): bool => $given === $today)
-            ->andReturn(['currencyCode' => 'EUR', 'budgets' => [], 'median' => null, 'unusableBudgets' => []]);
 
-        expect(reviewData($this->user->fresh())['dailySpend']['currencyCode'])->toBe('EUR');
+        $review = reviewData($this->user->fresh());
+
+        expect($review['estimates']['month'])->toBe($month)
+            ->and($review['uncategorized'])->toMatchArray(['from' => $from, 'to' => $to]);
     })->with([
-        'ahead of UTC' => ['Pacific/Auckland', '2026-11-30 12:00:00', '2026-12-01'],
-        'behind UTC' => ['America/Los_Angeles', '2026-12-01 05:00:00', '2026-11-30'],
+        'ahead of UTC' => ['Pacific/Auckland', '2026-11-30 12:00:00', '2027-01', '2026-09-01', '2026-11-30'],
+        'behind UTC' => ['America/Los_Angeles', '2026-12-01 05:00:00', '2026-12', '2026-08-01', '2026-10-31'],
     ]);
 });

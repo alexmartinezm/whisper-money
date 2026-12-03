@@ -15,6 +15,7 @@ use App\Models\ForecastItemOverride;
 use App\Models\ForecastItemVersion;
 use App\Models\ForecastMatch;
 use App\Models\ForecastRecurringDrop;
+use App\Models\ForecastReviewCompletion;
 use App\Models\ForecastSnapshot;
 use App\Models\RecurringSeries;
 use App\Models\Space;
@@ -56,6 +57,7 @@ function seedForecastRows(User $user, string $spaceId): ForecastAlert
     ForecastRecurringDrop::factory()->create(['user_id' => $user->id, 'space_id' => $spaceId, 'forecast_estimate_adjustment_id' => $adjustment->id]);
     ForecastDismissal::factory()->create(['user_id' => $user->id, 'space_id' => $spaceId]);
     ForecastSnapshot::factory()->create(['user_id' => $user->id, 'space_id' => $spaceId]);
+    ForecastReviewCompletion::factory()->create(['user_id' => $user->id, 'space_id' => $spaceId]);
     ForecastAccountSetting::factory()->create(['account_id' => $account->id, 'minimum_balance' => 10_000]);
 
     return ForecastAlert::factory()->create(['user_id' => $user->id, 'space_id' => $spaceId, 'account_id' => $account->id]);
@@ -83,6 +85,7 @@ function forecastRowCounts(User $user, string $spaceId): array
         'drops' => ForecastRecurringDrop::query()->where('user_id', $user->id)->where('space_id', $spaceId)->count(),
         'dismissals' => ForecastDismissal::query()->where('user_id', $user->id)->where('space_id', $spaceId)->count(),
         'snapshots' => ForecastSnapshot::query()->where('user_id', $user->id)->where('space_id', $spaceId)->count(),
+        'completions' => ForecastReviewCompletion::query()->where('user_id', $user->id)->where('space_id', $spaceId)->count(),
         'settings' => ForecastAccountSetting::query()->whereIn('account_id', $accounts)->count(),
         'alerts' => $alerts->count(),
     ];
@@ -93,7 +96,7 @@ function forecastRowCounts(User $user, string $spaceId): array
  */
 function fullForecast(): array
 {
-    return ['items' => 3, 'versions' => 2, 'overrides' => 1, 'matches' => 1, 'excluded' => 1, 'adjustments' => 1, 'drops' => 1, 'dismissals' => 1, 'snapshots' => 1, 'settings' => 1, 'alerts' => 1];
+    return ['items' => 3, 'versions' => 2, 'overrides' => 1, 'matches' => 1, 'excluded' => 1, 'adjustments' => 1, 'drops' => 1, 'dismissals' => 1, 'snapshots' => 1, 'completions' => 1, 'settings' => 1, 'alerts' => 1];
 }
 
 it('deletes every forecast row of the user in the space they are in', function () {

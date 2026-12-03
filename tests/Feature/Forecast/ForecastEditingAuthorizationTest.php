@@ -16,6 +16,7 @@ use App\Models\ForecastItemOverride;
 use App\Models\ForecastItemVersion;
 use App\Models\ForecastMatch;
 use App\Models\ForecastRecurringDrop;
+use App\Models\ForecastReviewCompletion;
 use App\Models\ForecastSnapshot;
 use App\Models\Space;
 use App\Models\Transaction;
@@ -337,6 +338,7 @@ function forecastAuthzFillEveryTable(array $rows): void
     ForecastRecurringDrop::factory()->create([...$owned, 'forecast_estimate_adjustment_id' => $adjustment->id]);
     ForecastDismissal::factory()->create($owned);
     ForecastSnapshot::factory()->create($owned);
+    ForecastReviewCompletion::factory()->create($owned);
     ForecastAccountSetting::factory()->create(['account_id' => $account->id, 'minimum_balance' => 10_000]);
 }
 
@@ -364,6 +366,7 @@ function forecastAuthzForecastOf(array $rows): array
         'drops' => $owned(ForecastRecurringDrop::class),
         'dismissals' => $owned(ForecastDismissal::class),
         'snapshots' => $owned(ForecastSnapshot::class),
+        'completions' => $owned(ForecastReviewCompletion::class),
         'settings' => ForecastAccountSetting::query()
             ->whereIn('account_id', Account::query()->select('id')->where('user_id', $userId)->where('space_id', $spaceId))->count(),
         'alerts' => $owned(ForecastAlert::class),

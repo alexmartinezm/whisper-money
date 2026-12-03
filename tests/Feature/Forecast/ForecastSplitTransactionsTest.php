@@ -12,10 +12,11 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Services\Forecast\Data\CategoryEstimate;
 use App\Services\Forecast\Data\ForecastCandidate;
+use App\Services\Forecast\DescriptionFingerprint;
 use App\Services\Forecast\ForecastHistory;
 use App\Services\Forecast\ForecastMatcher;
 use App\Services\Forecast\ForecastPlanBuilder;
-use App\Services\Forecast\ForecastSuggestions;
+use App\Services\Forecast\RecurringDetector;
 use App\Services\Forecast\Refresh\RematchRecentTransactions;
 use App\Services\Forecast\SpikeDetector;
 use App\Services\Forecast\TransferPairer;
@@ -104,7 +105,10 @@ it('detects a recurring charge one of whose charges was split, from its parts', 
         ['amount' => -500, 'category_id' => null],
     ]);
 
-    $candidates = collect(app(ForecastSuggestions::class)->for($this->user, $this->user->current_space_id, '2026-11-26')['recurring'])
+    // What the recurring detector reads (the "What you pay every month"
+    // card): since #1432 the review suggests yearly payments only.
+    $transactions = app(ForecastHistory::class)->transactions($this->user, $this->user->current_space_id, '2025-05-01', '2026-11-26');
+    $candidates = collect(app(RecurringDetector::class)->detect(app(DescriptionFingerprint::class)->groups($transactions), app(TransferPairer::class)->pair($transactions), '2026-11-26'))
         ->filter(fn (ForecastCandidate $candidate): bool => $candidate->fingerprint === 'netflix')
         ->values();
 

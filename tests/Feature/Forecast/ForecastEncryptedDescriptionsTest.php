@@ -7,7 +7,9 @@ use App\Models\User;
 use App\Services\Forecast\Data\ForecastCandidate;
 use App\Services\Forecast\DescriptionFingerprint;
 use App\Services\Forecast\ForecastCalendar;
-use App\Services\Forecast\ForecastSuggestions;
+use App\Services\Forecast\ForecastHistory;
+use App\Services\Forecast\RecurringDetector;
+use App\Services\Forecast\TransferPairer;
 
 /*
  * This instance still holds transactions whose description was encrypted on
@@ -41,11 +43,17 @@ function encryptedForecastMonthlyCharges(Account $account, array $attributes = [
 }
 
 /**
+ * What the recurring detector finds in the last 18 months, as the "What you
+ * pay every month" card reads it: since #1432 the review suggests yearly
+ * payments only.
+ *
  * @return list<ForecastCandidate>
  */
 function encryptedForecastCandidates(User $user): array
 {
-    return app(ForecastSuggestions::class)->for($user, $user->current_space_id, '2026-11-26')['recurring'];
+    $transactions = app(ForecastHistory::class)->transactions($user, $user->current_space_id, ForecastCalendar::monthStart('2026-11-26', -18), '2026-11-26');
+
+    return app(RecurringDetector::class)->detect(app(DescriptionFingerprint::class)->groups($transactions), app(TransferPairer::class)->pair($transactions), '2026-11-26');
 }
 
 beforeEach(function () {

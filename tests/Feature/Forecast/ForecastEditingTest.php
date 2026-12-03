@@ -746,8 +746,9 @@ describe('data encrypted on the device (sync adaptation)', function () {
 
         // Since #1424 a detected line no longer projects, so the plan leaves
         // it out. Editing a line keeps its source: only a line typed in by
-        // hand, or the successor a reschedule leaves behind, is manual and
-        // projects. Turn it manual here to see how the plan labels it.
+        // hand, a yearly suggestion added in the review (since #1432), or
+        // the successor a reschedule leaves behind is manual and projects.
+        // Turn it manual here to see how the plan labels it.
         $line->forceFill(['source' => ForecastItemSource::Manual])->save();
         $this->user->update(['locale' => 'en']);
         $props = $this->actingAs($this->user)->get($this->from)->viewData('page')['props'];
