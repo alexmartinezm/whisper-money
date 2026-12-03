@@ -60,6 +60,7 @@ const group = {
     key: 'groceries',
     name: 'Groceries',
     categoryId: 'category-1',
+    items: [],
     estimate: { current: { planned: 30000 }, amounts: {} },
 } as unknown as ForecastGroup;
 
@@ -80,10 +81,11 @@ describe('ForecastEstimateSheet', () => {
         saveState.errors = {};
     });
 
-    it('shows the errors of the account and the category, which have no field of their own', () => {
+    it('shows the errors of the account, the category and the side, which have no field of their own', () => {
         saveState.errors = {
             account_id: 'The selected account is invalid.',
             category_id: 'The selected category is invalid.',
+            kind: 'This category is on the other side of the forecast.',
         };
 
         renderSheet();
@@ -93,6 +95,11 @@ describe('ForecastEstimateSheet', () => {
         ).toBeInTheDocument();
         expect(
             screen.getByText('The selected category is invalid.'),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                'This category is on the other side of the forecast.',
+            ),
         ).toBeInTheDocument();
     });
 
