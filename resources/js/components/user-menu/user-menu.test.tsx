@@ -11,11 +11,14 @@ import {
 import { type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { page, mobile, togglePrivacyMode } = vi.hoisted(() => ({
+const { page, mobile, togglePrivacyMode, clearKey } = vi.hoisted(() => ({
     page: { props: {} as Record<string, unknown> },
     mobile: { value: false },
     togglePrivacyMode: vi.fn(),
+    clearKey: vi.fn(),
 }));
+
+vi.mock('@/lib/key-storage', () => ({ clearKey }));
 
 vi.mock('@inertiajs/react', () => ({
     // Inertia's Link as a plain anchor: the menu hands it either a URL or a
@@ -109,11 +112,13 @@ function setPage({
     isAdmin = false,
     hasProPlan = false,
     isDemoAccount = false,
+    fullImportSettings = false,
 }: {
     forecast?: boolean;
     isAdmin?: boolean;
     hasProPlan?: boolean;
     isDemoAccount?: boolean;
+    fullImportSettings?: boolean;
 } = {}) {
     page.props = {
         version: '1.2.3',
@@ -124,7 +129,7 @@ function setPage({
             transactionSplitting: true,
             recurringTransactions: false,
             fullImport: false,
-            fullImportSettings: false,
+            fullImportSettings,
             customDashboards: false,
             forecast,
         },
@@ -161,6 +166,7 @@ function menuItemLabels(menu: HTMLElement): string[] {
 beforeEach(() => {
     mobile.value = false;
     togglePrivacyMode.mockClear();
+    clearKey.mockClear();
     window.matchMedia = vi.fn().mockReturnValue({
         matches: false,
         addEventListener: vi.fn(),
@@ -385,6 +391,9 @@ describe('user menu (desktop)', () => {
         expect(
             within(help).getByRole('menuitem', { name: /feedback/i }),
         ).toHaveAttribute('href', 'https://whispermoney.userjot.com/');
+        expect(
+            within(help).queryByRole('menuitem', { name: /roadmap/i }),
+        ).toBeNull();
 
         fireEvent.click(
             within(help).getByRole('menuitem', { name: 'Support' }),
@@ -417,6 +426,31 @@ describe('user menu (desktop)', () => {
             'href',
             '/admin',
         );
+    });
+
+    it('offers the import from another app only when settings would', () => {
+        setPage({ fullImportSettings: true });
+        render(<NavUser />);
+        openDropdown();
+
+        const settings = openSubmenu(/^settings$/i);
+
+        expect(
+            within(settings).getByRole('menuitem', {
+                name: 'Import from another app',
+            }),
+        ).toHaveAttribute('href', '/settings/import');
+    });
+
+    it('forgets the encryption key on log out', () => {
+        setPage();
+        render(<NavUser />);
+
+        fireEvent.click(
+            within(openDropdown()).getByRole('menuitem', { name: 'Log out' }),
+        );
+
+        expect(clearKey).toHaveBeenCalledOnce();
     });
 
     it('never offers Accounts on desktop', () => {
@@ -582,6 +616,18 @@ describe('user menu (phone)', () => {
             ),
         );
         expect(levelPanels(sheet)).toHaveLength(1);
+    });
+
+    it('forgets the encryption key on log out', () => {
+        setPage();
+        mobile.value = true;
+        render(<NavUser />);
+
+        fireEvent.click(
+            within(openSheet()).getByRole('link', { name: 'Log out' }),
+        );
+
+        expect(clearKey).toHaveBeenCalledOnce();
     });
 
     it('marks the current theme in the appearance level', () => {

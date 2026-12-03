@@ -16,6 +16,7 @@ import {
     useChartColorScheme,
 } from '@/hooks/use-chart-color-scheme';
 import { useMobileNavigation } from '@/hooks/use-mobile-navigation';
+import { clearKey } from '@/lib/key-storage';
 import { settingsVisibility } from '@/lib/settings-visibility';
 import { logout } from '@/routes';
 import { edit as editAccount } from '@/routes/account';
@@ -326,6 +327,8 @@ export function useUserMenuModel({
             : null,
         logoutRoute: logout(),
         onLogout: () => {
+            // The encryption key stays on this device only while signed in.
+            clearKey();
             cleanup();
             router.flushAll();
         },

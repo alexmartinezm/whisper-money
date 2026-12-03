@@ -156,3 +156,15 @@ it('shares the Settings answer on every page behind the Forecast flag, for the u
         ->assertInertia(fn (Assert $page) => $page
             ->where('features.fullImportSettings', true));
 });
+
+it('keeps the import out of the menu behind the Forecast flag while the master switch is off', function () {
+    config(['full_import.enabled' => false]);
+    $user = fullImportUserOnboarded(3);
+    Feature::for($user)->activate(Forecast::class);
+
+    $this->actingAs($user)
+        ->get(route('dashboard'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('features.fullImport', false)
+            ->where('features.fullImportSettings', false));
+});
