@@ -533,6 +533,10 @@ describe('data encrypted on the device (sync adaptation)', function () {
             ->and($line->matches()->count())->toBe(12)
             ->and(json_encode($line->getAttributes()))->not->toContain('cipher');
 
+        // Since #1424 a detected line no longer projects, so the plan leaves
+        // it out; once the user edits it, it becomes theirs (manual) and the
+        // plan shows it, labelled.
+        $line->forceFill(['source' => ForecastItemSource::Manual])->save();
         $this->user->update(['locale' => 'en']);
         $props = $this->actingAs($this->user)->get(route('forecast.index', ['account' => $this->checking->id]))->viewData('page')['props'];
         $row = collect($props['forecast']['plan']['expenses'])->flatMap(fn (array $group): array => $group['items'])->firstWhere('id', $line->id);

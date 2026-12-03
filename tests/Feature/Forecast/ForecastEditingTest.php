@@ -686,6 +686,10 @@ describe('data encrypted on the device (sync adaptation)', function () {
             ->and($line->fingerprint)->toBeNull()
             ->and(json_encode($line->getAttributes()))->not->toContain('cipherTaller');
 
+        // Since #1424 a detected line no longer projects, so the plan leaves
+        // it out; once the user edits it, it becomes theirs (manual) and the
+        // plan shows it, labelled.
+        $line->forceFill(['source' => ForecastItemSource::Manual])->save();
         $this->user->update(['locale' => 'en']);
         $props = $this->actingAs($this->user)->get($this->from)->viewData('page')['props'];
         $row = collect($props['forecast']['plan']['expenses'])->flatMap(fn (array $group): array => $group['items'])->firstWhere('id', $line->id);
