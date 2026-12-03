@@ -59,10 +59,14 @@ export function ForecastAccountTabs({
     const alertCount = accounts.filter((account) => account.hasAlert).length;
     const spending = accounts.filter((account) => !account.projectionOnly);
     const projectionOnly = accounts.filter((account) => account.projectionOnly);
-    const spendingNames = spending.map((account) => account.name).join(', ');
-    const triggerLabel =
-        selected?.name ??
-        (selectedId === 'mine' ? __('My accounts') : __('All accounts'));
+    const spendingNames = spending
+        .map((account) => accountLabel(account.name))
+        .join(', ');
+    const triggerLabel = selected
+        ? accountLabel(selected.name)
+        : selectedId === 'mine'
+          ? __('My accounts')
+          : __('All accounts');
     const show = (account: string) =>
         router.visit(forecastIndex({ query: { account, horizon } }).url, {
             preserveScroll: true,
@@ -286,7 +290,7 @@ export function ProjectionOnlyNote({
     const locale = useLocale();
     const names = accounts
         .filter((account) => account.projectionOnly)
-        .map((account) => account.name);
+        .map((account) => accountLabel(account.name));
 
     if (names.length === 0) {
         return null;

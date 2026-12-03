@@ -15,7 +15,6 @@ import {
     listOf,
 } from '@/lib/forecast/format';
 import { type ForecastDashboardAlertData } from '@/types/forecast-entry';
-import { todayDateString } from '@/utils/date';
 import { __ } from '@/utils/i18n';
 import { Link, useHttp } from '@inertiajs/react';
 import { TriangleAlertIcon } from 'lucide-react';
@@ -71,9 +70,8 @@ export function ForecastAlertNotice({
     const locale = useLocale();
     const [snoozed, setSnoozed] = useState(false);
     const { post } = useHttp();
-    const today = todayDateString();
+    const { remindOn, today } = alert;
     const description = useDescription(alert, today);
-    const { remindOn } = alert;
 
     if (snoozed) {
         return null;

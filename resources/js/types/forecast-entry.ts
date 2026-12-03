@@ -20,6 +20,8 @@ export interface ForecastDashboardAlertData {
     causes: { name: string; amount: number }[];
     /** The day "remind me" puts the card away until; null when already due. */
     remindOn: string | null;
+    /** The owner's day, which tells whether a date needs its year (sync adaptation). */
+    today: string;
 }
 
 /**

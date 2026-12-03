@@ -29,6 +29,7 @@ function alert(
             { name: 'property tax', amount: 40000 },
         ],
         remindOn: '2027-03-01',
+        today: '2026-11-30',
         ...overrides,
     };
 }
@@ -44,12 +45,6 @@ function renderNotice(data: ForecastDashboardAlertData) {
 describe('ForecastAlertNotice', () => {
     beforeEach(() => {
         post.mockReset();
-        vi.useFakeTimers({ toFake: ['Date'] });
-        vi.setSystemTime(new Date('2026-11-30T12:00:00'));
-    });
-
-    afterEach(() => {
-        vi.useRealTimers();
     });
 
     it('says which month runs short, how low and why', () => {
@@ -69,7 +64,9 @@ describe('ForecastAlertNotice', () => {
         renderNotice(alert({ accountName: '' }));
 
         expect(
-            screen.getByText('April looks tight in your Encrypted account'),
+            screen.getByText(
+                'April 2027 looks tight in your Encrypted account',
+            ),
         ).toBeInTheDocument();
     });
 
@@ -146,13 +143,22 @@ describe('ForecastAlertNotice within the year', () => {
     });
 
     it('leaves the year out of a date in the current year', () => {
-        vi.useFakeTimers({ toFake: ['Date'] });
-        vi.setSystemTime(new Date('2027-01-10T12:00:00'));
-        renderNotice(alert());
+        renderNotice(alert({ today: '2027-01-10' }));
 
         expect(
             screen.getByText('April looks tight in your Checking'),
         ).toBeInTheDocument();
         expect(screen.getByText(/around Apr 27 because/)).toBeInTheDocument();
+    });
+
+    it("reads the year from the owner's today, not the browser's clock (sync adaptation)", () => {
+        // Already 2027 in the browser, still 31 December for the owner.
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2027-01-01T10:00:00'));
+        renderNotice(alert({ today: '2026-12-31' }));
+
+        expect(
+            screen.getByText('April 2027 looks tight in your Checking'),
+        ).toBeInTheDocument();
     });
 });

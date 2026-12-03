@@ -79,6 +79,7 @@ const forecastAlert: ForecastDashboardAlertData = {
     lowestOn: '2027-04-27',
     causes: [],
     remindOn: '2027-03-01',
+    today: '2026-11-30',
 };
 
 /** Whether the warning comes before the widgets in the page. */

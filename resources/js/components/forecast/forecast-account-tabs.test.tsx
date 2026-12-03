@@ -231,3 +231,52 @@ describe('"My accounts" in the filter', () => {
         ).toBeInTheDocument();
     });
 });
+
+describe('"My accounts" with a name still encrypted on the device (sync adaptation)', () => {
+    const encrypted = ACCOUNTS.map((item) =>
+        item.id === 'daily' || item.id === 'index'
+            ? { ...item, name: '' }
+            : item,
+    );
+
+    it('labels it in the trigger and in the menu', () => {
+        render(
+            <ForecastAccountTabs
+                accounts={encrypted}
+                selectedId="mine"
+                horizon={12}
+            />,
+        );
+
+        expect(trigger()).toHaveTextContent(
+            'My accounts · Payroll, Encrypted account, Savings box',
+        );
+
+        openMenu();
+        expect(option('mine')).toHaveTextContent(
+            'Payroll, Encrypted account, Savings box',
+        );
+    });
+
+    it('labels the account it shows', () => {
+        render(
+            <ForecastAccountTabs
+                accounts={encrypted}
+                selectedId="daily"
+                horizon={12}
+            />,
+        );
+
+        expect(trigger()).toHaveTextContent('Encrypted account');
+    });
+
+    it('labels it in the note of what it leaves out', () => {
+        render(<ProjectionOnlyNote accounts={encrypted} />);
+
+        expect(
+            screen.getByText(
+                'Encrypted account is projection-only and not counted as money you can spend.',
+            ),
+        ).toBeInTheDocument();
+    });
+});

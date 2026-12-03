@@ -124,6 +124,7 @@ describe('the dashboard card', function () {
             'lowestOn' => '2027-04-10',
             'causes' => [['name' => 'Car insurance', 'amount' => 700000]],
             'remindOn' => '2027-03-01',
+            'today' => '2026-11-26',
         ]);
     });
 

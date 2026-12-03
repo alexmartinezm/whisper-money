@@ -30,7 +30,9 @@ class ForecastDashboardAlert
     public function __construct(private ForecastAccounts $accounts) {}
 
     /**
-     * @return array{id: string, accountId: string, accountName: string, currencyCode: string, month: string, lowestBalance: int|null, lowestOn: string|null, causes: list<array{name: string, amount: int}>, remindOn: string|null}|null
+     * `today` is the owner's: the card names the year of a date outside it (sync adaptation).
+     *
+     * @return array{id: string, accountId: string, accountName: string, currencyCode: string, month: string, lowestBalance: int|null, lowestOn: string|null, causes: list<array{name: string, amount: int}>, remindOn: string|null, today: string}|null
      */
     public function for(User $user): ?array
     {
@@ -56,6 +58,7 @@ class ForecastDashboardAlert
             'lowestOn' => $alert->lowest_on?->toDateString(),
             'causes' => ForecastAlertCauses::labelled($alert->causes ?? []),
             'remindOn' => self::remindOn($alert, $today)?->toDateString(),
+            'today' => $today->toDateString(),
         ];
     }
 

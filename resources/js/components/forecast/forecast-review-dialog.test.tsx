@@ -717,7 +717,7 @@ describe('data encrypted on the device (sync adaptation)', () => {
 
         expect(
             document.querySelector('[data-test="forecast-review-estimate"]'),
-        ).toHaveTextContent('Median of 3 months · Encrypted account');
+        ).toHaveTextContent('Based on your last 3 months · Encrypted account');
         expect(
             document.querySelector(
                 '[data-test="forecast-review-section-transfers"]',
