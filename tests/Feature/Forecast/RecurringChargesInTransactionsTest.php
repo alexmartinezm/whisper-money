@@ -175,7 +175,7 @@ it('refuses a kind it does not know, and a charge the user does not pay', functi
 it('keeps one user\'s kinds away from another\'s', function () {
     activateRecurringInTransactions($this->user);
     $netflix = app(RecurringCharges::class)->for($this->user, $this->user->activeSpace()->id)[2];
-    $other = User::factory()->onboarded()->paywallSeen()->subscribed()->create(['currency_code' => 'EUR']);
+    $other = User::factory()->onboarded()->subscribed()->create(['currency_code' => 'EUR', 'paywall_seen_at' => now()]);
     activateRecurringInTransactions($other);
     recurringChargesHistory($other);
 

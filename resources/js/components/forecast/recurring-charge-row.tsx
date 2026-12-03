@@ -254,7 +254,9 @@ function ChargeKindMenu({
                     size="icon"
                     className="size-8"
                     disabled={busy}
-                    aria-label={__('More for :name', { name: charge.name })}
+                    aria-label={__('More for :name', {
+                        name: lineLabel(charge.name),
+                    })}
                     data-test="recurring-charge-menu"
                 >
                     <Ellipsis className="size-4" />
