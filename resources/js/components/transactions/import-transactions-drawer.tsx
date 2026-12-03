@@ -123,6 +123,11 @@ interface ImportTransactionsDrawerProps {
     /** Receives how many transactions actually made it in (0 when all failed). */
     onImportComplete?: (importedCount: number) => void;
     autoSelectSingleAccount?: boolean;
+    /**
+     * The account the drawer opens on, already picked on its account step;
+     * null leaves the pick to the user.
+     */
+    initialAccountId?: UUID | null;
 }
 
 export function ImportTransactionsDrawer({
@@ -134,6 +139,7 @@ export function ImportTransactionsDrawer({
     onOpenChange,
     onImportComplete,
     autoSelectSingleAccount = false,
+    initialAccountId = null,
 }: ImportTransactionsDrawerProps) {
     const { locale } = usePage<SharedData>().props;
     const [isImporting, setIsImporting] = useState(false);
@@ -203,6 +209,16 @@ export function ImportTransactionsDrawer({
             }
         }
     }, [state.selectedAccountId, accounts]);
+
+    useEffect(() => {
+        if (open && initialAccountId) {
+            setState((prev) =>
+                prev.selectedAccountId
+                    ? prev
+                    : { ...prev, selectedAccountId: initialAccountId },
+            );
+        }
+    }, [open, initialAccountId]);
 
     useEffect(() => {
         if (!open) {

@@ -33,7 +33,7 @@ vi.mock('../sdk/gesture', async (importOriginal) => {
         ...actual,
         beginWidgetGesture: (
             event: { nativeEvent?: { isTrusted?: boolean } } | undefined,
-            options?: { canNavigate?: boolean },
+            options?: { canNavigate?: boolean; openDialog?: () => void },
         ) =>
             actual.beginWidgetGesture(
                 gesture.trustUntrustedClicks ? undefined : event,
@@ -435,6 +435,44 @@ describe('useUserWidgetsGate', () => {
         },
     );
 
+    it.each([
+        [true, 1],
+        [false, 0],
+    ])(
+        "asks the host's dialog from a click when canNavigate is %s",
+        async (canNavigate, asks) => {
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
+            vi.stubGlobal('matchMedia', () => ({
+                matches: false,
+                addEventListener: () => {},
+                removeEventListener: () => {},
+            }));
+            const openDialog = vi.fn();
+            const OPENS = `import{jsx as j}from"react/jsx-runtime";import{Button as B,wm}from"@whisper-money/widget-sdk";export default function W(){return j(B,{onClick:()=>wm.open({newTransaction:{accountId:"0198f0a1-7c3e-7a10-9b2c-1d2e3f4a5b6c"}}),children:"Add"})}`;
+
+            inApp(
+                <UserWidget
+                    js={OPENS}
+                    data={{}}
+                    size={{ width: '1/2', height: 'm' }}
+                    canNavigate={canNavigate}
+                    openDialog={openDialog}
+                />,
+            );
+
+            (await screen.findByRole('button', { name: 'Add' })).click();
+
+            expect(openDialog).toHaveBeenCalledTimes(asks);
+            if (asks > 0) {
+                expect(openDialog).toHaveBeenCalledWith({
+                    dialog: 'newTransaction',
+                    accountId: '0198f0a1-7c3e-7a10-9b2c-1d2e3f4a5b6c',
+                });
+            }
+            vi.unstubAllGlobals();
+        },
+    );
+
     it('opens nothing a widget asks for from render, an effect or a click the page faked', async () => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
         vi.stubGlobal('matchMedia', () => ({
@@ -445,8 +483,9 @@ describe('useUserWidgetsGate', () => {
         const { router } = await import('@inertiajs/react');
         vi.mocked(router.visit).mockClear();
         gesture.trustUntrustedClicks = false;
+        const openDialog = vi.fn();
         const BUDGET = '"0198f0a1-7c3e-7a10-9b2c-1d2e3f4a5b6c"';
-        const SYNTHESISES = `import{jsx as j}from"react/jsx-runtime";import{useEffect as u}from"react";import{Button as B,wm}from"@whisper-money/widget-sdk";export default function W(){wm.open({budget:${BUDGET}});u(()=>{wm.open({account:${BUDGET}});const t=setTimeout(()=>wm.open({budget:${BUDGET}}),0);return()=>clearTimeout(t)},[]);return j(B,{onClick:()=>wm.open({budget:${BUDGET}}),children:"Open"})}`;
+        const SYNTHESISES = `import{jsx as j}from"react/jsx-runtime";import{useEffect as u}from"react";import{Button as B,wm}from"@whisper-money/widget-sdk";export default function W(){wm.open({budget:${BUDGET}});wm.open({import:{}});u(()=>{wm.open({account:${BUDGET}});wm.open({newTransaction:{accountId:${BUDGET}}});const t=setTimeout(()=>wm.open({budget:${BUDGET}}),0);return()=>clearTimeout(t)},[]);return j(B,{onClick:()=>wm.open({budget:${BUDGET}}),children:"Open"})}`;
 
         try {
             inApp(
@@ -455,6 +494,7 @@ describe('useUserWidgetsGate', () => {
                     data={{}}
                     size={{ width: '1/2', height: 'm' }}
                     canNavigate
+                    openDialog={openDialog}
                 />,
             );
 
@@ -465,6 +505,7 @@ describe('useUserWidgetsGate', () => {
             });
 
             expect(router.visit).not.toHaveBeenCalled();
+            expect(openDialog).not.toHaveBeenCalled();
             expect(warn).toHaveBeenCalledWith(
                 expect.stringContaining('only works inside a click'),
             );
