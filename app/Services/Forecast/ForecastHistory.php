@@ -34,7 +34,10 @@ class ForecastHistory
 
     /**
      * Like transactions(), leaving out what already paid a forecast line or
-     * the user marked a one-off.
+     * the user marked a one-off. A one-off stays on the charge it was
+     * answered for, so once that charge is split its parts are left out with
+     * it (sync adaptation: splitting replaces the charge with parts, and the
+     * original goes to the trash).
      *
      * @param  list<string>|null  $accountIds  Null reads every account.
      * @return Collection<int, Transaction>
@@ -44,6 +47,9 @@ class ForecastHistory
         return $this->query($user, $spaceId, $from, $to, $accountIds)
             ->whereNotIn('transactions.id', ForecastMatch::query()->select('transaction_id'))
             ->whereNotIn('transactions.id', ForecastExcludedTransaction::query()->select('transaction_id'))
+            ->where(fn (Builder $query) => $query
+                ->whereNull('transactions.split_parent_id')
+                ->orWhereNotIn('transactions.split_parent_id', ForecastExcludedTransaction::query()->select('transaction_id')))
             ->get();
     }
 

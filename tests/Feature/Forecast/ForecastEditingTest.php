@@ -16,6 +16,8 @@ use App\Models\ForecastItemOverride;
 use App\Models\ForecastMatch;
 use App\Models\Space;
 use App\Models\User;
+use App\Services\Forecast\ForecastHistory;
+use App\Services\TransactionSplitter;
 use Laravel\Pennant\Feature;
 
 /**
@@ -514,6 +516,40 @@ describe('answering a spike', function () {
         $this->actingAs($free)->post(route('forecast.spikes.store', $spike), ['answer' => 'repeats'])->assertSessionHasNoErrors();
 
         expect(ForecastItem::query()->where('user_id', $free->id)->sole()->anchor_date->toDateString())->toBe('2027-11-10');
+    });
+
+    it('keeps a one-off left out once the charge is split into parts (sync adaptation)', function () {
+        $food = forecastExpenseCategory($this->user, name: 'Car');
+        $this->spike->update(['category_id' => $food->id]);
+
+        $this->actingAs($this->user)->post(route('forecast.spikes.store', $this->spike), ['answer' => 'one_off'])->assertSessionHasNoErrors();
+
+        $parts = app(TransactionSplitter::class)->split($this->spike->fresh(), [
+            ['amount' => -60000, 'category_id' => $food->id],
+            ['amount' => -30000, 'category_id' => $food->id],
+        ]);
+
+        $unplanned = app(ForecastHistory::class)
+            ->unplannedTransactions($this->user, $this->user->activeSpace()->id, '2026-11-01', '2026-11-30')
+            ->modelKeys();
+
+        expect($this->spike->fresh()->trashed())->toBeTrue()
+            ->and($parts)->toHaveCount(2)
+            ->and(array_values(array_intersect($unplanned, $parts->pluck('id')->all())))->toBe([]);
+    });
+
+    it('answers about one part of a split, and finds no original once it is in the trash (sync adaptation)', function () {
+        $parts = app(TransactionSplitter::class)->split($this->spike, [
+            ['amount' => -60000],
+            ['amount' => -30000],
+        ]);
+
+        $this->actingAs($this->user)->post(route('forecast.spikes.store', $parts->first()), ['answer' => 'one_off'])->assertSessionHasNoErrors();
+        $this->actingAs($this->user)->post(route('forecast.spikes.store', $this->spike), ['answer' => 'one_off'])->assertNotFound();
+        $this->actingAs($this->user)->post(route('forecast.spikes.store', $this->spike), ['answer' => 'repeats'])->assertNotFound();
+
+        expect(ForecastExcludedTransaction::query()->pluck('transaction_id')->all())->toBe([$parts->first()->id])
+            ->and(ForecastItem::query()->count())->toBe(1);
     });
 
     it('rejects an unknown answer and another user\'s transaction', function () {
