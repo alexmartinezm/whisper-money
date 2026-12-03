@@ -134,6 +134,15 @@ class Account extends Model
     }
 
     /**
+     * The name as anything the server builds may show it: an empty string
+     * while it is still encrypted on the owner's device, never ciphertext.
+     */
+    public function readableName(): string
+    {
+        return $this->name_iv === null ? (string) $this->name : '';
+    }
+
+    /**
      * Whether the account was already archived on a given day. Anything that
      * reads a figure as of a past date needs this rather than
      * {@see self::isArchived()}: history before the archive date still counts.

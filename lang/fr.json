@@ -3066,5 +3066,6 @@
     "Transfers": "Virements",
     "Go to accounts": "Aller aux comptes",
     "expected on the :day": "attendu le :day",
-    "The forecast covers the accounts of this space that are not archived. Add one to see how its balance is going to evolve.": "La prévision couvre les comptes non archivés de cet espace. Ajoutez-en un pour voir comment son solde va évoluer."
+    "The forecast covers the accounts of this space that are not archived. Add one to see how its balance is going to evolve.": "La prévision couvre les comptes non archivés de cet espace. Ajoutez-en un pour voir comment son solde va évoluer.",
+    "Encrypted account": "Compte chiffré"
 }

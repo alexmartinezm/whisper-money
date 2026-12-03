@@ -284,3 +284,28 @@ describe('the plan', function () {
             ->and($lines['Car insurance']['current'])->toBe(['planned' => null, 'real' => null, 'date' => null, 'status' => 'none']);
     });
 });
+
+describe('an account name still encrypted on the device (sync adaptation)', function () {
+    it('is sent empty, never as ciphertext, in the tabs, the account shown and a transfer', function () {
+        $this->savings->update(['name' => 'U2FsdGVkX1+cipherSavings==', 'name_iv' => 'iv-savings', 'encrypted' => true]);
+        forecastPageLine($this->user, $this->checking, 'To savings', -30000, '2026-01-02', attributes: ['destination_account_id' => $this->savings->id]);
+
+        $fromChecking = forecastPageProps($this->actingAs($this->user)->get(route('forecast.index', ['account' => $this->checking->id])));
+        $fromSavings = forecastPageProps($this->actingAs($this->user)->get(route('forecast.index', ['account' => $this->savings->id])));
+
+        expect(collect($fromChecking['forecast']['accounts'])->pluck('name', 'id')->all())->toBe([$this->checking->id => 'Checking', $this->savings->id => ''])
+            ->and($fromChecking['forecast']['plan']['transfers'][0]['counterpartyName'])->toBeNull()
+            ->and($fromChecking['forecast']['plan']['transfers'][0]['name'])->toBe('To savings')
+            ->and($fromSavings['forecast']['account']['name'])->toBe('')
+            ->and($fromSavings['forecast']['plan']['transfers'][0]['counterpartyName'])->toBe('Checking');
+
+        // The page's own props; the shared `accounts` prop carries the
+        // ciphertext and its iv on purpose, for the browser to decrypt.
+        foreach ([$fromChecking, $fromSavings] as $props) {
+            $page = json_encode(Arr::only($props, ['forecast', 'projectionInput']));
+
+            expect($page)->not->toContain('cipherSavings')
+                ->and($page)->not->toContain('iv-savings');
+        }
+    });
+});

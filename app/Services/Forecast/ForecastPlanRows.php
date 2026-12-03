@@ -169,7 +169,9 @@ class ForecastPlanRows
     }
 
     /**
-     * The name of the other account of each transfer, by account id.
+     * The name of the other account of each transfer, by account id. One
+     * still encrypted on the device is left out, so the row reads by the
+     * line's own name instead.
      *
      * @param  Collection<int, ForecastItem>  $items
      * @return array<string, string>
@@ -183,7 +185,10 @@ class ForecastPlanRows
             ->values()
             ->all();
 
-        return Account::query()->where('user_id', $user->id)->whereIn('id', $ids)->pluck('name', 'id')->all();
+        return Account::query()->where('user_id', $user->id)->whereIn('id', $ids)->get(['id', 'name', 'name_iv'])
+            ->mapWithKeys(fn (Account $account): array => [$account->id => $account->readableName()])
+            ->filter(fn (string $name): bool => $name !== '')
+            ->all();
     }
 
     /**

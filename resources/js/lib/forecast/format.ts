@@ -25,6 +25,14 @@ export function monthWithYear(month: string, locale: string): string {
     return formatDate(`${month}-01`, 'MMMM yyyy', locale);
 }
 
+/**
+ * An account's name as the page shows it: the server sends an empty one
+ * while the name is still encrypted on the owner's device.
+ */
+export function accountLabel(name: string): string {
+    return name !== '' ? name : __('Encrypted account');
+}
+
 /** The day of a `YYYY-MM-DD` date, as a number. */
 export function dayOf(date: string): number {
     return Number(date.slice(8, 10));

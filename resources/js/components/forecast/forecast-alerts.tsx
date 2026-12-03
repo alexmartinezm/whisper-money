@@ -2,7 +2,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
-import { dayOf, monthLongName } from '@/lib/forecast/format';
+import { accountLabel, dayOf, monthLongName } from '@/lib/forecast/format';
 import { type ForecastData } from '@/types/forecast';
 import { __ } from '@/utils/i18n';
 import {
@@ -134,7 +134,10 @@ function AllGood({ forecast }: { forecast: ForecastData }) {
             <AlertDescription className="text-sm text-success">
                 {__(
                     'Your :account holds up for the next :count months, even if you spend like in your worst months.',
-                    { account: forecast.account.name, count: forecast.horizon },
+                    {
+                        account: accountLabel(forecast.account.name),
+                        count: forecast.horizon,
+                    },
                 )}
             </AlertDescription>
         </Alert>

@@ -74,7 +74,7 @@ class ForecastPresenter
                 'account' => [...$this->accountSummary($account, $projection['minimumBalance']), 'alertThreshold' => $thresholds[$account->id]],
                 'accounts' => $included->map(fn (Account $other): array => [
                     'id' => $other->id,
-                    'name' => $other->name,
+                    'name' => $other->readableName(),
                     'hasAlert' => $this->isStrong($alerts[$other->id]),
                 ])->all(),
                 'months' => $this->monthColumns($visible),
@@ -138,7 +138,7 @@ class ForecastPresenter
     {
         return [
             'id' => $account->id,
-            'name' => $account->name,
+            'name' => $account->readableName(),
             'type' => $account->type,
             'currencyCode' => $account->currency_code,
             'minimumBalance' => $minimumBalance,

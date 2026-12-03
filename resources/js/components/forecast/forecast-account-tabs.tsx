@@ -1,4 +1,5 @@
 import { index as forecastIndex } from '@/actions/App/Http/Controllers/ForecastController';
+import { accountLabel } from '@/lib/forecast/format';
 import { cn } from '@/lib/utils';
 import {
     type ForecastAccountTab,
@@ -57,7 +58,7 @@ export function ForecastAccountTabs({
                         className={cn(PILL, selected ? PILL_ON : PILL_OFF)}
                         data-test={`forecast-tab-${account.id}`}
                     >
-                        {account.name}
+                        {accountLabel(account.name)}
                         {account.hasAlert && (
                             <span
                                 role="img"

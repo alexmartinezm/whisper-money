@@ -323,4 +323,33 @@ describe('the forecast page', () => {
             document.querySelector('[data-test="forecast-alert-ok"]'),
         ).toHaveTextContent('Your Checking holds up for the next 6 months');
     });
+
+    it('names an account still encrypted on the device with a fallback label (sync adaptation)', () => {
+        const base = forecast();
+        renderPage(
+            forecast({
+                account: { ...base.account, name: '' },
+                accounts: [
+                    { id: 'checking', name: '', hasAlert: false },
+                    { id: 'savings', name: 'Savings', hasAlert: false },
+                ],
+                alert: {
+                    level: 'ok',
+                    month: null,
+                    min: null,
+                    minDate: null,
+                    softMonths: [],
+                    causes: [],
+                },
+            }),
+        );
+
+        const tabs = screen.getByRole('navigation', { name: 'Account' });
+        expect(
+            within(tabs).getByRole('link', { name: 'Encrypted account' }),
+        ).toBeInTheDocument();
+        expect(
+            document.querySelector('[data-test="forecast-alert-ok"]'),
+        ).toHaveTextContent('Your Encrypted account holds up');
+    });
 });
