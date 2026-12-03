@@ -252,7 +252,7 @@ it('shows the usual transfer in the plan of both accounts, read-only', function 
 it('shows the usual transfer on the page with the flag on, and nothing changes with it off', function (bool $flag) {
     $this->travelTo('2026-11-10 12:00:00');
     config(['subscriptions.enabled' => true]);
-    $user = User::factory()->onboarded()->paywallSeen()->subscribed()->create(['currency_code' => 'EUR']);
+    $user = User::factory()->onboarded()->subscribed()->create(['currency_code' => 'EUR', 'paywall_seen_at' => now()]);
     $flag ? Feature::for($user)->activate(Forecast::class) : Feature::for($user)->deactivate(Forecast::class);
     $payroll = Account::factory()->create(['type' => AccountType::Checking, 'name' => 'Payroll', 'user_id' => $user->id, 'currency_code' => 'EUR']);
     $daily = Account::factory()->create(['type' => AccountType::Checking, 'name' => 'Daily', 'user_id' => $user->id, 'currency_code' => 'EUR']);
