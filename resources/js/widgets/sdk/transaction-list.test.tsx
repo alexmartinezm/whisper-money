@@ -105,6 +105,7 @@ function renderList(children: ReactNode, overrides: Partial<WidgetEnv> = {}) {
         <WidgetSdkProvider
             value={{
                 data: {},
+                state: { values: {} },
                 env: { ...env, ...overrides },
                 ...host,
             }}

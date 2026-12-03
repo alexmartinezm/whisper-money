@@ -41,6 +41,8 @@ export interface WidgetPreviewPayload {
     /** Each call's body, by the key the manifest gave it; null when too large. */
     data: Record<string, unknown> | null;
     data_too_large: boolean;
+    /** The values of the state its manifest declares; the preview never writes them. */
+    state?: Record<string, unknown>;
     failures: { key: string; status: number; message: string }[];
     currency: string;
     locale: string;
@@ -191,6 +193,11 @@ export function WidgetPreview({
     const [failure] = payload.failures;
     const { crashed, markCrashed } = useWidgetCrash(payload);
     const data = useMemo(() => deepFreeze(payload.data), [payload.data]);
+    // Read only: without `write`, useWidgetState's setter saves nothing here.
+    const widgetState = useMemo(
+        () => ({ values: deepFreeze(payload.state ?? {}) }),
+        [payload.state],
+    );
 
     useEffect(() => {
         setDefaultMoneyLocale(payload.locale);
@@ -243,6 +250,7 @@ export function WidgetPreview({
                 <WidgetSdkProvider
                     value={{
                         data,
+                        state: widgetState,
                         accounts: payload.accounts,
                         categories: payload.categories ?? [],
                         labels: payload.labels ?? [],

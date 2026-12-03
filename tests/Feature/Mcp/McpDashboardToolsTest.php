@@ -13,6 +13,7 @@ use App\Mcp\Tools\GetWidgetSdk;
 use App\Mcp\Tools\ListDashboards;
 use App\Mcp\Tools\PlaceWidget;
 use App\Mcp\Tools\RemoveWidget;
+use App\Mcp\Tools\SetWidgetState;
 use App\Mcp\Tools\UpdateWidget;
 use App\Models\Account;
 use App\Models\Category;
@@ -21,8 +22,11 @@ use App\Models\DashboardWidget;
 use App\Models\Label;
 use App\Models\User;
 use App\Models\WidgetDefinition;
+use App\Services\Widgets\Gateway\ManifestValidator;
 use App\Services\Widgets\WidgetCompiler;
 use App\Services\Widgets\WidgetDefinitionService;
+use App\Services\Widgets\WidgetRules;
+use App\Services\Widgets\WidgetStateSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Server\Attributes\Instructions;
 use Laravel\Mcp\Server\Testing\TestResponse;
@@ -176,6 +180,36 @@ describe('widget reference', function () {
             ->and(implode("\n", $json['rules']))->toContain('frame: "none"', 'never nest cards', 'on a phone it grows with the widget', 'a (auto) is for content with a height of its own', 'never a')
             ->and(collect($json['endpoints'])->firstWhere('endpoint', 'GET /analytics/aggregate')['params'])->toHaveKeys(['group_by', 'from', 'to', 'category_ids'])
             ->and(collect($json['endpoints'])->firstWhere('endpoint', 'GET /transactions')['listable'])->toBeTrue();
+    });
+
+    it('documents widget state as the save and the SDK take it', function () {
+        $json = dashboardToolJson(callDashboardTool(User::factory()->create(), GetWidgetSdk::class)->assertOk());
+        $example = $json['manifest']['example_with_state'];
+
+        expect($json['modules']['@whisper-money/widget-sdk']['values'])->toContain('useWidgetState')
+            ->and($json['manifest']['shape'])->toContain('state?')
+            ->and($json['manifest']['state_types'])->toBe(['string', 'number', 'boolean', 'array', 'record'])
+            ->and($json['limits']['state_bytes_per_widget'])->toBe(16_384)
+            ->and($json['limits']['state_keys_per_widget'])->toBe(20)
+            ->and(implode("\n", $json['rules']))->toContain('useWidgetState', 'only from a click', 'never writes', 'on the demo account')
+            ->and(app(ManifestValidator::class)->validate($example)['state'])->toBe($example['state']);
+
+        $source = <<<'TSX'
+            import { Button, useWidgetState } from '@whisper-money/widget-sdk';
+
+            export default function Rent() {
+                const [skipped, setSkipped] = useWidgetState('skippedMonths');
+                const month = '2026-08';
+
+                return (
+                    <Button variant="ghost" size="sm" onClick={() => setSkipped((months) => (months.includes(month) ? months.filter((m) => m !== month) : [...months, month]))}>
+                        {skipped.includes(month) ? 'Esperado' : 'No esperado'}
+                    </Button>
+                );
+            }
+            TSX;
+
+        expect(app(WidgetCompiler::class)->compile($source)->errors)->toBe([]);
     });
 
     it('documents wm.open: its destinations, and that it only works from a click', function () {
@@ -418,6 +452,7 @@ describe('permissions', function () {
     })->with([
         'get_widget' => [GetWidget::class, fn ($dashboard, $widget) => ['widget_id' => $widget->id], 'No widget with id'],
         'update_widget' => [UpdateWidget::class, fn ($dashboard, $widget) => ['widget_id' => $widget->id, 'source' => mcpWidgetSource()], 'No widget with id'],
+        'set_widget_state' => [SetWidgetState::class, fn ($dashboard, $widget) => ['widget_id' => $widget->id, 'values' => ['note' => 'x']], 'No widget with id'],
         'place their widget' => [PlaceWidget::class, fn ($dashboard, $widget, $ownDashboard) => ['dashboard_id' => $ownDashboard->id, 'widget_id' => $widget->id], 'No widget with id'],
         'place on their dashboard' => [PlaceWidget::class, fn ($dashboard, $widget, $ownDashboard, $ownWidget) => ['dashboard_id' => $dashboard->id, 'widget_id' => $ownWidget->id], 'No dashboard with id'],
         'remove from their dashboard' => [RemoveWidget::class, fn ($dashboard, $widget, $ownDashboard, $ownWidget, $placement) => ['dashboard_id' => $dashboard->id, 'placement_id' => $placement->id], 'No dashboard with id'],
@@ -444,6 +479,7 @@ describe('gate', function () {
         'get_widget' => [GetWidget::class],
         'place_widget' => [PlaceWidget::class],
         'remove_widget' => [RemoveWidget::class],
+        'set_widget_state' => [SetWidgetState::class],
     ];
 
     it('neither lists nor runs them without the flag', function (string $tool) {
@@ -463,7 +499,7 @@ describe('gate', function () {
     })->with($tools);
 
     it('lists the tools and the preview only to a user with the flag', function () {
-        $tools = ['list_dashboards', 'create_dashboard', 'get_widget_sdk', 'create_widget', 'update_widget', 'get_widget', 'place_widget', 'remove_widget'];
+        $tools = ['list_dashboards', 'create_dashboard', 'get_widget_sdk', 'create_widget', 'update_widget', 'get_widget', 'place_widget', 'remove_widget', 'set_widget_state'];
         $listed = function (User $user, string $method, string $key): array {
             $token = $user->createToken('mcp', ['mcp:read', 'mcp:write'])->plainTextToken;
             app('auth')->forgetGuards();
@@ -490,6 +526,137 @@ describe('gate', function () {
         callDashboardTool(User::factory()->create(['email' => 'demo@example.test']), $tool)
             ->assertHasErrors(['The demo account cannot be connected to an AI assistant.']);
     })->with($tools);
+});
+
+describe('widget state', function () {
+    $stateManifest = fn (array $state = ['skippedMonths' => ['type' => 'array', 'of' => 'string'], 'expectedRent' => ['type' => 'number', 'default' => 900]]): array => ['state' => $state];
+
+    it('returns every declared key with its value and when it was written', function () use ($stateManifest) {
+        $this->freezeTime();
+        $user = User::factory()->create();
+        $widget = savedMcpWidget($user, $stateManifest());
+        app(WidgetDefinitionService::class)->setState($widget, ['skippedMonths' => ['2026-08']]);
+
+        $response = callDashboardTool($user, GetWidget::class, ['widget_id' => $widget->id])->assertOk();
+
+        // MySQL keeps JSON keys in an order of its own.
+        expect(dashboardToolJson($response)['widget']['state'])->toEqual([
+            'skippedMonths' => ['value' => ['2026-08'], 'updated_at' => now()->toIso8601String()],
+            'expectedRent' => ['value' => 900, 'updated_at' => null],
+        ])->and(dashboardToolResult($response)['_meta']['whisper-money/widget-preview']['state'])
+            ->toEqual((object) ['skippedMonths' => ['2026-08'], 'expectedRent' => 900]);
+    });
+
+    it('writes the keys it is given, leaves the rest and saves no revision', function () use ($stateManifest) {
+        $user = User::factory()->create();
+        $widget = savedMcpWidget($user, $stateManifest());
+        app(WidgetDefinitionService::class)->setState($widget, ['skippedMonths' => ['2026-08']]);
+
+        $json = dashboardToolJson(callDashboardTool($user, SetWidgetState::class, ['widget_id' => $widget->id, 'values' => ['expectedRent' => 950.5]])->assertOk());
+
+        expect($json['saved'])->toBeTrue()
+            ->and($json['state']['expectedRent']['value'])->toBe(950.5)
+            ->and($json['state']['skippedMonths']['value'])->toBe(['2026-08'])
+            ->and($widget->fresh()->revision)->toBe(1);
+    });
+
+    it('answers the state only: never the widget\'s code, not even of a neutralised widget', function () use ($stateManifest) {
+        $user = User::factory()->create();
+        $widget = savedMcpWidget($user, $stateManifest());
+        $module = $widget->compiled_js;
+        $widget->forceFill(['rules_version' => WidgetRules::VERSION - 1])->save();
+
+        $response = callDashboardTool($user, SetWidgetState::class, ['widget_id' => $widget->id, 'values' => ['expectedRent' => 1]])->assertOk();
+
+        expect(array_keys(dashboardToolJson($response)))->toBe(['saved', 'widget_id', 'state', 'next'])
+            ->and(dashboardToolResult($response))->not->toHaveKey('_meta')
+            ->and(dashboardToolResult($response)['content'][0]['text'])->not->toContain($module)
+            ->and($widget->fresh())->compiled_js->toBe($module)->rules_version->toBe(WidgetRules::VERSION - 1);
+
+        $widget->forceFill(['compiled_js' => WidgetRules::InertModule, 'rules_version' => WidgetRules::VERSION, 'last_error' => ['revision' => 1, 'phase' => WidgetRules::ErrorPhase, 'message' => 'blocked', 'stack' => null, 'component_stack' => null, 'errors' => []]])->save();
+
+        callDashboardTool($user, SetWidgetState::class, ['widget_id' => $widget->id, 'values' => ['expectedRent' => 2]])->assertOk();
+
+        expect($widget->fresh())->compiled_js->toBe(WidgetRules::InertModule)
+            ->and($widget->fresh()->stateValues()['expectedRent'])->toBe(2);
+    });
+
+    it('refuses keys the manifest does not declare and values of another type, writing none', function () use ($stateManifest) {
+        $user = User::factory()->create();
+        $widget = savedMcpWidget($user, $stateManifest());
+
+        callDashboardTool($user, SetWidgetState::class, ['widget_id' => $widget->id, 'values' => ['expectedRent' => 1000, 'skippedMonths' => 'august', 'rent' => 1]])
+            ->assertHasErrors()
+            ->assertSee(['state.skippedMonths', 'It must be a list of strings.', 'state.rent', 'It declares: ']);
+
+        expect($widget->fresh()->state)->toBeNull();
+    });
+
+    it('refuses what the declaration cannot keep: nested, non-finite, too long a record key, too large', function (array $values) use ($stateManifest) {
+        $user = User::factory()->create();
+        $widget = savedMcpWidget($user, $stateManifest([
+            'skippedMonths' => ['type' => 'array', 'of' => 'string'],
+            'byMonth' => ['type' => 'record', 'of' => 'number'],
+            'note' => ['type' => 'string'],
+        ]));
+
+        callDashboardTool($user, SetWidgetState::class, ['widget_id' => $widget->id, 'values' => $values])->assertHasErrors();
+
+        expect($widget->fresh()->state)->toBeNull();
+    })->with([
+        'nested list' => [['skippedMonths' => [['2026-08']]]],
+        'nested record' => [['byMonth' => ['2026-08' => ['rent' => 1]]]],
+        'infinite number' => [['byMonth' => ['2026-08' => INF]]],
+        'record key too long' => [['byMonth' => [str_repeat('k', WidgetStateSchema::MaxRecordKeyLength + 1) => 1]]],
+        'past the size' => [['note' => str_repeat('x', WidgetStateSchema::MaxBytes)]],
+        'more keys than a widget declares' => [array_combine(
+            array_map(fn (int $index): string => "key{$index}", range(1, WidgetStateSchema::MaxKeys + 1)),
+            array_fill(0, WidgetStateSchema::MaxKeys + 1, 'x'),
+        )],
+    ]);
+
+    it('needs values to write', function () use ($stateManifest) {
+        $user = User::factory()->create();
+        $widget = savedMcpWidget($user, $stateManifest());
+
+        callDashboardTool($user, SetWidgetState::class, ['widget_id' => $widget->id])
+            ->assertHasErrors(['Pass values: the state keys to write, each with its new value.']);
+    });
+
+    it('tells the agent which stored keys a new manifest dropped', function () use ($stateManifest) {
+        $user = User::factory()->create();
+        $widget = savedMcpWidget($user, $stateManifest());
+        app(WidgetDefinitionService::class)->setState($widget, ['skippedMonths' => ['2026-08'], 'expectedRent' => 950]);
+
+        $json = dashboardToolJson(callDashboardTool($user, UpdateWidget::class, [
+            'widget_id' => $widget->id,
+            'manifest' => mcpWidgetManifest($stateManifest(['skippedMonths' => ['type' => 'array', 'of' => 'string']])),
+        ])->assertOk());
+
+        expect($json['state_dropped_keys'])->toBe(['expectedRent'])
+            ->and($json['widget']['state'])->toHaveKeys(['skippedMonths'])
+            ->and($json['widget']['state']['skippedMonths']['value'])->toBe(['2026-08']);
+    });
+
+    it('says nothing about state when the update drops none', function () use ($stateManifest) {
+        $user = User::factory()->create();
+        $widget = savedMcpWidget($user, $stateManifest());
+        app(WidgetDefinitionService::class)->setState($widget, ['skippedMonths' => ['2026-08']]);
+
+        $json = dashboardToolJson(callDashboardTool($user, UpdateWidget::class, ['widget_id' => $widget->id, 'source' => mcpWidgetSource()])->assertOk());
+
+        expect($json)->not->toHaveKey('state_dropped_keys')
+            ->and($json['widget']['state']['skippedMonths']['value'])->toBe(['2026-08']);
+    });
+
+    it('answers an empty state as an object', function () {
+        $user = User::factory()->create();
+        $widget = savedMcpWidget($user);
+
+        $text = dashboardToolResult(callDashboardTool($user, GetWidget::class, ['widget_id' => $widget->id])->assertOk())['content'][0]['text'];
+
+        expect($text)->toContain('"state":{}');
+    });
 });
 
 describe('preview app', function () {

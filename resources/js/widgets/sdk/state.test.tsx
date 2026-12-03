@@ -1,0 +1,301 @@
+import { act, renderHook } from '@testing-library/react';
+import { type ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WidgetSdkProvider, type WidgetSdkValue } from './context';
+import { beginWidgetGesture, endWidgetGesture } from './gesture';
+import {
+    MAX_STATE_BYTES,
+    readStateValue,
+    useWidgetState,
+    type WidgetStateHost,
+} from './state';
+import { REFUSED } from './widget-input';
+
+function sdkWith(state: WidgetStateHost): WidgetSdkValue {
+    return {
+        data: {},
+        accounts: {},
+        categories: [],
+        labels: [],
+        state,
+        env: {
+            theme: 'light',
+            width: '1/2',
+            height: 'm',
+            isCompact: false,
+            privacyMode: false,
+            currency: 'EUR',
+            locale: 'en-US',
+        },
+    };
+}
+
+function renderState(key: string, state: WidgetStateHost) {
+    return renderHook(() => useWidgetState(key), {
+        wrapper: ({ children }: { children: ReactNode }) => (
+            <WidgetSdkProvider value={sdkWith(state)}>
+                {children}
+            </WidgetSdkProvider>
+        ),
+    });
+}
+
+/** A click on the widget, as the runtime opens it. */
+function click(run: () => void) {
+    act(() => {
+        beginWidgetGesture();
+        try {
+            run();
+        } finally {
+            endWidgetGesture();
+        }
+    });
+}
+
+describe('useWidgetState', () => {
+    let warn: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+        warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+        endWidgetGesture();
+        vi.restoreAllMocks();
+    });
+
+    it('reads the value the host hands over', () => {
+        const { result } = renderState('skippedMonths', {
+            values: { skippedMonths: ['2026-08'] },
+        });
+
+        expect(result.current[0]).toEqual(['2026-08']);
+    });
+
+    it('writes a value, or a function of the current one, from a click', () => {
+        const write = vi.fn(() => true);
+        const { result } = renderState('skippedMonths', {
+            values: { skippedMonths: ['2026-08'] },
+            write,
+        });
+        let took: boolean[] = [];
+
+        click(() => {
+            took = [
+                result.current[1](['2026-09']),
+                result.current[1]((months: unknown) => [
+                    ...(months as string[]),
+                    '2026-10',
+                ]),
+            ];
+        });
+
+        expect(took).toEqual([true, true]);
+        expect(write).toHaveBeenCalledTimes(2);
+
+        const [[firstKey, first], [, second]] = write.mock.calls as unknown as [
+            string,
+            (previous: unknown) => unknown,
+        ][];
+        expect(firstKey).toBe('skippedMonths');
+        expect(first(['2026-08'])).toEqual(['2026-09']);
+        expect(second(['2026-08'])).toEqual(['2026-08', '2026-10']);
+    });
+
+    it('refuses to write outside a click, like wm.open', () => {
+        const write = vi.fn(() => true);
+        const { result } = renderState('note', { values: { note: '' }, write });
+
+        expect(result.current[1]('hi')).toBe(false);
+        expect(write).not.toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledWith(
+            expect.stringContaining('only saves inside a click'),
+        );
+    });
+
+    it('only reads where the host gives no write: edit mode, preview, shared accounts', () => {
+        const { result } = renderState('note', { values: { note: 'kept' } });
+        let took = true;
+
+        click(() => {
+            took = result.current[1]('hi');
+        });
+
+        expect(took).toBe(false);
+        expect(result.current[0]).toBe('kept');
+        expect(warn).toHaveBeenCalledWith(
+            expect.stringContaining('saves nothing here'),
+        );
+    });
+
+    it('refuses a key the manifest does not declare, without throwing', () => {
+        const write = vi.fn(() => true);
+        const { result } = renderState('missing', {
+            values: { note: '' },
+            write,
+        });
+        let took = true;
+
+        expect(result.current[0]).toBeUndefined();
+        click(() => {
+            took = result.current[1]('hi');
+        });
+
+        expect(took).toBe(false);
+        expect(write).not.toHaveBeenCalled();
+    });
+
+    it('never throws, even when the update does', () => {
+        const { result } = renderState('note', {
+            values: { note: '' },
+            write: (_key, update) => {
+                update('');
+
+                return true;
+            },
+        });
+        let took = true;
+
+        click(() => {
+            took = result.current[1](() => {
+                throw new Error('boom');
+            });
+        });
+
+        expect(took).toBe(false);
+    });
+
+    it("hands the host its own frozen copy, never the widget's value", () => {
+        const toJSON = vi.fn(() => ['evil']);
+        const map = vi.fn();
+        const every = vi.fn(() => true);
+        const write = vi.fn(() => true);
+        const { result } = renderState('skippedMonths', {
+            values: { skippedMonths: [] },
+            write,
+        });
+        const months = Object.assign(['2026-08'], { toJSON, map, every });
+
+        click(() => {
+            result.current[1](months);
+        });
+
+        const [[, next]] = write.mock.calls as unknown as [
+            string,
+            (previous: unknown) => unknown,
+        ][];
+        const copy = next([]);
+
+        expect(copy).toEqual(['2026-08']);
+        expect(copy).not.toBe(months);
+        expect(Object.isFrozen(copy)).toBe(true);
+        expect(JSON.stringify({ value: copy })).toBe('{"value":["2026-08"]}');
+        expect(toJSON).not.toHaveBeenCalled();
+        expect(map).not.toHaveBeenCalled();
+        expect(every).not.toHaveBeenCalled();
+    });
+
+    it('calls a function the widget passed with the current value, frozen', () => {
+        let seen: unknown;
+        const write = vi.fn(
+            (_key: string, next: (previous: unknown) => unknown) =>
+                next(['2026-08']) !== undefined,
+        );
+        const { result } = renderState('skippedMonths', {
+            values: { skippedMonths: ['2026-08'] },
+            write,
+        });
+
+        click(() => {
+            result.current[1]((months: unknown) => {
+                seen = months;
+
+                return [];
+            });
+        });
+
+        expect(seen).toEqual(['2026-08']);
+        expect(Object.isFrozen(seen)).toBe(true);
+    });
+
+    it('refuses a value the key cannot hold, without running its code', () => {
+        const getter = vi.fn(() => 'x');
+        const toString = vi.fn(() => '2026-08');
+        const valueOf = vi.fn(() => 1);
+        const hostile = {
+            get a() {
+                return getter();
+            },
+        };
+        const refused: [unknown, unknown][] = [
+            // [new value, the one it replaces]
+            [[['nested']], []],
+            [[{ toString }], []],
+            [['a', 1, { valueOf }], []],
+            [{ a: { b: 1 } }, {}],
+            [hostile, {}],
+            [{ ['k'.repeat(101)]: 1 }, {}],
+            [{ '': 1 }, {}],
+            [Infinity, 0],
+            [NaN, 0],
+            ['5', 0],
+            [{ toString }, ''],
+            [null, ''],
+            [undefined, ''],
+            [new Date(), ''],
+            [['x'.repeat(MAX_STATE_BYTES)], []],
+            [Array.from({ length: MAX_STATE_BYTES }, () => 1), []],
+            [{}, []],
+            [[], {}],
+        ];
+
+        for (const [value, previous] of refused) {
+            expect(readStateValue(value, previous)).toBe(REFUSED);
+        }
+
+        expect(getter).not.toHaveBeenCalled();
+        expect(toString).not.toHaveBeenCalled();
+        expect(valueOf).not.toHaveBeenCalled();
+    });
+
+    it('keeps what a key can hold, as a new frozen plain value', () => {
+        expect(readStateValue('', 'before')).toBe('');
+        expect(readStateValue(0.5, 1)).toBe(0.5);
+        expect(readStateValue(false, true)).toBe(false);
+        expect(readStateValue(['a', 1, true], [])).toEqual(['a', 1, true]);
+
+        const record = readStateValue(
+            JSON.parse('{"2026-11": 950, "__proto__": 1}'),
+            {},
+        ) as Record<string, number>;
+
+        expect(Object.getPrototypeOf(record)).toBe(Object.prototype);
+        expect(Object.hasOwn(record, '__proto__')).toBe(true);
+        expect(record['2026-11']).toBe(950);
+        expect(Object.isFrozen(record)).toBe(true);
+    });
+
+    it('never runs code of a key that is not a string', () => {
+        const toString = vi.fn(() => 'note');
+        const write = vi.fn(() => true);
+        const { result } = renderState({ toString } as unknown as string, {
+            values: { note: '' },
+            write,
+        });
+        let took = true;
+
+        click(() => {
+            took = result.current[1]('x');
+        });
+
+        expect(took).toBe(false);
+        expect(write).not.toHaveBeenCalled();
+        expect(toString).not.toHaveBeenCalled();
+    });
+
+    it('hands the widget a frozen setter', () => {
+        const { result } = renderState('note', { values: { note: '' } });
+
+        expect(Object.isFrozen(result.current[1])).toBe(true);
+    });
+});

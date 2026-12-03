@@ -43,6 +43,7 @@ use App\Mcp\Tools\MergeTransactionSplits;
 use App\Mcp\Tools\PlaceWidget;
 use App\Mcp\Tools\RemoveWidget;
 use App\Mcp\Tools\SearchTransactions;
+use App\Mcp\Tools\SetWidgetState;
 use App\Mcp\Tools\SpendingByCategory;
 use App\Mcp\Tools\SpendingByLabel;
 use App\Mcp\Tools\SplitTransaction;
@@ -227,7 +228,15 @@ themselves.
   that throws on the dashboard keeps that error: `get_widget` returns it as
   `last_error` with its revision, and `update_widget` saves the fix as a new
   revision. Clients that show MCP Apps draw a live preview of the widget under
-  `create_widget`, `update_widget` and `get_widget`.
+  `create_widget`, `update_widget` and `get_widget`. A widget can keep a little
+  state the user changes from it (a month marked as skipped, a target they
+  type): its manifest declares each key under `state` with its type and
+  default (see `get_widget_sdk`), the widget reads and writes it with
+  `useWidgetState(key)` from a click, and it is kept with the widget, the same
+  on every dashboard. It is the user's data, not code: `get_widget` returns its
+  current values, `set_widget_state` writes them (no new revision), and an
+  `update_widget` that drops a key or changes its type drops what was stored in
+  it, listed in `state_dropped_keys`.
 
 Write tools ... require a read & write Sanctum token; OAuth connections follow the current
 WriteTool policy. A read-only Sanctum token can analyse data but never change it. Manual
@@ -286,7 +295,7 @@ class WhisperMoneyServer extends Server
      * tools across two pages, so a client that does not follow `nextCursor`
      * silently loses everything past the fifteenth — half the write tools, and
      * whichever read tool a later addition happens to push over the edge. The
-     * ceiling is 100, comfortably above the current count (52 with the custom
+     * ceiling is 100, comfortably above the current count (53 with the custom
      * dashboard tools), and a larger discovery payload is a better trade than
      * tools nobody can see. The framework caps any page at
      * $maxPaginationLength (50 by default), so it is raised with it.
@@ -356,6 +365,7 @@ class WhisperMoneyServer extends Server
         UpdateWidget::class,
         PlaceWidget::class,
         RemoveWidget::class,
+        SetWidgetState::class,
     ];
 
     /** @var array<int, class-string<Server\Resource>> */

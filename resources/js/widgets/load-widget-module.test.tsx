@@ -72,6 +72,7 @@ const data = {
 
 const sdkValue: WidgetSdkValue = {
     data,
+    state: { values: {} },
     env: {
         theme: 'light',
         width: '1/2',

@@ -19,6 +19,9 @@ import type { ComponentProps } from './component-props';
  *   opens the app's new-transaction dialog or importer over the dashboard,
  *   optionally on an account (`{ newTransaction: { accountId? } }`,
  *   `{ import: { accountId? } }`).
+ * - `useWidgetState(key)`: `[value, setValue]` for a state key the manifest
+ *   declares, kept with the widget; `setValue` saves from a click only, and
+ *   only plain data of the declared type.
  */
 export const SDK_VALUES: ReadonlySet<string> = new Set([
     'useWidgetData',
@@ -27,6 +30,7 @@ export const SDK_VALUES: ReadonlySet<string> = new Set([
     'get',
     'cn',
     'wm',
+    'useWidgetState',
 ]);
 
 /**

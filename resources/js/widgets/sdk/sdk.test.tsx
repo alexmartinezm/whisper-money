@@ -28,6 +28,7 @@ function renderInWidget(
         <WidgetSdkProvider
             value={{
                 data: {},
+                state: { values: {} },
                 env: { ...env, ...overrides },
                 accounts: {
                     a1: {
