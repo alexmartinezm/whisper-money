@@ -1861,11 +1861,17 @@ describe('the forecast page on a phone', () => {
             }),
         );
 
+        const filter = document.querySelector<HTMLElement>(
+            '[data-test="forecast-account-filter"]',
+        )!;
+        expect(filter).toHaveTextContent('Encrypted account');
         expect(
-            within(screen.getByLabelText('Account')).getByRole('option', {
-                name: 'Encrypted account · ⚠',
-            }),
+            within(filter).getByRole('img', { name: 'has a warning' }),
         ).toBeInTheDocument();
+        openAccountMenu();
+        expect(
+            document.querySelector('[data-test="forecast-tab-checking"]'),
+        ).toHaveTextContent('Encrypted account');
         expect(
             within(group('group:expenses:home')).getByText('Unnamed line'),
         ).toBeInTheDocument();
