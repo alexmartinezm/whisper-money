@@ -169,7 +169,9 @@ themselves.
   groceries and everything else that never repeats on a cadence.
 - `get_forecast` is the cash-flow forecast of the app's Forecast page, and is
   only listed for users who have that page: when it is not listed, or it says
-  the forecast is not enabled for this account, use `get_runway`. Like the page,
+  the forecast is not enabled for this account, use `get_runway`. When both are
+  listed, use `get_forecast` for the months ahead and `get_runway` for the days
+  up to the next payday. Like the page,
   it reads only the user's own accounts in the space (the optional `space`,
   default the personal space), never another member's. For each account the
   forecast includes there (or only the one `account` asks for), in its own
