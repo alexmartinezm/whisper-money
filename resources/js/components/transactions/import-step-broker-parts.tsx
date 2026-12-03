@@ -405,6 +405,20 @@ export function BrokerWarning({ children }: { children: ReactNode }) {
 }
 
 /**
+ * Says the file picked is MyInvestor's orders list, which carries no order
+ * type, so the securities operations export has to be uploaded instead.
+ */
+export function MyInvestorOrdersWarning() {
+    return (
+        <BrokerWarning>
+            {__(
+                "This is MyInvestor's orders list. It doesn't say whether each order is a buy or a redemption, so it can't be imported. Download the securities operations export (salida.xls) and upload that instead.",
+            )}
+        </BrokerWarning>
+    );
+}
+
+/**
  * Says the account the cash goes to is connected to the bank, whose sync
  * brings its movements and balance, so the file's are left out.
  */

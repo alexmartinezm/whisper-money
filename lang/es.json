@@ -3829,5 +3829,6 @@
     "since last time": "desde la última vez",
     "Last time you entered": "La última vez pusiste",
     "The balances could not be imported.": "No se han podido importar los saldos.",
-    "The owed amounts could not be imported.": "No se han podido importar los montos adeudados."
+    "The owed amounts could not be imported.": "No se han podido importar los montos adeudados.",
+    "This is MyInvestor's orders list. It doesn't say whether each order is a buy or a redemption, so it can't be imported. Download the securities operations export (salida.xls) and upload that instead.": "Este es el listado de órdenes de MyInvestor. No indica si cada orden es una compra o un reembolso, así que no se puede importar. Descarga la exportación de operaciones de valores y fondos (salida.xls) y súbela en su lugar."
 }

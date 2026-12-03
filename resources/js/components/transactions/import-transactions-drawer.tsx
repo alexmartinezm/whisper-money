@@ -28,6 +28,7 @@ import {
     type BrokerImport,
 } from '@/lib/broker-imports/broker-import';
 import { rememberBrokerImport } from '@/lib/broker-imports/broker-memory';
+import { isMyInvestorOrdersFile } from '@/lib/broker-imports/myinvestor-orders';
 import { describeColumns } from '@/lib/column-shape';
 import { convertRowsToTransactions } from '@/lib/file-parser';
 import { loadBrokerLinks, saveImportConfig } from '@/lib/import-config-storage';
@@ -69,6 +70,7 @@ import {
     brokerStepInfo,
     ImportStepBroker,
 } from './import-step-broker';
+import { MyInvestorOrdersWarning } from './import-step-broker-parts';
 import { ImportStepMapping } from './import-step-mapping';
 import { ImportStepPreview } from './import-step-preview';
 import { ImportStepUpload } from './import-step-upload';
@@ -97,6 +99,17 @@ async function withDuplicateFlags(
         isDuplicate: duplicateFlags[index],
         selected: !duplicateFlags[index],
     }));
+}
+
+/** The import with no file picked, nothing read from one. */
+function withoutFile(state: ImportState): ImportState {
+    return {
+        ...state,
+        file: null,
+        parsedData: [],
+        columnHeaders: [],
+        columnOptions: [],
+    };
 }
 
 interface ImportTransactionsDrawerProps {
@@ -138,6 +151,9 @@ export function ImportTransactionsDrawer({
     // A recognised broker file, imported through its own step. Only ever set
     // with the broker imports flag on.
     const [broker, setBroker] = useState<BrokerImport | null>(null);
+    // MyInvestor's orders list was picked: it cannot be imported, so the
+    // upload step says which file to download instead.
+    const [pickedOrdersList, setPickedOrdersList] = useState(false);
     // Accounts this import made, kept so a retry reuses them.
     const [createdAccounts, setCreatedAccounts] = useState<Account[]>([]);
     const knownAccounts = useMemo(
@@ -220,6 +236,7 @@ export function ImportTransactionsDrawer({
             setWasSingleAccountAutoSelected(false);
             setSelectedAccount(null);
             setBroker(null);
+            setPickedOrdersList(false);
             setCreatedAccounts([]);
             // A broker read still running belongs to this closed drawer: it
             // must not land in the next opening.
@@ -247,6 +264,7 @@ export function ImportTransactionsDrawer({
         setSelectedAccount(null);
         // A file read for the account picked before is read again without it.
         setBroker(null);
+        setPickedOrdersList(false);
         brokerRead.current++;
         setState((prev) => ({
             ...prev,
@@ -258,9 +276,10 @@ export function ImportTransactionsDrawer({
 
     /**
      * Take the file through its broker's step when it is a broker export.
-     * True when the file is dealt with here: a broker file, or any other file
-     * picked with no account to import it into, which sends the user back to
-     * pick one. A broker file is read in the browser and never goes to the
+     * True when the file is dealt with here: a broker file, MyInvestor's
+     * orders list, which is turned away with the file to use instead, or any
+     * other file picked with no account to import it into, which sends the
+     * user back to pick one. A broker file is read in the browser and never goes to the
      * AI column suggestion: it returns before the file is parsed for mapping.
      */
     const handleBrokerFile = async (file: File): Promise<boolean> => {
@@ -299,6 +318,16 @@ export function ImportTransactionsDrawer({
                 'Broker file detection failed:',
                 err instanceof Error ? err.message : 'unknown error',
             );
+        }
+
+        if (await isMyInvestorOrdersFile(file)) {
+            if (read === brokerRead.current) {
+                setPickedOrdersList(true);
+                // A file picked before it would otherwise stay on to import.
+                setState(withoutFile);
+            }
+
+            return true;
         }
 
         if (state.selectedAccountId) {
@@ -388,17 +417,12 @@ export function ImportTransactionsDrawer({
 
     const handleFileSelect = async (file: File) => {
         setBroker(null);
+        setPickedOrdersList(false);
         brokerRead.current++;
         const token = ai.begin();
 
         if (!file) {
-            setState((prev) => ({
-                ...prev,
-                file: null,
-                parsedData: [],
-                columnHeaders: [],
-                columnOptions: [],
-            }));
+            setState(withoutFile);
             return;
         }
 
@@ -1097,6 +1121,12 @@ export function ImportTransactionsDrawer({
                             <AlertError errors={[error]} />
                         </div>
                     )}
+                    {pickedOrdersList &&
+                        state.step === ImportStep.UploadFile && (
+                            <div className="mt-4">
+                                <MyInvestorOrdersWarning />
+                            </div>
+                        )}
                     <div className="mt-4">
                         {isImporting ? renderImportProgress() : renderStep()}
                     </div>
