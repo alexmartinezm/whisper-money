@@ -140,7 +140,7 @@ it('leaves the days before the first balance empty in the dashboard daily chart'
     ]);
 });
 
-it('keeps every period an integer for the API and MCP readers', function (bool $daily) {
+it('keeps every period an integer for the API readers', function (bool $daily) {
     givenBalance($this->account, '2026-06-10', 280000);
 
     $evolution = app(NetWorthAnalyticsService::class)->evolution(
@@ -152,3 +152,31 @@ it('keeps every period an integer for the API and MCP readers', function (bool $
 
     expect(collect($evolution['data'])->pluck($this->account->id)->all())->each->toBeInt();
 })->with(['monthly' => false, 'daily' => true]);
+
+it('answers integers on /api/v1 for an account with no balance and for an archived one', function () {
+    givenBalance($this->account, '2025-01-10', 150000);
+    $this->account->forceFill(['archived_at' => '2026-09-15 10:00:00'])->save();
+    $mortgage = Account::factory()->create(['user_id' => $this->user->id, 'currency_code' => $this->user->currency_code]);
+    givenMovement($this->user, $mortgage, '2026-08-10', 50000);
+
+    $evolution = $this->withHeaders(apiV1Bearer($this->user))
+        ->getJson('/api/v1/analytics/net-worth?from=2026-08-01&to=2026-11-24')
+        ->assertOk()
+        ->json('data.evolution');
+
+    $balancesOf = fn (Account $account): array => collect($evolution)->mapWithKeys(fn (array $point): array => [
+        $point['period'] => collect($point['balances'])->firstWhere('account_id', $account->id)['balance'],
+    ])->all();
+
+    expect($balancesOf($mortgage))->toBe([
+        '2026-08' => 0,
+        '2026-09' => 0,
+        '2026-10' => 0,
+        '2026-11' => 0,
+    ])->and($balancesOf($this->account))->toBe([
+        '2026-08' => 150000,
+        '2026-09' => 0,
+        '2026-10' => 0,
+        '2026-11' => 0,
+    ]);
+});
