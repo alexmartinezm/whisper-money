@@ -29,18 +29,11 @@ const KINDS = {
     future: 'forecast',
 } as const;
 
-/**
- * What the chart's tooltip says about a month, or null for a month locked
- * behind Pro, which carries no figure to read.
- */
+/** What the chart's tooltip says about a month. */
 export function chartTooltipData(
     point: ForecastChartPoint,
     forecast: ForecastData | ForecastAllData,
-): ChartTooltipData | null {
-    if (point.status === 'locked') {
-        return null;
-    }
-
+): ChartTooltipData {
     const all = forecast.scope === 'all';
 
     return {

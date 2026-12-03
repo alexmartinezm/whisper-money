@@ -6,7 +6,12 @@ import {
     chartTooltipData,
     type ChartTooltipKind,
 } from '@/lib/forecast/chart-tooltip';
-import { balanceTone, isShort, monthWithYear } from '@/lib/forecast/format';
+import {
+    accountLabel,
+    balanceTone,
+    isShort,
+    monthWithYear,
+} from '@/lib/forecast/format';
 import { cn } from '@/lib/utils';
 import { type ForecastAllData, type ForecastData } from '@/types/forecast';
 import { __ } from '@/utils/i18n';
@@ -201,7 +206,7 @@ export function ForecastChartTooltip({
                             <Row
                                 key={account.id}
                                 marker={<span className="size-2 shrink-0" />}
-                                label={account.name}
+                                label={accountLabel(account.name)}
                             >
                                 <AmountDisplay
                                     amountInCents={min}

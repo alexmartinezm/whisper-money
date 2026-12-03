@@ -77,16 +77,14 @@ function point(
     status: ForecastChartPoint['status'],
     month = '2026-12',
 ): ForecastChartPoint {
-    const locked = status === 'locked';
-
     return {
         month,
         status,
-        income: locked ? null : 320000,
-        expenses: locked ? null : 390000,
-        close: locked ? null : 1020000,
-        band: status === 'past' || locked ? null : [980000, 1060000],
-        min: locked ? null : 900000,
+        income: 320000,
+        expenses: 390000,
+        close: 1020000,
+        band: status === 'past' ? null : [980000, 1060000],
+        min: 900000,
     };
 }
 
@@ -106,10 +104,6 @@ describe('shortAccounts', () => {
 });
 
 describe('chartTooltipData', () => {
-    it('says nothing about a month locked behind Pro', () => {
-        expect(chartTooltipData(point('locked'), single)).toBeNull();
-    });
-
     it('reads a real month as actual, with no range', () => {
         expect(chartTooltipData(point('past', '2026-09'), single)).toEqual({
             month: '2026-09',
