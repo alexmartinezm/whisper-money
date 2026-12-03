@@ -54,7 +54,7 @@ trait ValidatesAutoTagAccount
             // still encrypted on the device it would store ciphertext and
             // never match.
             function (string $attribute, mixed $value, Closure $fail): void {
-                if (is_string($value) && Account::query()->whereKey($value)->whereNotNull('name_iv')->exists()) {
+                if (is_string($value) && Account::query()->whereKey($value)->nameEncryptedOnDevice()->exists()) {
                     $fail(__('This account’s name is encrypted on your device, so a rule cannot match it. Pick another one, or leave contributions to be linked by hand.'));
                 }
             },

@@ -122,6 +122,18 @@ class Account extends Model
     }
 
     /**
+     * Accounts whose name is still encrypted on the owner's device: the
+     * server only holds its ciphertext, so nothing may be built from it.
+     *
+     * @param  Builder<Account>  $query
+     * @return Builder<Account>
+     */
+    public function scopeNameEncryptedOnDevice(Builder $query): Builder
+    {
+        return $query->whereNotNull('name_iv');
+    }
+
+    /**
      * Whether the account was already archived on a given day. Anything that
      * reads a figure as of a past date needs this rather than
      * {@see self::isArchived()}: history before the archive date still counts.

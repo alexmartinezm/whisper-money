@@ -16,6 +16,7 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Services\AutomationRuleService;
 use App\Services\SpaceResolver;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -126,7 +127,9 @@ class SavingsGoalService
     /**
      * The savings accounts of $space a goal's auto-tag rule can watch, each
      * with its balance today and the running goal it already feeds, other
-     * than $except. The same set the forms validate the choice against.
+     * than $except. The same set the forms validate the choice against: one
+     * whose name is still encrypted on the device is left out, since a rule
+     * cannot match it and its name here would be ciphertext.
      *
      * @return list<array{id: string, name: string, bank: array{name: string}|null, balance: int, currency_code: string, used_by: string|null}>
      */
@@ -143,6 +146,7 @@ class SavingsGoalService
         return app(SpaceResolver::class)->ownedInSpace(Account::query(), $user, $space)
             ->where('type', AccountType::Savings->value)
             ->whereNull('archived_at')
+            ->whereNot(fn (Builder $query) => $query->nameEncryptedOnDevice())
             ->with('bank:id,name')
             ->orderBy('name')
             ->get(['id', 'name', 'bank_id', 'user_id', 'currency_code'])

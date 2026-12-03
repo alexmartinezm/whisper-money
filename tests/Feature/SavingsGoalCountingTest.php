@@ -456,3 +456,18 @@ test('a rule left as the goal made it goes when the goal follows another account
         ->and($goal->auto_tag_account_id)->toBe($other->id)
         ->and(AutomationRule::query()->findOrFail($goal->auto_tag_rule_id)->labels->pluck('id')->all())->toBe([$goal->label_id]);
 });
+
+test('an account whose name is still encrypted on the device is not offered to count from', function () {
+    $user = countingUser();
+    $plain = countingAccount($user);
+    $encrypted = countingAccount($user, attributes: ['name' => 'c2VjcmV0', 'name_iv' => 'aXZpdml2aXZpdml2', 'encrypted' => true]);
+    $goal = createOneOffGoal($user);
+
+    $offered = fn (string $url, string $component) => collect($this->actingAs($user)
+        ->get($url, ['X-Inertia-Partial-Data' => 'autoTagAccounts', 'X-Inertia-Partial-Component' => $component, 'X-Inertia' => 'true'])
+        ->json('props.autoTagAccounts'))->pluck('id')->all();
+
+    expect($offered('/budgets', 'budgets/index'))->toBe([$plain->id])
+        ->and($offered("/savings-goals/{$goal->id}", 'savings-goals/show'))->toBe([$plain->id])
+        ->and($encrypted->name_iv)->not->toBeNull();
+});
