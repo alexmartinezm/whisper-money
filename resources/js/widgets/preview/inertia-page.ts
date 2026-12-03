@@ -31,3 +31,12 @@ export function setPreviewPage({
 export function usePage(): PreviewPage {
     return page;
 }
+
+/**
+ * App modules the preview bundles import `router` (lib/leave-page.ts listens
+ * on it, from the app's entry point, which the preview never runs). There is
+ * no app to visit here, so nothing on it does anything.
+ */
+export const router = {
+    visit(): void {},
+};
