@@ -112,7 +112,7 @@ function forecastFlagOffWrites(): array
         'exclusions' => ForecastExcludedTransaction::query()->count(),
         'snapshots' => ForecastSnapshot::query()->count(),
         'matches' => ForecastMatch::query()->count(),
-        'alerts' => ForecastAlert::query()->count(),
+        'alerts' => ForecastAlert::query()->orderBy('id')->get(['id', 'snoozed_until', 'resolved_at'])->toArray(),
         'dismissals' => ForecastDismissal::query()->count(),
     ];
 }
@@ -326,6 +326,64 @@ describe('the shared props', function () {
     });
 });
 
+/**
+ * The SQL of every query a request runs.
+ *
+ * @return list<string>
+ */
+function forecastFlagOffQueriesOf(Closure $request): array
+{
+    // A new request reads the flags afresh, as in production.
+    Feature::flushCache();
+    $queries = [];
+    DB::listen(function (QueryExecuted $query) use (&$queries): void {
+        $queries[] = $query->sql;
+    });
+
+    $request();
+
+    return $queries;
+}
+
+describe('the dashboard and Cashflow cards', function () {
+    it('are not sent and read no forecast table without the flag, even with an open alert left from when it was on', function () {
+        [$user, $account] = forecastFlagOffOwner();
+        $user->forceFill(['onboarded_at' => now()->subDays(3), 'currency_code' => 'EUR'])->save();
+        Feature::for($user)->activate(Forecast::class);
+        ForecastAlert::factory()->create(['user_id' => $user->id, 'account_id' => $account->id, 'month' => '2027-04-01']);
+        Feature::for($user)->deactivate(Forecast::class);
+
+        $queries = forecastFlagOffQueriesOf(function () use ($user): void {
+            $this->actingAs($user)->get(route('dashboard'))->assertOk()->assertInertia(fn (Assert $page) => $page
+                ->missing('forecastAlert')
+                ->loadDeferredProps('dashboard', fn (Assert $reload) => $reload->missing('forecastAlert')));
+
+            $cashflow = $this->actingAs($user)->get(route('cashflow'))->assertOk()->assertInertia(fn (Assert $page) => $page
+                ->missing('forecastRestOfMonth'));
+
+            expect(collect($cashflow->viewData('page')['deferredProps'] ?? [])->flatten()->all())->not->toContain('forecastRestOfMonth');
+        });
+
+        expect(array_values(array_filter($queries, fn (string $sql): bool => str_contains($sql, 'forecast_'))))->toBe([]);
+    });
+
+    it('cost no read of the flags beyond the one the shared props make, with the flag or without', function (bool $flagOn) {
+        [$user, $account] = forecastFlagOffOwner();
+        $user->forceFill(['onboarded_at' => now()->subDays(3), 'currency_code' => 'EUR'])->save();
+        ForecastAlert::factory()->create(['user_id' => $user->id, 'account_id' => $account->id, 'month' => '2027-04-01']);
+        Feature::for($user)->{$flagOn ? 'activate' : 'deactivate'}(Forecast::class);
+        $flagReads = fn (array $queries): int => count(array_filter($queries, fn (string $sql): bool => str_starts_with($sql, 'select') && str_contains($sql, '`features`')));
+
+        foreach (['dashboard', 'cashflow'] as $page) {
+            $queries = forecastFlagOffQueriesOf(fn () => $this->actingAs($user)->get(route($page))->assertOk());
+
+            expect($flagReads($queries))->toBe(1, "{$page} read the flags more than once")
+                // With the flag the dashboard reads its stored alert: the page is the one that would pay.
+                ->and(collect($queries)->contains(fn (string $sql): bool => str_contains($sql, 'forecast_alerts')))->toBe($flagOn && $page === 'dashboard');
+        }
+    })->with(['without the flag' => false, 'with the flag' => true]);
+});
+
 describe('the forecast page', function () {
     it('answers 404 and builds, stores and turns on nothing for a user with a line but no flag', function () {
         [$user, $account] = forecastFlagOffOwner();
@@ -353,6 +411,7 @@ describe('every forecast route', function () {
     it('is behind the flag, so a new one without it fails here', function () {
         expect(forecastFlagOffRoutes()->map->getName()->sort()->values()->all())->toBe([
             'forecast.accounts.update',
+            'forecast.alerts.snooze',
             'forecast.estimates.store',
             'forecast.index',
             'forecast.items.destroy',
@@ -371,7 +430,9 @@ describe('every forecast route', function () {
         [$user, $account] = forecastFlagOffOwner();
         $user->forceFill(['onboarded_at' => now()->subDays(3)])->save();
         $charge = Transaction::withoutEvents(fn () => forecastCharge($account, '2026-11-01', -90000, 'ALQUILER', attributes: ['space_id' => $account->space_id]));
-        $bindings = ['item' => ForecastItem::query()->sole(), 'transaction' => $charge, 'account' => $account];
+        // An open alert, as one left from when the flag was on would be.
+        $alert = ForecastAlert::factory()->create(['user_id' => $user->id, 'account_id' => $account->id, 'month' => '2027-04-01']);
+        $bindings = ['item' => ForecastItem::query()->sole(), 'transaction' => $charge, 'account' => $account, 'alert' => $alert];
         // One body every write takes: each would store something with the flag on.
         $body = [
             'type' => 'expense', 'name' => 'Gifts', 'account_id' => $account->id, 'amount' => 100, 'date' => '2026-12-15',
