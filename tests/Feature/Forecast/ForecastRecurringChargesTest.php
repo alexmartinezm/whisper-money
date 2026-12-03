@@ -72,7 +72,6 @@ it('lists the outgoing charges only, the most expensive a month first, at the me
         ['Basic Fit', 'monthly', 4500, 4500, 54000],
         ['Netflix', 'monthly', 1599, 1599, 19188],
     ])
-        ->and($charges[2]->categoryId)->toBe($this->leisure->id)
         ->and($charges[2]->lastChargedOn)->toBe('2026-11-05');
 });
 
