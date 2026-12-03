@@ -305,3 +305,21 @@ test('an account whose name is still encrypted on the device cannot be counted f
         ->and(SavingsGoal::query()->where('user_id', $user->id)->count())->toBe(1)
         ->and(AutomationRule::query()->where('user_id', $user->id)->exists())->toBeFalse();
 });
+
+test('the balance counted as saved is the one of the owner\'s today, on either side of UTC', function (string $timezone, string $utcNow, int $expected) {
+    $this->travelTo(Carbon::parse($utcNow, 'UTC'));
+    $user = countingUser();
+    $user->update(['timezone' => $timezone]);
+    $savings = countingAccount($user, balance: 120000);
+    // Dated the owner's today in the east, still tomorrow for the owner in the west.
+    AccountBalance::factory()->create(['account_id' => $savings->id, 'balance_date' => '2026-11-30', 'balance' => 150000]);
+
+    $goal = createOneOffGoal($user, ['auto_tag_account_id' => $savings->id, 'count_current_balance' => true]);
+
+    expect($goal->initial_amount)->toBe($expected);
+})->with([
+    // 00:30 on 30 November in Auckland, 29 November in UTC.
+    'east of UTC, just after the owner\'s midnight' => ['Pacific/Auckland', '2026-11-29 11:30:00', 150000],
+    // 23:30 on 29 November in Los Angeles, 30 November in UTC.
+    'west of UTC, just before the owner\'s midnight' => ['America/Los_Angeles', '2026-11-30 07:30:00', 120000],
+]);

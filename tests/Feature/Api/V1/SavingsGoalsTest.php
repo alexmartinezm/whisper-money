@@ -584,6 +584,32 @@ describe('a goal measured against a shared space\'s income', function () {
             ->and($row($oneOff->id)['progress'])->not->toBeNull();
     });
 
+    it('keeps withholding with the first-month fields in the payload: no progress on the income goal, a one-off goal starts neutral', function () {
+        $saver = goalUser();
+        $earner = goalUser();
+        $space = sharedGoalSpace($saver, $earner);
+        $goal = goalOnTheIncomeOf($earner, $saver, $space);
+        // Opened today, the 3rd: its first month runs to the 31st.
+        $oneOff = SavingsGoal::factory()->create(['user_id' => $saver->id, 'space_id' => $space->id, 'target_amount' => 500_000, 'initial_amount' => 0, 'target_date' => '2027-06-30', 'created_at' => now()]);
+        $headers = goalsWriter($saver);
+
+        foreach ([
+            withHeaders($headers)->getJson("/api/v1/savings-goals/{$goal->id}?space={$space->id}")->assertOk()->json('data'),
+            collect(withHeaders($headers)->getJson("/api/v1/savings-goals?space={$space->id}")->assertOk()->json('data'))->firstWhere('id', $goal->id),
+        ] as $row) {
+            expect($row['progress'])->toBeNull()
+                ->and($row['monthly']['current']['status'])->toBeNull()
+                ->and($row['monthly']['current']['target'])->toBeNull()
+                ->and($row['monthly']['current']['remaining'])->toBeNull()
+                ->and(collect($row['monthly']['history'])->pluck('status')->unique()->all())->toBe([null]);
+        }
+
+        withHeaders($headers)->getJson("/api/v1/savings-goals/{$oneOff->id}?space={$space->id}")
+            ->assertOk()
+            ->assertJsonPath('data.progress.status', 'starting')
+            ->assertJsonPath('data.progress.first_check', '2026-10-31');
+    });
+
     it('keeps the months measured against that income hidden once the goal moves to a fixed amount', function () {
         $saver = goalUser();
         $earner = goalUser();
