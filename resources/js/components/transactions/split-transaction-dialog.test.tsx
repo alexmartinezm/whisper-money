@@ -1,8 +1,5 @@
-import {
-    installBackClosesOverlays,
-    resetBackClosesForTests,
-    useBackCloses,
-} from '@/hooks/use-back-closes';
+import { backClosesTestHistory } from '@/hooks/back-closes-test-history';
+import { useBackCloses } from '@/hooks/use-back-closes';
 import { transactionSyncService } from '@/services/transaction-sync';
 import { type DecryptedTransaction } from '@/types/transaction';
 import {
@@ -260,25 +257,14 @@ describe('SplitTransactionDialog', () => {
 });
 
 describe('SplitTransactionDialog and the browser back', () => {
-    /** Stands in for Inertia's popstate handler, which leaves the page. */
-    const pageListener = vi.fn();
+    let history: Awaited<ReturnType<typeof backClosesTestHistory>>;
 
     beforeEach(async () => {
         vi.clearAllMocks();
-        // The dialogs the other tests left open give their entries back on
-        // unmount: let those pops land before starting from a clean history.
-        await new Promise((resolve) => setTimeout(resolve, 20));
-        resetBackClosesForTests();
-        // As app.tsx does: before the page's (Inertia's) listener.
-        installBackClosesOverlays();
-        window.history.replaceState({ page: 'transactions' }, '', '/start');
-        window.addEventListener('popstate', pageListener);
+        history = await backClosesTestHistory();
     });
 
-    afterEach(() => {
-        window.removeEventListener('popstate', pageListener);
-        resetBackClosesForTests();
-    });
+    afterEach(() => history.stop());
 
     /**
      * As TransactionRowDialogs opens it: "Split into parts" closes the edit
@@ -315,7 +301,7 @@ describe('SplitTransactionDialog and the browser back', () => {
         act(() => window.history.back());
 
         await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-        expect(pageListener).not.toHaveBeenCalled();
+        expect(history.page).not.toHaveBeenCalled();
         expect(window.location.pathname).toBe('/start');
     });
 });

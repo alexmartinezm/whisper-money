@@ -1,7 +1,4 @@
-import {
-    installBackClosesOverlays,
-    resetBackClosesForTests,
-} from '@/hooks/use-back-closes';
+import { backClosesTestHistory } from '@/hooks/back-closes-test-history';
 import { captureEvent } from '@/lib/posthog';
 import { evaluateRulesForNewTransaction } from '@/lib/rule-engine';
 import { transactionSyncService } from '@/services/transaction-sync';
@@ -2312,7 +2309,7 @@ describe('the row actions in the edit dialog', () => {
         onOpenChange = vi.fn(),
         mode = 'edit' as 'edit' | 'create',
     } = {}) {
-        render(
+        return render(
             <EditTransactionDialog
                 transaction={transaction}
                 categories={[]}
@@ -2441,6 +2438,53 @@ describe('the row actions in the edit dialog', () => {
         expect(rowActions.onUnsplit).toHaveBeenCalledWith(part);
     });
 
+    describe('and the browser back', () => {
+        let history: Awaited<ReturnType<typeof backClosesTestHistory>>;
+
+        beforeEach(async () => {
+            history = await backClosesTestHistory();
+        });
+
+        afterEach(() => {
+            history.stop();
+            vi.restoreAllMocks();
+        });
+
+        it('closes on back, and the page never sees the pop', async () => {
+            const onOpenChange = vi.fn();
+            renderDialog({ onOpenChange });
+
+            expect(window.history.state).toEqual({ page: 'transactions' });
+
+            act(() => window.history.back());
+
+            await waitFor(() =>
+                expect(onOpenChange).toHaveBeenCalledWith(false),
+            );
+            expect(history.page).not.toHaveBeenCalled();
+            expect(window.location.pathname).toBe('/start');
+        });
+
+        it('gives its entry back silently when it closes for a split', async () => {
+            const go = vi.spyOn(window.history, 'go');
+            const rowActions = rowActionHandlers();
+            const onOpenChange = vi.fn();
+            const { unmount } = renderDialog({ rowActions, onOpenChange });
+
+            openMoreActions();
+            fireEvent.click(
+                await screen.findByRole('menuitem', { name: 'Split' }),
+            );
+            expect(onOpenChange).toHaveBeenCalledWith(false);
+            expect(rowActions.onSplit).toHaveBeenCalledWith(rowTransaction);
+            unmount();
+
+            expect(go).toHaveBeenCalledWith(-1);
+            await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+            expect(history.page).not.toHaveBeenCalled();
+        });
+    });
+
     it('hides the menu without row actions, and when creating', () => {
         renderDialog({ rowActions: null });
 
@@ -2454,115 +2498,5 @@ describe('the row actions in the edit dialog', () => {
         expect(
             screen.queryByRole('button', { name: 'More actions' }),
         ).not.toBeInTheDocument();
-    });
-});
-
-describe('EditTransactionDialog and the browser back', () => {
-    /** Stands in for Inertia's popstate handler, which leaves the page. */
-    const pageListener = vi.fn();
-    const transaction = {
-        id: 'tx-back',
-        user_id: 'user-1',
-        account_id: 'account-1',
-        category_id: null,
-        description: 'Groceries',
-        description_iv: null,
-        transaction_date: '2026-05-27',
-        amount: -1200,
-        currency_code: 'EUR',
-        notes: null,
-        notes_iv: null,
-        creditor_name: null,
-        debtor_name: null,
-        source: 'manually_created',
-        created_at: '2026-05-27T00:00:00Z',
-        updated_at: '2026-05-27T00:00:00Z',
-        decryptedDescription: 'Groceries',
-        decryptedNotes: null,
-        label_ids: [],
-    } as unknown as DecryptedTransaction;
-
-    beforeEach(async () => {
-        vi.clearAllMocks();
-        globalThis.ResizeObserver = class {
-            observe() {}
-            unobserve() {}
-            disconnect() {}
-        };
-        // The dialogs the other tests left open give their entries back on
-        // unmount: let those pops land before starting from a clean history.
-        await new Promise((resolve) => setTimeout(resolve, 20));
-        resetBackClosesForTests();
-        // As app.tsx does: before the page's (Inertia's) listener.
-        installBackClosesOverlays();
-        window.history.replaceState({ page: 'transactions' }, '', '/start');
-        window.addEventListener('popstate', pageListener);
-    });
-
-    afterEach(() => {
-        window.removeEventListener('popstate', pageListener);
-        resetBackClosesForTests();
-        vi.restoreAllMocks();
-    });
-
-    function renderOpen(onSplit?: (row: DecryptedTransaction) => void) {
-        const onOpenChange = vi.fn();
-        const view = render(
-            <EditTransactionDialog
-                transaction={transaction}
-                categories={[]}
-                accounts={[]}
-                banks={[]}
-                labels={[]}
-                open
-                onOpenChange={onOpenChange}
-                onSuccess={vi.fn()}
-                onSplit={onSplit}
-                mode="edit"
-            />,
-        );
-
-        return { ...view, onOpenChange };
-    }
-
-    it('closes on back, and the page never sees the pop', async () => {
-        const { onOpenChange } = renderOpen();
-
-        expect(window.history.state).toEqual({ page: 'transactions' });
-
-        act(() => window.history.back());
-
-        await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-        expect(pageListener).not.toHaveBeenCalled();
-        expect(window.location.pathname).toBe('/start');
-    });
-
-    it('gives its entry back silently when "Split into parts" closes it', async () => {
-        const go = vi.spyOn(window.history, 'go');
-        const onSplit = vi.fn();
-        const { onOpenChange, rerender } = renderOpen(onSplit);
-
-        fireEvent.click(screen.getByTestId('split-transaction'));
-        expect(onOpenChange).toHaveBeenCalledWith(false);
-        expect(onSplit).toHaveBeenCalledWith(transaction);
-
-        rerender(
-            <EditTransactionDialog
-                transaction={transaction}
-                categories={[]}
-                accounts={[]}
-                banks={[]}
-                labels={[]}
-                open={false}
-                onOpenChange={onOpenChange}
-                onSuccess={vi.fn()}
-                onSplit={onSplit}
-                mode="edit"
-            />,
-        );
-
-        expect(go).toHaveBeenCalledWith(-1);
-        await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
-        expect(pageListener).not.toHaveBeenCalled();
     });
 });
