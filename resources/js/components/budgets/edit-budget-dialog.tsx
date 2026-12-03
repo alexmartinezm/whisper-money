@@ -33,7 +33,7 @@ import {
     RolloverType,
 } from '@/types/budget';
 import { Category } from '@/types/category';
-import { Label as LabelType } from '@/types/label';
+import { isArchivedLabel, Label as LabelType } from '@/types/label';
 import { __ } from '@/utils/i18n';
 import { router } from '@inertiajs/react';
 import { Info } from 'lucide-react';
@@ -94,6 +94,13 @@ export function EditBudgetDialog({
             setErrors({});
         }
     }, [open, budget]);
+
+    // An archived label can't be newly tracked, but one the budget already
+    // tracks may stay (the server keeps it) and is removed like any other.
+    const trackedLabelIds = new Set(budget.labels?.map((label) => label.id));
+    const trackableLabels = labels.filter(
+        (label) => !isArchivedLabel(label) || trackedLabelIds.has(label.id),
+    );
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
@@ -220,7 +227,7 @@ export function EditBudgetDialog({
                                         <MultiSelect
                                             id="labels"
                                             options={labelTrackingOptions(
-                                                labels,
+                                                trackableLabels,
                                             )}
                                             selected={selectedLabelIds}
                                             onChange={setSelectedLabelIds}

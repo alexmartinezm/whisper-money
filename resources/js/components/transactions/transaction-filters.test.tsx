@@ -5,6 +5,7 @@ import {
 } from '@/lib/transaction-filter-facets';
 import { type Account } from '@/types/account';
 import { type Category } from '@/types/category';
+import { type Label } from '@/types/label';
 import { type TransactionFilters as FiltersType } from '@/types/transaction';
 import { formatLocalDate, toLocalDate } from '@/utils/date';
 import {
@@ -69,12 +70,14 @@ function renderFilters(
     filters: Partial<FiltersType> = {},
     {
         categories = searchableCategories,
+        labels = [],
         hideAccountFilter = false,
         enableSavedFilters = false,
         countMatching = vi.fn().mockResolvedValue(21),
         facets = FILTER_FACETS,
     }: {
         categories?: Category[];
+        labels?: Label[];
         hideAccountFilter?: boolean;
         enableSavedFilters?: boolean;
         countMatching?: ReturnType<typeof vi.fn>;
@@ -87,7 +90,7 @@ function renderFilters(
             filters={{ ...emptyFilters, ...filters }}
             onFiltersChange={onFiltersChange}
             categories={categories}
-            labels={[]}
+            labels={labels}
             accounts={accounts}
             hideAccountFilter={hideAccountFilter}
             enableSavedFilters={enableSavedFilters}
@@ -359,6 +362,43 @@ describe('TransactionFilters phone sheet', () => {
         fireEvent.click(screen.getByTestId('apply-filters'));
 
         expect(applied(onFiltersChange).creditorName).toBe('Mercadona');
+    });
+
+    it('lists archived labels marked as such, and still filters by them', () => {
+        const { onFiltersChange } = renderFilters(
+            {},
+            {
+                labels: [
+                    { id: 'travel', name: 'Travel', color: 'blue' },
+                    {
+                        id: 'old-flat',
+                        name: 'Old flat',
+                        color: 'red',
+                        archived_at: '2026-02-01T00:00:00Z',
+                    },
+                ] as Label[],
+            },
+        );
+        const sheet = openSheet();
+
+        fireEvent.click(within(sheet).getByText('Labels'));
+
+        expect(
+            within(sheet)
+                .getByRole('checkbox', { name: 'Travel' })
+                .closest('label')!.textContent,
+        ).toBe('Travel');
+        const archived = within(sheet)
+            .getByRole('checkbox', { name: /Old flat/ })
+            .closest('label')!;
+        expect(archived.textContent).toBe('Old flatArchived');
+
+        fireEvent.click(
+            within(sheet).getByRole('checkbox', { name: /Old flat/ }),
+        );
+        fireEvent.click(screen.getByTestId('apply-filters'));
+
+        expect(applied(onFiltersChange).labelIds).toEqual(['old-flat']);
     });
 
     it('offers only the facets the list applies', () => {
