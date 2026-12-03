@@ -22,7 +22,7 @@ beforeEach(function () {
     $this->travelTo('2026-11-26 12:00:00');
     config(['subscriptions.enabled' => true]);
 
-    $this->user = User::factory()->onboarded()->paywallSeen()->subscribed()->create(['currency_code' => 'EUR']);
+    $this->user = User::factory()->onboarded()->subscribed()->create(['currency_code' => 'EUR', 'paywall_seen_at' => now()]);
     Feature::for($this->user)->activate(Forecast::class);
     $this->spaceId = $this->user->activeSpace()->id;
 });
