@@ -515,3 +515,385 @@ describe('validateWidget: RegExp is constructor-only', () => {
         expect(validateWidget(source)).toEqual([]);
     });
 });
+
+const interactiveImports = `import { useMemo, useState } from 'react';
+import { Dialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, get, Input, Label, Popover, PopoverContent, PopoverTrigger, Select, SelectItem, Switch, Tabs, TabsContent, useWidgetData, useWidgetState, wm } from '@whisper-money/widget-sdk';
+`;
+
+/** A widget with the SDK's interactive primitives, rendering `jsx` after `setup`. */
+function interactive(jsx: string, setup = ''): string {
+    return `${interactiveImports}
+export default function Widget() {
+    const data = useWidgetData();
+    const [open, setOpen] = useState(false);
+    ${setup}
+    return (${jsx});
+}`;
+}
+
+const INTERACTIVE_COMPONENTS = [
+    'Dialog',
+    'Input',
+    'Label',
+    'Switch',
+    'Select',
+    'SelectItem',
+    'Tabs',
+    'TabsContent',
+    'DropdownMenu',
+    'DropdownMenuTrigger',
+    'DropdownMenuContent',
+    'DropdownMenuItem',
+    'DropdownMenuLabel',
+    'DropdownMenuSeparator',
+    'Popover',
+    'PopoverTrigger',
+    'PopoverContent',
+];
+
+/**
+ * The SDK's interactive primitives (upstream #1483) hand values to a
+ * widget's callbacks and draw in portals. A callback takes the one value the
+ * SDK passes and nothing it could use to ask for more; the SDK never calls a
+ * function the widget did not write; and the components take only the props
+ * listed for them.
+ */
+const INTERACTIVE_REFUSED: [name: string, source: string, code: string][] = [
+    // Callbacks that try to capture more than the one value
+    [
+        'destructured parameter',
+        interactive(
+            '<Input onValueChange={({ length }) => setOpen(length > 0)} />',
+        ),
+        'handler',
+    ],
+    [
+        'array pattern parameter',
+        interactive(
+            '<Select onValueChange={([first]) => setOpen(first === "a")} />',
+        ),
+        'handler',
+    ],
+    [
+        'rest parameter',
+        interactive(
+            '<Switch onCheckedChange={(...args) => setOpen(args.length > 1)} />',
+        ),
+        'handler',
+    ],
+    [
+        'default parameter',
+        interactive(
+            '<Tabs onValueChange={(value = "x") => setOpen(value === "x")} />',
+        ),
+        'handler',
+    ],
+    [
+        'second parameter',
+        interactive(
+            '<Dialog open={open} onOpenChange={(next, event) => setOpen(next)} />',
+        ),
+        'handler',
+    ],
+    [
+        'declared function with a rest parameter',
+        interactive(
+            '<Input onCommit={capture} />',
+            'const capture = (...values) => setOpen(values.length > 1);',
+        ),
+        'handler',
+    ],
+    [
+        'this parameter',
+        interactive(
+            '<Input onCommit={capture} />',
+            'function capture(this: unknown) { setOpen(true); }',
+        ),
+        'handler',
+    ],
+    [
+        'menu item onSelect with a parameter',
+        interactive(
+            '<DropdownMenuItem onSelect={(event) => setOpen(!!event)} />',
+        ),
+        'handler',
+    ],
+    // SDK functions and globals handed over as callbacks
+    [
+        'wm.open as a callback',
+        interactive('<Input onCommit={wm.open} />'),
+        'handler',
+    ],
+    [
+        'wm.download as a callback',
+        interactive('<Select onValueChange={wm.download} />'),
+        'handler',
+    ],
+    [
+        'get as a callback',
+        interactive('<Tabs onValueChange={get} />'),
+        'handler',
+    ],
+    [
+        'useWidgetData as a callback',
+        interactive('<Switch onCheckedChange={useWidgetData} />'),
+        'handler',
+    ],
+    [
+        'Function as a callback',
+        interactive('<Input onCommit={Function} />'),
+        'handler',
+    ],
+    [
+        'Array.from as a callback',
+        interactive('<Input onValueChange={Array.from} />'),
+        'handler',
+    ],
+    [
+        'parseInt as a callback',
+        interactive('<Input onValueChange={parseInt} />'),
+        'handler',
+    ],
+    [
+        'RegExp as a callback',
+        interactive('<Input onValueChange={RegExp} />'),
+        'handler',
+    ],
+    [
+        'String as a callback',
+        interactive('<Select onValueChange={String} />'),
+        'handler',
+    ],
+    [
+        'a function from data',
+        interactive('<Popover onOpenChange={data.onOpenChange} />'),
+        'handler',
+    ],
+    // Setters that are not React's or the SDK's
+    [
+        'a setter from a let',
+        interactive(
+            '<Input onCommit={setRent} />',
+            'let [rent, setRent] = useState("");',
+        ),
+        'handler',
+    ],
+    [
+        'a setter from useMemo',
+        interactive(
+            '<Input onCommit={setRent} />',
+            'const [rent, setRent] = useMemo(() => [1, (v) => v], []);',
+        ),
+        'handler',
+    ],
+    [
+        'the state value, not its setter',
+        interactive(
+            '<Input onCommit={rent} />',
+            'const [rent, setRent] = useState("");',
+        ),
+        'handler',
+    ],
+    [
+        'a setter with a default',
+        interactive(
+            '<Input onCommit={setRent} />',
+            'const [rent, setRent = (v) => v] = useWidgetState("rent");',
+        ),
+        'handler',
+    ],
+    // Not a function at all
+    [
+        'a string callback',
+        interactive('<Input onCommit="setOpen" />'),
+        'handler',
+    ],
+    [
+        'a number callback',
+        interactive('<Switch onCheckedChange={1} />'),
+        'handler',
+    ],
+    [
+        'a null callback',
+        interactive('<Dialog open={open} onOpenChange={null} />'),
+        'handler',
+    ],
+    [
+        'an object callback',
+        interactive('<Select onValueChange={{ x: 1 }} />'),
+        'handler',
+    ],
+    ['a bare callback', interactive('<Tabs onValueChange />'), 'jsx-attribute'],
+    // The callback body is widget code like any other
+    [
+        'a callback reaching a constructor',
+        interactive(
+            '<Input onCommit={(value) => setOpen(!!value.constructor)} />',
+        ),
+        'forbidden-property',
+    ],
+    [
+        'a callback writing a global',
+        interactive('<Input onCommit={(value) => { Math.max = () => 0; }} />'),
+        'mutate-global',
+    ],
+    // Input types: text-like only, as literals
+    [
+        'password field',
+        interactive('<Input type="password" />'),
+        'component-prop',
+    ],
+    ['file field', interactive('<Input type="file" />'), 'component-prop'],
+    ['hidden field', interactive('<Input type="hidden" />'), 'component-prop'],
+    ['email field', interactive('<Input type="email" />'), 'component-prop'],
+    ['url field', interactive('<Input type="url" />'), 'component-prop'],
+    ['tel field', interactive('<Input type="tel" />'), 'component-prop'],
+    [
+        'computed type',
+        interactive('<Input type={kind} />', 'const kind = "text";'),
+        'component-prop',
+    ],
+    [
+        'conditional type',
+        interactive('<Input type={open ? "text" : "password"} />'),
+        'component-prop',
+    ],
+    ['bare type', interactive('<Input type />'), 'jsx-attribute'],
+    // Props the components do not take
+    [
+        'Dialog container',
+        interactive('<Dialog container={data.node} />'),
+        'component-prop',
+    ],
+    ['Dialog asChild', interactive('<Dialog asChild />'), 'component-prop'],
+    ['Dialog ref', interactive('<Dialog ref={data.ref} />'), 'component-prop'],
+    [
+        'Dialog forceMount',
+        interactive('<Dialog forceMount />'),
+        'component-prop',
+    ],
+    ['Dialog modal', interactive('<Dialog modal={false} />'), 'component-prop'],
+    [
+        'Dialog style',
+        interactive('<Dialog style={{ zIndex: 1 }} />'),
+        'component-prop',
+    ],
+    [
+        'Dialog escape handler',
+        interactive('<Dialog onEscapeKeyDown={() => setOpen(true)} />'),
+        'component-prop',
+    ],
+    [
+        'Dialog dangerouslySetInnerHTML',
+        interactive('<Dialog dangerouslySetInnerHTML={{ __html: "x" }} />'),
+        'component-prop',
+    ],
+    [
+        'PopoverContent portal container',
+        interactive('<PopoverContent container={data.node} />'),
+        'component-prop',
+    ],
+    [
+        'PopoverContent forceMount',
+        interactive('<PopoverContent forceMount />'),
+        'component-prop',
+    ],
+    [
+        'DropdownMenu modal',
+        interactive('<DropdownMenu modal={false} />'),
+        'component-prop',
+    ],
+    [
+        'DropdownMenuTrigger asChild',
+        interactive('<DropdownMenuTrigger asChild />'),
+        'component-prop',
+    ],
+    ['Input id', interactive('<Input id="email" />'), 'component-prop'],
+    ['Input name', interactive('<Input name="password" />'), 'component-prop'],
+    ['Input form', interactive('<Input form="login" />'), 'component-prop'],
+    [
+        'Input autoComplete',
+        interactive('<Input autoComplete="current-password" />'),
+        'component-prop',
+    ],
+    [
+        'Input onChange',
+        interactive('<Input onChange={() => setOpen(true)} />'),
+        'component-prop',
+    ],
+    [
+        'Input onKeyDown',
+        interactive('<Input onKeyDown={() => setOpen(true)} />'),
+        'component-prop',
+    ],
+    ['Input ref', interactive('<Input ref={data.ref} />'), 'component-prop'],
+    [
+        'Label htmlFor',
+        interactive('<Label htmlFor="email" />'),
+        'component-prop',
+    ],
+    [
+        'Switch onClick',
+        interactive('<Switch onClick={() => setOpen(true)} />'),
+        'component-prop',
+    ],
+    ['Select name', interactive('<Select name="x" />'), 'component-prop'],
+    [
+        'Dialog title as a function',
+        interactive('<Dialog title={() => "x"} />'),
+        'component-prop',
+    ],
+    // Native form tags stay out
+    ['native input', interactive('<input />'), 'jsx-tag'],
+    ['native select', interactive('<select />'), 'jsx-tag'],
+    ['native textarea', interactive('<textarea />'), 'jsx-tag'],
+    ['native dialog', interactive('<dialog open />'), 'jsx-tag'],
+    ['native form', interactive('<form />'), 'jsx-tag'],
+    ['native label', interactive('<label htmlFor="x" />'), 'jsx-tag'],
+    ['native option', interactive('<option />'), 'jsx-tag'],
+    // Spread props on every new component
+    ...INTERACTIVE_COMPONENTS.map((component): [string, string, string] => [
+        `spread on <${component}>`,
+        interactive(`<${component} {...data} />`),
+        'jsx-spread',
+    ]),
+];
+
+describe('validateWidget: interactive primitives', () => {
+    it.each(INTERACTIVE_REFUSED)('rejects %s', (_name, source, code) => {
+        expect(validateWidget(source).map((error) => error.code)).toContain(
+            code,
+        );
+    });
+
+    it.each([
+        [
+            'useState and useWidgetState setters',
+            interactive(
+                '<><Dialog open={open} onOpenChange={setOpen} title="Detalle" /><Input onCommit={setRent} /></>',
+                'const [rent, setRent] = useWidgetState("rent");',
+            ),
+        ],
+        [
+            'a callback with one plain parameter, inline and declared',
+            interactive(
+                '<><Input type="number" onValueChange={(value) => setOpen(value === "")} onCommit={commit} /><Select onValueChange={pick} /></>',
+                'const commit = (value) => setOpen(Number(value) > 0); function pick(value) { setOpen(value === "a"); }',
+            ),
+        ],
+        [
+            'a callback without parameters and a text field',
+            interactive(
+                '<><Switch onCheckedChange={() => setOpen(true)} /><Input type="text" aria-label="Rent" /></>',
+            ),
+        ],
+        [
+            'every new component with its listed props',
+            interactive(
+                '<><DropdownMenu open={open} onOpenChange={setOpen}><DropdownMenuTrigger variant="ghost" size="icon-sm" aria-label="Más">…</DropdownMenuTrigger><DropdownMenuContent align="end" side="bottom"><DropdownMenuLabel>Mes</DropdownMenuLabel><DropdownMenuItem variant="destructive" onSelect={() => setOpen(false)}>Quitar</DropdownMenuItem><DropdownMenuSeparator /></DropdownMenuContent></DropdownMenu><Popover><PopoverTrigger variant="outline">Info</PopoverTrigger><PopoverContent size="sm" align="start" side="top"><p>Texto</p></PopoverContent></Popover><Tabs tabs={[{ value: "a", label: "A" }]} defaultValue="a"><TabsContent value="a">A</TabsContent></Tabs><Label>Día<Select value="1" placeholder="Día"><SelectItem value="1">1</SelectItem></Select></Label></>',
+            ),
+        ],
+    ])('accepts %s', (_name, source) => {
+        expect(validateWidget(source)).toEqual([]);
+    });
+});

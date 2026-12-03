@@ -28,6 +28,8 @@ import {
 import { ensureWidgetRuntime } from '../runtime/widget-runtime';
 import { type WidgetAccount, WidgetSdkProvider } from '../sdk/context';
 import { setDefaultMoneyLocale } from '../sdk/format-money';
+import { noteWidgetActivation } from '../sdk/gesture';
+import { isKeyThatClicks } from '../sdk/user-gesture';
 import { linkWidgetModuleInline } from './link-inline';
 
 /** What App\Services\Widgets\WidgetPreviewPayload builds. */
@@ -310,6 +312,15 @@ export function WidgetPreview({
                 style={{
                     height: HEIGHTS[payload.size.height],
                     maxWidth: MAX_WIDTHS[payload.size.width],
+                }}
+                // A click lets the widget open its own Dialog or menu here,
+                // and nothing more: the preview opens no gesture, so
+                // wm.open, wm.download and state writes stay refused.
+                onClickCapture={noteWidgetActivation}
+                onKeyDownCapture={(event) => {
+                    if (isKeyThatClicks(event)) {
+                        noteWidgetActivation(event);
+                    }
                 }}
             >
                 {content}

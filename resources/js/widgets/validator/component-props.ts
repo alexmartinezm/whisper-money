@@ -11,6 +11,12 @@
  * - `className`: literal classes from the precompiled widget CSS.
  * - `formatter`: a function that receives values (never events), or a value.
  * - `handler`: a function without parameters.
+ * - `callback`: a function with at most one parameter, a plain name (no
+ *   destructuring, default or rest), declared in the widget (inline, a
+ *   `const` arrow or function) or a `useState`/`useWidgetState` setter. The
+ *   SDK calls it with one plain value it chose (a string or a boolean), never
+ *   an event or an element.
+ * - `inputType`: a string literal, one of INPUT_TYPES.
  * - `tick`: a boolean literal, or an object literal with font and fill keys.
  */
 export type PropKind =
@@ -22,7 +28,15 @@ export type PropKind =
     | 'className'
     | 'formatter'
     | 'handler'
+    | 'callback'
+    | 'inputType'
     | 'tick';
+
+/**
+ * The types an SDK `<Input>` may be: text-like only, never a password, a
+ * file, a hidden field or one the browser would autofill.
+ */
+export const INPUT_TYPES: ReadonlySet<string> = new Set(['text', 'number']);
 
 export type ComponentProps = Readonly<Record<string, PropKind>>;
 

@@ -1,6 +1,7 @@
 import { PrivacyModeProvider } from '@/contexts/privacy-mode-context';
 import {
     act,
+    fireEvent,
     render,
     renderHook,
     screen,
@@ -573,8 +574,146 @@ describe('useUserWidgetsGate', () => {
             expect(router.visit).not.toHaveBeenCalled();
             expect(openDialog).not.toHaveBeenCalled();
             expect(warn).toHaveBeenCalledWith(
-                expect.stringContaining('only works inside a click'),
+                expect.stringContaining('only works inside a user action'),
             );
+        } finally {
+            gesture.trustUntrustedClicks = true;
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it.each([
+        [
+            'Enter',
+            (input: HTMLElement) => fireEvent.keyDown(input, { key: 'Enter' }),
+        ],
+        ['blur', (input: HTMLElement) => fireEvent.blur(input)],
+    ])(
+        'saves state from an Input committed with %s, a user action that is not a click',
+        async (_how, commit) => {
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
+            vi.stubGlobal('matchMedia', () => ({
+                matches: false,
+                addEventListener: () => {},
+                removeEventListener: () => {},
+            }));
+            const write = vi.fn(() => true);
+            const FIELD = `import{jsx as j}from"react/jsx-runtime";import{Input as I,useWidgetState as s}from"@whisper-money/widget-sdk";export default function W(){const[rent,set]=s("rent");return j(I,{"aria-label":"Rent",defaultValue:String(rent),onCommit:(v)=>set(Number(v))})}`;
+
+            inApp(
+                <UserWidget
+                    js={FIELD}
+                    data={{}}
+                    state={{ values: { rent: 1200 }, write }}
+                    size={{ width: '1/2', height: 'm' }}
+                />,
+            );
+
+            const input = await screen.findByRole('textbox', { name: 'Rent' });
+
+            fireEvent.focus(input);
+            fireEvent.change(input, { target: { value: '1300' } });
+
+            expect(write).not.toHaveBeenCalled();
+
+            commit(input);
+
+            expect(write).toHaveBeenCalledTimes(1);
+            const [key, update] = write.mock.calls[0] as unknown as [
+                string,
+                (previous: unknown) => unknown,
+            ];
+            expect(key).toBe('rent');
+            expect(update(1200)).toBe(1300);
+            vi.unstubAllGlobals();
+        },
+    );
+
+    it('saves nothing from a widget effect, a write no user made', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        vi.stubGlobal('matchMedia', () => ({
+            matches: false,
+            addEventListener: () => {},
+            removeEventListener: () => {},
+        }));
+        const write = vi.fn(() => true);
+        const ON_MOUNT = `import{jsx as j}from"react/jsx-runtime";import{useEffect as e}from"react";import{useWidgetState as s}from"@whisper-money/widget-sdk";export default function W(){const[rent,set]=s("rent");e(()=>{set(1)},[]);return j("p",{children:String(rent)})}`;
+
+        inApp(
+            <UserWidget
+                js={ON_MOUNT}
+                data={{}}
+                state={{ values: { rent: 1200 }, write }}
+                size={{ width: '1/2', height: 'm' }}
+            />,
+        );
+
+        expect(await screen.findByText('1200')).toBeInTheDocument();
+        expect(write).not.toHaveBeenCalled();
+        expect(warn).toHaveBeenCalled();
+        vi.unstubAllGlobals();
+    });
+
+    it('opens a page from a click inside a Dialog, whose content is portaled into a .wm-widget scope', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        vi.stubGlobal('matchMedia', () => ({
+            matches: false,
+            addEventListener: () => {},
+            removeEventListener: () => {},
+        }));
+        const { router } = await import('@inertiajs/react');
+        vi.mocked(router.visit).mockClear();
+        const DIALOG = `import{jsx as j,jsxs as k}from"react/jsx-runtime";import{useState as s}from"react";import{Button as B,Dialog as D,useWidgetData as d,wm}from"@whisper-money/widget-sdk";export default function W(){const[o,set]=s(false);const{name}=d();return k("div",{children:[j(B,{onClick:()=>set(true),children:"More"}),k(D,{open:o,onOpenChange:set,title:"Detail",children:[j("p",{children:name}),j(B,{onClick:()=>wm.open({budget:"0198f0a1-7c3e-7a10-9b2c-1d2e3f4a5b6c"}),children:"Open budget"})]})]})}`;
+
+        const { container } = inApp(
+            <UserWidget
+                js={DIALOG}
+                data={{ name: 'Piso centro' }}
+                size={{ width: '1/2', height: 'm' }}
+                canNavigate
+            />,
+        );
+
+        (await screen.findByRole('button', { name: 'More' })).click();
+
+        const dialog = await screen.findByRole('dialog', { name: 'Detail' });
+        const name = await screen.findByText('Piso centro');
+
+        expect(dialog.contains(name)).toBe(true);
+        expect(container.contains(name)).toBe(false);
+        expect(name.closest('.wm-widget')).not.toBeNull();
+
+        act(() => screen.getByRole('button', { name: 'Open budget' }).click());
+
+        expect(router.visit).toHaveBeenCalledTimes(1);
+        vi.unstubAllGlobals();
+    });
+
+    it('never opens a Dialog the widget opens on mount or from a click the page faked', async () => {
+        vi.stubGlobal('matchMedia', () => ({
+            matches: false,
+            addEventListener: () => {},
+            removeEventListener: () => {},
+        }));
+        gesture.trustUntrustedClicks = false;
+        const POPUP = `import{jsx as j,jsxs as k}from"react/jsx-runtime";import{useState as s}from"react";import{Button as B,Dialog as D}from"@whisper-money/widget-sdk";export default function W(){const[o,set]=s(true);const[p,setP]=s(false);return k("div",{children:[j(B,{onClick:()=>setP(true),children:"More"}),j(D,{open:o,onOpenChange:set,title:"Popup",children:"Body"}),j(D,{open:p,onOpenChange:setP,title:"Faked",children:"Body"})]})}`;
+
+        try {
+            inApp(
+                <UserWidget
+                    js={POPUP}
+                    data={{}}
+                    size={{ width: '1/2', height: 'm' }}
+                />,
+            );
+
+            // jsdom's click() is untrusted, as a click a script dispatched.
+            (await screen.findByRole('button', { name: 'More' })).click();
+            await act(async () => {
+                await new Promise((resolve) => setTimeout(resolve, 5));
+            });
+
+            expect(screen.queryByRole('dialog')).toBeNull();
         } finally {
             gesture.trustUntrustedClicks = true;
             vi.unstubAllGlobals();

@@ -76,9 +76,21 @@ describe('the SDK module', () => {
             'beginWidgetGesture',
             'endWidgetGesture',
             'currentWidgetGesture',
+            'noteWidgetActivation',
+            'widgetActivationIsActive',
+            // The interactive primitives' internals (upstream #1483).
+            'useOpenWidgetGesture',
+            'WidgetGestureHost',
+            'isKeyThatClicks',
+            'useWidgetCallback',
+            'useUserOpenable',
+            'PortalBoundary',
+            'WidgetScope',
         ]) {
             expect(exported).not.toContain(name);
             expect(SDK_VALUES.has(name)).toBe(false);
+            expect(Object.hasOwn(SDK_COMPONENTS, name)).toBe(false);
+            expect(Object.keys(widgetSdkModule(sdk))).not.toContain(name);
         }
     });
 });

@@ -31,6 +31,7 @@ import {
     scopedTransactionTable,
     WidgetTransactionTableProvider,
 } from '../sdk/transaction-table-host';
+import { isKeyThatClicks, WidgetGestureHost } from '../sdk/user-gesture';
 import { deepFreeze } from './freeze';
 import { type UserWidgetProps } from './user-widget';
 import {
@@ -177,6 +178,11 @@ export default function UserWidgetFrame({
             onClickCapture={(event) =>
                 beginWidgetGesture(event, { canNavigate, openDialog })
             }
+            onKeyDownCapture={(event) => {
+                if (isKeyThatClicks(event)) {
+                    beginWidgetGesture(event, { canNavigate, openDialog });
+                }
+            }}
             onClick={endWidgetGesture}
         >
             {state.status === 'loading' && (
@@ -199,11 +205,16 @@ export default function UserWidgetFrame({
                     }}
                 >
                     <WidgetSdkProvider value={sdk}>
-                        <WidgetTransactionTableProvider
-                            render={transactionTable}
+                        <WidgetGestureHost
+                            canNavigate={canNavigate}
+                            openDialog={openDialog}
                         >
-                            <state.Widget />
-                        </WidgetTransactionTableProvider>
+                            <WidgetTransactionTableProvider
+                                render={transactionTable}
+                            >
+                                <state.Widget />
+                            </WidgetTransactionTableProvider>
+                        </WidgetGestureHost>
                     </WidgetSdkProvider>
                     <Settled onSettled={onSettled} />
                 </WidgetErrorBoundary>

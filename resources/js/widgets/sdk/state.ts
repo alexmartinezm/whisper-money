@@ -60,8 +60,8 @@ const utf8 = new TextEncoder();
  * `useWidgetState(key)`: one state key the widget's manifest declares, like
  * React's `useState` but kept with the widget. `value` is the stored one, or
  * the manifest's default until the user writes it, frozen. `setValue(next)`
- * (or `setValue((previous) => next)`) only works inside a click on the
- * widget, like `wm.open`, and only where the host lets the widget write; it
+ * (or `setValue((previous) => next)`) only works inside a user action on
+ * the widget (a click, an SDK control's callback), like `wm.open`, and only where the host lets the widget write; it
  * returns whether it took the value, and never throws.
  *
  * What the widget hands `setValue` is the widget's: it is read into the SDK's
@@ -104,7 +104,7 @@ function writeWidgetState(
 
     if (currentWidgetGesture() === null) {
         console.warn(
-            'useWidgetState() only saves inside a click on the widget (an onClick on a button, a row or an element); nothing was saved.',
+            'useWidgetState() only saves inside a user action on the widget (an onClick, or the callback of an SDK control such as Input onCommit); nothing was saved.',
         );
 
         return false;

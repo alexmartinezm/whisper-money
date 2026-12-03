@@ -29,9 +29,9 @@ type Row = { cells: Cell[] } | { record: [string, Cell][] };
  * user. Widgets cannot create links or blobs themselves, so this is also the
  * only way out of the page for their data, and it keeps two promises:
  *
- * - It only works while the user is clicking the widget (see gesture.ts): a
- *   download a widget starts outside that click (on mount, from a timer)
- *   is refused.
+ * - It only works inside a user action on the widget (see gesture.ts): a
+ *   download a widget starts outside one (on mount, from a timer) is
+ *   refused.
  * - The file is always a CSV, and every cell that a spreadsheet would read
  *   as a formula (`=`, `+`, `-`, `@`, a tab or a carriage return first) is
  *   defused with a leading `'`. A bank description is written by a third
@@ -51,7 +51,7 @@ export type DownloadContent =
 export function download(filename: unknown, content: unknown): boolean {
     if (currentWidgetGesture() === null) {
         console.warn(
-            'wm.download() only works inside a click on the widget; the download was blocked.',
+            'wm.download() only works inside a user action on the widget; the download was blocked.',
         );
 
         return false;

@@ -191,7 +191,7 @@ describe('widget reference', function () {
             ->and($json['manifest']['state_types'])->toBe(['string', 'number', 'boolean', 'array', 'record'])
             ->and($json['limits']['state_bytes_per_widget'])->toBe(16_384)
             ->and($json['limits']['state_keys_per_widget'])->toBe(20)
-            ->and(implode("\n", $json['rules']))->toContain('useWidgetState', 'only from a click', 'never writes', 'on the demo account')
+            ->and(implode("\n", $json['rules']))->toContain('useWidgetState', 'only from a user action on the widget', 'never writes', 'on the demo account')
             ->and(app(ManifestValidator::class)->validate($example)['state'])->toBe($example['state']);
 
         $source = <<<'TSX'
@@ -212,14 +212,14 @@ describe('widget reference', function () {
         expect(app(WidgetCompiler::class)->compile($source)->errors)->toBe([]);
     });
 
-    it('documents wm.open: its destinations, and that it only works from a click', function () {
+    it('documents wm.open: its destinations, and that it only works from a user action', function () {
         $json = dashboardToolJson(callDashboardTool(User::factory()->create(), GetWidgetSdk::class)->assertOk());
         $rules = implode("\n", $json['rules']);
 
         expect($rules)->toContain(
             'wm.download(filename, content)',
             'wm.open(destination)',
-            'only work while the user is clicking the widget',
+            'only work from a user action on the widget',
             '{ account: accountId }',
             '{ budget: budgetId }',
             '{ transactions: { categoryIds, categoryTypes, accountIds, labelIds, dateFrom, dateTo, cashflowBlock, amountMin, amountMax, creditorName, debtorName, categorySource, search } }',
@@ -275,6 +275,33 @@ describe('widget reference', function () {
         expect(implode("\n", $json['rules']))->toContain('<TransactionList', 'not a hand-made Table')
             ->and(array_keys($docs['props']))->toEqualCanonicalizing($props)
             ->and($docs['example']['manifest']['data']['tx']['endpoint'])->toBe('GET /transactions');
+
+        $compilation = app(WidgetCompiler::class)->compile($docs['example']['source']);
+
+        expect($compilation->ok)->toBeTrue(json_encode($compilation->errors) ?: '');
+    });
+
+    it('documents <Dialog> and the interactive primitives: every Dialog prop, and an example that compiles', function () {
+        $json = dashboardToolJson(callDashboardTool(User::factory()->create(), GetWidgetSdk::class)->assertOk());
+        $docs = $json['component_docs']['Dialog'];
+        $components = $json['modules']['@whisper-money/widget-sdk']['components'];
+        $props = array_values(array_diff(array_keys($components['Dialog']), ['key']));
+        $rules = implode("\n", $json['rules']);
+
+        expect($rules)->toContain('<Dialog>', 'never an event', 'component_docs.Dialog', 'only opens from a user action', 'never autofilled')
+            ->and(array_keys($docs['props']))->toEqualCanonicalizing($props)
+            ->and($components['Input']['onCommit'])->toBe('callback')
+            ->and($components['Input']['type'])->toBe('inputType')
+            ->and($components['DropdownMenuItem']['onSelect'])->toBe('handler')
+            ->and($docs['example']['source'])->toContain('<Dialog', '<Tabs', '<TabsContent', 'BarChart', '<DropdownMenuItem', '<Input');
+
+        foreach (['DropdownMenu', 'DropdownMenuTrigger', 'DropdownMenuContent', 'DropdownMenuItem', 'Popover', 'PopoverTrigger', 'PopoverContent', 'Tabs', 'TabsContent', 'Input', 'Switch', 'Select', 'SelectItem', 'Label'] as $component) {
+            expect($docs['summary'])->toContain("<{$component}");
+        }
+
+        // The docs offer only what the SDK takes.
+        expect($rules.$docs['summary'])->toContain('type "text" or "number"', 'type="text|number"')
+            ->not->toContain('password"', 'render_widget', 'open_dialogs');
 
         $compilation = app(WidgetCompiler::class)->compile($docs['example']['source']);
 
