@@ -877,11 +877,14 @@ function statementsOfFirstTransaction(Closure $callback): array
 */
 
 /**
+ * Booked in plain text, as a bank sync books it: the fork's automation rules,
+ * which recognise a forecast line's payments, skip an encrypted row.
+ *
  * @param  array<string, mixed>  $attributes
  */
 function forecastCharge(Account $account, string $date, int $amount, string $description, ?Category $category = null, array $attributes = []): Transaction
 {
-    return Transaction::factory()->create([
+    return Transaction::factory()->plaintext()->create([
         'user_id' => $account->user_id,
         'account_id' => $account->id,
         'category_id' => $category?->id,

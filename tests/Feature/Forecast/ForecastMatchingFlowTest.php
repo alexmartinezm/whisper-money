@@ -40,6 +40,8 @@ function forecastListenerQueued(): int
 }
 
 beforeEach(function () {
+    // The fork keeps the full import off unless it is configured on.
+    config(['full_import.enabled' => true]);
     $this->user = User::factory()->create();
     $this->checking = Account::factory()->create(['user_id' => $this->user->id, 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
     $this->rent = forecastRent($this->checking);
