@@ -26,8 +26,10 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Services\Forecast\Data\RecurringCharge;
 use App\Services\Forecast\RecurringCharges;
+use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Laravel\Pennant\Feature;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /*
  * Every forecast edit names rows by id, in the URL or in the body, and the
@@ -542,4 +544,58 @@ it('stores only the user\'s own keys out of a mix, once each, keeping the day ea
     expect(forecastAuthzMarkSeen($this->user, [$mine, ...$foreign]))->toBe([302, route('transactions.index')])
         ->and(ForecastRecurringView::query()->pluck('charge_key')->all())->toBe([$mine])
         ->and(ForecastRecurringView::query()->sole()->seen_at->equalTo($firstSeenAt))->toBeTrue();
+});
+
+/*
+ * Opening a charge (upstream #1459) names it by its key in the URL, which
+ * ShowRecurringChargeRequest looks up among the charges the user pays in
+ * their active space, as moving it between kinds does: one of someone
+ * else's, of another space or one nobody pays reads as missing and sends no
+ * figure or transaction. A key that is not 40 lowercase hex characters
+ * matches no route at all. The key is not a row's id, so ScopesForecastEdits
+ * has nothing to look up here.
+ */
+it('refuses to open a charge of someone else, or of another space, and sends nothing of it', function (string $whose) {
+    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
+    forecastAuthzCharge($this->rows['mine']);
+    $key = forecastAuthzCharge($this->rows[$whose]);
+
+    $response = $this->actingAs($this->user)->getJson(route('forecast.recurring-charges.show', $key))->assertNotFound();
+
+    expect($response->json())->not->toHaveKeys(['months', 'transactions'])
+        ->and($response->getContent())->not->toContain('GYM');
+})->with('foreign rows');
+
+it('refuses to open a charge under a key nobody pays', function () {
+    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
+    forecastAuthzCharge($this->rows['mine']);
+
+    $response = $this->actingAs($this->user)->getJson(route('forecast.recurring-charges.show', sha1('nobody pays this')))->assertNotFound();
+
+    expect($response->json())->not->toHaveKeys(['months', 'transactions']);
+});
+
+it('matches no route for a key that is not 40 lowercase hex characters', function (string $key) {
+    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
+    forecastAuthzCharge($this->rows['mine']);
+
+    expect(fn () => app('router')->getRoutes()->match(Request::create("/forecast/recurring-charges/{$key}")))
+        ->toThrow(NotFoundHttpException::class);
+
+    $this->actingAs($this->user)->getJson("/forecast/recurring-charges/{$key}")->assertNotFound();
+})->with([
+    'upper case' => [strtoupper(sha1('gym'))],
+    'one short' => [substr(sha1('gym'), 0, 39)],
+    'one long' => [sha1('gym').'a'],
+    'not hex' => [str_repeat('z', 40)],
+]);
+
+it('opens a charge of the user\'s own with the same request', function () {
+    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
+    $key = forecastAuthzCharge($this->rows['mine']);
+
+    $this->actingAs($this->user)->getJson(route('forecast.recurring-charges.show', $key))
+        ->assertOk()
+        ->assertJsonCount(12, 'months')
+        ->assertJsonCount(7, 'transactions');
 });
