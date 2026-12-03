@@ -1,21 +1,33 @@
+import { store as storeBalance } from '@/actions/App/Http/Controllers/AccountBalanceController';
+import { accountHasBalance } from '@/hooks/use-owns-balance-updates';
 import {
     applySuggestion,
     counterpartiesInDescription,
 } from '@/lib/ai-import-mapping';
 import { isHeaderRow } from '@/lib/column-shape';
+import { decrypt, importKey } from '@/lib/crypto';
+import { getCsrfToken } from '@/lib/csrf';
 import {
     autoDetectColumns,
+    collectBalancesToImport,
     detectDateFormat,
     detectExpenseTypes,
     parseFile,
 } from '@/lib/file-parser';
 import { loadImportConfig } from '@/lib/import-config-storage';
+import { getStoredKey } from '@/lib/key-storage';
+import { evaluateRulesForNewTransaction } from '@/lib/rule-engine';
+import { transactionSyncService } from '@/services/transaction-sync';
+import { type Account, type Bank } from '@/types/account';
+import { type AutomationRule } from '@/types/automation-rule';
 import { type BalanceColumnMapping } from '@/types/balance-import';
+import { type Category } from '@/types/category';
 import {
     DateFormat,
     type ColumnMapping,
     type ColumnOption,
     type ParsedRow,
+    type ParsedTransaction,
 } from '@/types/import';
 import { type UUID } from '@/types/uuid';
 import { __ } from '@/utils/i18n';
@@ -276,4 +288,233 @@ export function applyTransactionSuggestion(
         ...format,
         mapping: { ...mapping, expense_types: expenseTypes },
     };
+}
+
+/** One row that could not be created, with enough of it to be recognised. */
+export interface ImportRowError {
+    rowNumber: number;
+    transaction: {
+        date: string;
+        description: string;
+        amount: string;
+    };
+    error: string;
+}
+
+export interface ImportOutcome {
+    /** Aligned with the rows handed in: true for each one that made it. */
+    imported: boolean[];
+    errors: ImportRowError[];
+    successCount: number;
+    /** Of the rows that made it, how many no rule could categorize. */
+    uncategorizedCount: number;
+}
+
+interface ImportTransactionsOptions {
+    account: Account;
+    /** The rows to create, already filtered down to what the user chose. */
+    rows: ParsedTransaction[];
+    /** Each row's number in the file. Defaults to its position in `rows`. */
+    rowNumbers?: number[];
+    categories: Category[];
+    accounts: Account[];
+    banks: Bank[];
+    automationRules: AutomationRule[];
+    onProgress?: (processed: number) => void;
+}
+
+/** Rows are created this many at a time, in parallel within the batch. */
+const BATCH_SIZE = 20;
+
+interface RowCategorization {
+    categoryId: string | null;
+    notes: string | null;
+    labelIds: string[];
+}
+
+const UNCATEGORIZED: RowCategorization = {
+    categoryId: null,
+    notes: null,
+    labelIds: [],
+};
+
+/**
+ * Apply the user's automation rules to a row about to be created. Rules read
+ * encrypted descriptions, so they run only with the user's key; a rule's note
+ * is stored encrypted and goes out decrypted, as the row's own plain note.
+ */
+async function categorizeRow(
+    row: ParsedTransaction,
+    options: ImportTransactionsOptions,
+    key: CryptoKey,
+): Promise<RowCategorization> {
+    const { account, automationRules, categories, accounts, banks } = options;
+
+    const match = await evaluateRulesForNewTransaction(
+        {
+            description: row.description,
+            amount: row.amount / 100,
+            transaction_date: row.transaction_date,
+            account_id: account.id,
+            creditor_name: row.creditor_name,
+            debtor_name: row.debtor_name,
+        },
+        automationRules,
+        categories,
+        accounts,
+        banks,
+        key,
+    );
+
+    if (!match) {
+        return UNCATEGORIZED;
+    }
+
+    return {
+        categoryId: match.categoryId ?? null,
+        notes:
+            match.note && match.noteIv
+                ? await decrypt(match.note, key, match.noteIv)
+                : null,
+        labelIds: match.labelIds ?? [],
+    };
+}
+
+/**
+ * Write the balances the file carried, for the dates it carried them on. A
+ * credit card has no balance, so nothing is written for one.
+ */
+async function importBalances(
+    account: Account,
+    rows: ParsedTransaction[],
+): Promise<void> {
+    if (!accountHasBalance(account)) {
+        return;
+    }
+
+    const balances = collectBalancesToImport(rows);
+
+    if (balances.size === 0) {
+        return;
+    }
+
+    try {
+        const xsrfToken = getCsrfToken();
+
+        for (const [balance_date, balance] of balances) {
+            await fetch(storeBalance.url(account.id), {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-XSRF-TOKEN': xsrfToken,
+                    Accept: 'application/json',
+                },
+                body: JSON.stringify({ balance_date, balance }),
+            });
+        }
+    } catch (error) {
+        console.error('Failed to import balances:', error);
+    }
+}
+
+/**
+ * Create the chosen rows, in batches, reporting progress as it goes.
+ *
+ * A row that fails does not stop the ones after it — a bad row in the middle of
+ * a year of history should cost the user that row, not the import. Which rows
+ * made it comes back in `imported`, so a retry can leave them out: that is what
+ * keeps a half-finished import from creating its successes a second time.
+ */
+export async function importTransactions(
+    options: ImportTransactionsOptions,
+): Promise<ImportOutcome> {
+    const { account, rows, rowNumbers, automationRules, onProgress } = options;
+
+    const keyString = getStoredKey();
+    const key = keyString ? await importKey(keyString) : null;
+
+    const imported = rows.map(() => false);
+    const errors: ImportRowError[] = [];
+
+    let successCount = 0;
+    let uncategorizedCount = 0;
+    let processed = 0;
+
+    for (let start = 0; start < rows.length; start += BATCH_SIZE) {
+        const batch = rows.slice(start, start + BATCH_SIZE);
+
+        const results = await Promise.allSettled(
+            batch.map(async (row) => {
+                const { categoryId, notes, labelIds } =
+                    key && automationRules.length > 0
+                        ? await categorizeRow(row, options, key)
+                        : UNCATEGORIZED;
+
+                await transactionSyncService.create({
+                    user_id:
+                        (account as Account & { user_id?: string }).user_id ||
+                        '00000000-0000-0000-0000-000000000000',
+                    account_id: account.id,
+                    category_id: categoryId,
+                    description: row.description,
+                    description_iv: null,
+                    transaction_date: row.transaction_date,
+                    amount: row.amount,
+                    currency_code: account.currency_code,
+                    notes,
+                    notes_iv: null,
+                    creditor_name: row.creditor_name ?? null,
+                    debtor_name: row.debtor_name ?? null,
+                    source: 'imported' as const,
+                    label_ids: labelIds.length > 0 ? labelIds : undefined,
+                });
+
+                return { hasCategory: categoryId !== null };
+            }),
+        );
+
+        results.forEach((result, batchIndex) => {
+            const index = start + batchIndex;
+            const row = batch[batchIndex];
+
+            if (result.status === 'fulfilled') {
+                imported[index] = true;
+                successCount++;
+
+                if (!result.value.hasCategory) {
+                    uncategorizedCount++;
+                }
+
+                return;
+            }
+
+            const rowNumber = rowNumbers?.[index] ?? index + 1;
+            const message =
+                result.reason instanceof Error
+                    ? result.reason.message
+                    : __('Unknown error');
+
+            // Console output lands in Sentry breadcrumbs: the row and the raw
+            // error (an axios error carries the request body) hold the user's
+            // description and amount, so neither goes.
+            console.error(`Transaction ${rowNumber} failed:`, message);
+
+            errors.push({
+                rowNumber,
+                transaction: {
+                    date: row.transaction_date,
+                    description: row.description,
+                    amount: row.amount.toString(),
+                },
+                error: message,
+            });
+        });
+
+        processed += batch.length;
+        onProgress?.(processed);
+    }
+
+    await importBalances(account, rows);
+
+    return { imported, errors, successCount, uncategorizedCount };
 }

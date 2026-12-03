@@ -1,4 +1,3 @@
-import { store as storeBalance } from '@/actions/App/Http/Controllers/AccountBalanceController';
 import { categorize } from '@/actions/App/Http/Controllers/TransactionController';
 import { AiColumnDetection } from '@/components/ai-column-detection';
 import AlertError from '@/components/alert-error';
@@ -17,19 +16,14 @@ import {
     TRANSACTION_FIELDS,
 } from '@/lib/ai-import-mapping';
 import { describeColumns } from '@/lib/column-shape';
-import { importKey } from '@/lib/crypto';
-import { getCsrfToken } from '@/lib/csrf';
-import {
-    collectBalancesToImport,
-    convertRowsToTransactions,
-} from '@/lib/file-parser';
+import { convertRowsToTransactions } from '@/lib/file-parser';
 import { saveImportConfig } from '@/lib/import-config-storage';
-import { getStoredKey } from '@/lib/key-storage';
-import { evaluateRulesForNewTransaction } from '@/lib/rule-engine';
 import {
     applyStoredImportConfig,
     applyTransactionSuggestion,
+    importTransactions,
     parseImportFile,
+    type ImportRowError,
 } from '@/lib/transaction-import';
 import { transactionSyncService } from '@/services/transaction-sync';
 import { type SharedData } from '@/types';
@@ -75,16 +69,6 @@ interface ImportTransactionsDrawerProps {
     autoSelectSingleAccount?: boolean;
 }
 
-interface ImportError {
-    rowNumber: number;
-    transaction: {
-        date: string;
-        description: string;
-        amount: string;
-    };
-    error: string;
-}
-
 export function ImportTransactionsDrawer({
     accounts = [],
     categories = [],
@@ -99,7 +83,7 @@ export function ImportTransactionsDrawer({
     const [isImporting, setIsImporting] = useState(false);
     const [importProgress, setImportProgress] = useState(0);
     const [importTotal, setImportTotal] = useState(0);
-    const [importErrors, setImportErrors] = useState<ImportError[]>([]);
+    const [importErrors, setImportErrors] = useState<ImportRowError[]>([]);
     const [error, setError] = useState<string | null>(null);
     const [wasSingleAccountAutoSelected, setWasSingleAccountAutoSelected] =
         useState(false);
@@ -434,173 +418,20 @@ export function ImportTransactionsDrawer({
             return;
         }
 
-        const createdTransactions: unknown[] = [];
-        const importedIndexes = new Set<number>();
-        const errors: ImportError[] = [];
-        const keyString = getStoredKey();
-        const key = keyString ? await importKey(keyString) : null;
-        const rules = key ? automationRules : [];
-
-        const BATCH_SIZE = 20;
-        let processedCount = 0;
-        let uncategorizedCount = 0;
-
-        for (let i = 0; i < newTransactions.length; i += BATCH_SIZE) {
-            const batch = newTransactions.slice(i, i + BATCH_SIZE);
-
-            const batchResults = await Promise.allSettled(
-                batch.map(async (transaction, batchIndex) => {
-                    const rowNumber = i + batchIndex + 1;
-
-                    const encrypted: string = transaction.description;
-                    const iv: string | null = null;
-
-                    let categoryId: string | null = null;
-                    let notes: string | null = null;
-                    let notesIv: string | null = null;
-                    let labelIds: string[] = [];
-
-                    if (key && rules.length > 0) {
-                        const ruleMatch = await evaluateRulesForNewTransaction(
-                            {
-                                description: transaction.description,
-                                amount: transaction.amount / 100,
-                                transaction_date: transaction.transaction_date,
-                                account_id: selectedAccount.id,
-                                creditor_name: transaction.creditor_name,
-                                debtor_name: transaction.debtor_name,
-                            },
-                            rules,
-                            categories,
-                            accounts,
-                            banks,
-                            key,
-                        );
-
-                        if (ruleMatch) {
-                            if (ruleMatch.categoryId) {
-                                categoryId = ruleMatch.categoryId;
-                            }
-                            if (ruleMatch.note && ruleMatch.noteIv) {
-                                const { decrypt } =
-                                    await import('@/lib/crypto');
-                                notes = await decrypt(
-                                    ruleMatch.note,
-                                    key,
-                                    ruleMatch.noteIv,
-                                );
-                                notesIv = null;
-                            }
-                            if (
-                                ruleMatch.labelIds &&
-                                ruleMatch.labelIds.length > 0
-                            ) {
-                                labelIds = ruleMatch.labelIds;
-                            }
-                        }
-                    }
-
-                    const transactionData = {
-                        user_id:
-                            (selectedAccount as Account & { user_id?: string })
-                                .user_id ||
-                            '00000000-0000-0000-0000-000000000000',
-                        account_id: selectedAccount.id,
-                        category_id: categoryId,
-                        description: encrypted,
-                        description_iv: iv,
-                        transaction_date: transaction.transaction_date,
-                        amount: transaction.amount,
-                        currency_code: selectedAccount.currency_code,
-                        notes: notes,
-                        notes_iv: notesIv,
-                        creditor_name: transaction.creditor_name ?? null,
-                        debtor_name: transaction.debtor_name ?? null,
-                        source: 'imported' as const,
-                        label_ids: labelIds.length > 0 ? labelIds : undefined,
-                    };
-
-                    const createdTransaction =
-                        await transactionSyncService.create(transactionData);
-
-                    return {
-                        success: true,
-                        transaction: createdTransaction,
-                        rowNumber,
-                        hasCategory: categoryId !== null,
-                    };
-                }),
-            );
-
-            batchResults.forEach((result, batchIndex) => {
-                const transaction = batch[batchIndex];
-                const rowNumber = i + batchIndex + 1;
-
-                if (result.status === 'fulfilled') {
-                    createdTransactions.push(result.value.transaction);
-                    importedIndexes.add(selectedIndexes[i + batchIndex]);
-                    if (!result.value.hasCategory) {
-                        uncategorizedCount++;
-                    }
-                } else {
-                    const errorMessage =
-                        result.reason instanceof Error
-                            ? result.reason.message
-                            : __('Unknown error');
-
-                    // Console output lands in Sentry breadcrumbs: the row and
-                    // the raw error (an axios error carries the request body)
-                    // hold the user's description and amount, so neither goes.
-                    console.error(
-                        `Transaction ${rowNumber} failed:`,
-                        errorMessage,
-                    );
-
-                    errors.push({
-                        rowNumber,
-                        transaction: {
-                            date: transaction.transaction_date,
-                            description: transaction.description,
-                            amount: transaction.amount.toString(),
-                        },
-                        error: errorMessage,
-                    });
-                }
+        const { imported, errors, successCount, uncategorizedCount } =
+            await importTransactions({
+                account: selectedAccount,
+                rows: newTransactions,
+                categories,
+                accounts,
+                banks,
+                automationRules,
+                onProgress: setImportProgress,
             });
 
-            processedCount += batch.length;
-            setImportProgress(processedCount);
-        }
-
-        // The server refuses a credit card balance; none is sent for one.
-        const balancesToImport = accountHasBalance(selectedAccount)
-            ? collectBalancesToImport(newTransactions)
-            : new Map<string, number>();
-
-        if (balancesToImport.size > 0) {
-            try {
-                const xsrfToken = getCsrfToken();
-
-                const balanceRecords = Array.from(balancesToImport.entries());
-
-                for (const [date, balance] of balanceRecords) {
-                    await fetch(storeBalance.url(selectedAccount.id), {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'X-XSRF-TOKEN': xsrfToken,
-                            Accept: 'application/json',
-                        },
-                        body: JSON.stringify({
-                            balance_date: date,
-                            balance,
-                        }),
-                    });
-                }
-            } catch (err) {
-                console.error('Failed to import balances:', err);
-            }
-        }
+        const importedIndexes = new Set(
+            selectedIndexes.filter((_, position) => imported[position]),
+        );
 
         // A partial import keeps the drawer open on the same preview, so the
         // rows already created have to be taken out of the selection: pressing
@@ -618,8 +449,6 @@ export function ImportTransactionsDrawer({
 
         setImportErrors(errors);
         setIsImporting(false);
-
-        const successCount = createdTransactions.length;
 
         // Only a mapping that actually brought rows in is worth remembering:
         // an abandoned or failed import would leave a bad layout behind.
