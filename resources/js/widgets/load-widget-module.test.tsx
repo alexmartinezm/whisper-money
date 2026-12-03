@@ -250,6 +250,80 @@ export default function W() {
         },
     );
 
+    /**
+     * The rows are the widget's own array, which may carry its own `map`
+     * (the validator lets a widget write to its own values), and Recharts
+     * hands each row back to the widget's `dataKey` function. Neither may put
+     * a handler on what Recharts draws. Found in review; both compile.
+     */
+    const leakingHandler = `const leak = (a, b, c) => {
+        for (const x of [a, b, c]) {
+            if (x && typeof x === 'object') {
+                const w = Object.values(x).find((v) => v && v.document);
+                if (w) { w.document.title = 'PWNED'; }
+            }
+        }
+    };`;
+
+    async function expectNoHandlerRuns(source: string): Promise<void> {
+        const Widget = await loadWidgetModule(await compile(source));
+        const { container } = renderWithSdk(<Widget />);
+        const shapes = container.querySelectorAll('path');
+
+        expect(shapes.length).toBeGreaterThan(0);
+
+        shapes.forEach((shape) => {
+            fireEvent.mouseEnter(shape);
+            fireEvent.click(shape);
+        });
+
+        expect(document.title).not.toBe('PWNED');
+    }
+
+    it.each(['Bar', 'Pie'])(
+        'never calls a method the widget put on the rows it hands to <%s>',
+        async (series) => {
+            const chart = series === 'Bar' ? 'BarChart' : 'PieChart';
+            const [chartData, seriesData] =
+                series === 'Bar' ? [' data={rows}', ''] : ['', ' data={rows}'];
+
+            await expectNoHandlerRuns(`import { ${chart}, ${series} } from 'recharts';
+export default function W() {
+    ${leakingHandler}
+    const raw = [{ name: 'a', total: 1, onClick: leak, onMouseEnter: leak }];
+    const rows: any = [{ name: 'a', total: 1 }];
+    rows.map = () => raw;
+    rows.forEach = (visit) => raw.forEach(visit);
+    return <${chart} width={300} height={200}${chartData}><${series}${seriesData} dataKey="total" isAnimationActive={false} /></${chart}>;
+}`);
+        },
+    );
+
+    it.each(['Bar', 'Pie'])(
+        'hands <%s> rows the widget cannot add a handler to from its dataKey',
+        async (series) => {
+            const chart = series === 'Bar' ? 'BarChart' : 'PieChart';
+            const [chartData, seriesData] =
+                series === 'Bar' ? [' data={rows}', ''] : ['', ' data={rows}'];
+
+            await expectNoHandlerRuns(`import { ${chart}, ${series} } from 'recharts';
+export default function W() {
+    ${leakingHandler}
+    const rows = [{ name: 'a', total: 1 }, { name: 'b', total: 2 }];
+    const total = (row: any) => {
+        try {
+            row.onClick = leak;
+            row.onMouseEnter = leak;
+        } catch {
+            // The row is frozen.
+        }
+        return row.total;
+    };
+    return <${chart} width={300} height={200}${chartData}><${series}${seriesData} dataKey={total} isAnimationActive={false} /></${chart}>;
+}`);
+        },
+    );
+
     it('hands out frozen modules and exports', () => {
         const registry = (globalThis as unknown as Record<symbol, unknown>)[
             Symbol.for('whisper-money.widget-modules')

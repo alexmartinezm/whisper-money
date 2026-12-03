@@ -6,6 +6,7 @@ import {
 } from '@/types/transaction';
 import { safeLogoUrl } from './bank-logo';
 import { type WidgetAccount } from './context';
+import { ownDataValue, REFUSED } from './widget-input';
 
 /**
  * The rows of `GET /transactions` as the SDK reads them, for the widget's own
@@ -17,6 +18,9 @@ import { type WidgetAccount } from './context';
 const { isArray } = Array;
 const { hasOwn } = Object;
 const { isFinite: isFiniteNumber } = Number;
+
+/** More rows than any list holds; a longer (or sparse) one is not walked. */
+const MAX_ROWS = 50_000;
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null;
@@ -55,11 +59,55 @@ function stringOrNull(value: unknown): string | null {
     return typeof value === 'string' ? value : null;
 }
 
+/**
+ * A field of a value the widget handed over, read once and only from an own
+ * data property: a getter is widget code, and may answer something else the
+ * second time (see widget-input.ts).
+ */
+function field(row: object, key: string): unknown {
+    const value = ownDataValue(row, key);
+
+    return value === REFUSED ? undefined : value;
+}
+
+/**
+ * A list the widget handed over as a new list of what `read` makes of each
+ * element, walked by index: its own `map` or `filter` is never called.
+ */
+function listOf<T>(value: unknown, read: (item: unknown) => T | null): T[] {
+    const items: T[] = [];
+
+    if (!isArray(value)) {
+        return items;
+    }
+
+    const length = field(value, 'length');
+
+    if (typeof length !== 'number' || length > MAX_ROWS) {
+        return items;
+    }
+
+    for (let index = 0; index < length; index++) {
+        const item = read(field(value, `${index}`));
+
+        if (item !== null) {
+            items[items.length] = item;
+        }
+    }
+
+    return items;
+}
+
 function namedRef(value: unknown): NamedRef | null {
-    return isRecord(value) &&
-        typeof value.id === 'string' &&
-        typeof value.name === 'string'
-        ? { id: value.id, name: value.name }
+    if (!isRecord(value)) {
+        return null;
+    }
+
+    const id = field(value, 'id');
+    const name = field(value, 'name');
+
+    return typeof id === 'string' && typeof name === 'string'
+        ? { id, name }
         : null;
 }
 
@@ -68,47 +116,55 @@ function namedRef(value: unknown): NamedRef | null {
  * amount and its currency): widget data is whatever the widget handed over.
  */
 export function apiTransaction(value: unknown): ApiTransaction | null {
+    if (!isRecord(value)) {
+        return null;
+    }
+
+    const id = field(value, 'id');
+    const date = field(value, 'transaction_date');
+    const amount = field(value, 'amount');
+    const currency = field(value, 'currency');
+
     if (
-        !isRecord(value) ||
-        typeof value.id !== 'string' ||
-        typeof value.transaction_date !== 'string' ||
-        typeof value.amount !== 'number' ||
-        !isFiniteNumber(value.amount) ||
-        typeof value.currency !== 'string'
+        typeof id !== 'string' ||
+        typeof date !== 'string' ||
+        typeof amount !== 'number' ||
+        !isFiniteNumber(amount) ||
+        typeof currency !== 'string'
     ) {
         return null;
     }
 
+    const description = field(value, 'description');
+
     return {
         raw: value,
-        id: value.id,
-        transaction_date: value.transaction_date,
-        description:
-            typeof value.description === 'string' ? value.description : '',
-        amount: value.amount,
-        currency: value.currency,
-        account: namedRef(value.account),
-        category: namedRef(value.category),
-        category_source: (value.category_source ??
-            null) as CategorySource | null,
-        labels: isArray(value.labels)
-            ? value.labels.map(namedRef).filter((label) => label !== null)
-            : [],
-        source: value.source as TransactionSource,
-        notes: stringOrNull(value.notes),
-        creditor_name: stringOrNull(value.creditor_name),
-        debtor_name: stringOrNull(value.debtor_name),
-        split_parent_id: stringOrNull(value.split_parent_id),
+        id,
+        transaction_date: date,
+        description: typeof description === 'string' ? description : '',
+        amount,
+        currency,
+        account: namedRef(field(value, 'account')),
+        category: namedRef(field(value, 'category')),
+        category_source: stringOrNull(
+            field(value, 'category_source'),
+        ) as CategorySource | null,
+        labels: listOf(field(value, 'labels'), namedRef),
+        source: (stringOrNull(field(value, 'source')) ??
+            undefined) as TransactionSource,
+        notes: stringOrNull(field(value, 'notes')),
+        creditor_name: stringOrNull(field(value, 'creditor_name')),
+        debtor_name: stringOrNull(field(value, 'debtor_name')),
+        split_parent_id: stringOrNull(field(value, 'split_parent_id')),
     };
 }
 
 /** The rows of `transactions`: a list, or a `paginate: "all"` answer. */
 export function apiTransactions(value: unknown): ApiTransaction[] {
-    const rows = isRecord(value) && !isArray(value) ? value.data : value;
-
-    return isArray(rows)
-        ? rows.map(apiTransaction).filter((row) => row !== null)
-        : [];
+    return listOf(
+        isRecord(value) && !isArray(value) ? field(value, 'data') : value,
+        apiTransaction,
+    );
 }
 
 function bankOf(account: WidgetAccount | undefined): Bank | undefined {

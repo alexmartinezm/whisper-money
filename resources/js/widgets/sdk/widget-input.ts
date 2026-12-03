@@ -58,6 +58,36 @@ export function isPlainObject(
 }
 
 /**
+ * A primitive as text; '' for null, undefined, a symbol, an object or a
+ * function. `String()` on an object would call the widget's own `toString`.
+ */
+export function primitiveText(value: unknown): string {
+    if (typeof value === 'string') {
+        return value;
+    }
+
+    return typeof value === 'number' ||
+        typeof value === 'boolean' ||
+        typeof value === 'bigint'
+        ? `${value}`
+        : '';
+}
+
+/**
+ * A primitive as the number `Number()` reads from it; NaN for a symbol, an
+ * object or a function. `Number()` on an object would call the widget's own
+ * `valueOf`.
+ */
+export function primitiveNumber(value: unknown): number {
+    return value === null ||
+        (typeof value !== 'object' &&
+            typeof value !== 'function' &&
+            typeof value !== 'symbol')
+        ? Number(value)
+        : NaN;
+}
+
+/**
  * A widget's array as a new host array of what `readItem` makes of each
  * element, or null: not an array, more than `maxItems` elements, a hole, an
  * accessor, or an element `readItem` refuses. `length` is read once, from the

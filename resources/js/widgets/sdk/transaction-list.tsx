@@ -36,6 +36,7 @@ import {
     toHeldTransaction,
 } from './transaction-rows';
 import { useWidgetTransactionTable } from './transaction-table-host';
+import { readList, REFUSED } from './widget-input';
 
 /** The parts of a row a widget may leave out with `hide`. */
 const HIDEABLE_PARTS = ['account', 'labels', 'notes'] as const;
@@ -48,9 +49,14 @@ type HideablePart = (typeof HIDEABLE_PARTS)[number];
  * for it.
  */
 function hiddenPartsKey(value: unknown): string {
-    return Array.isArray(value)
-        ? HIDEABLE_PARTS.filter((part) => value.includes(part)).join()
-        : '';
+    // The widget's own list, read by index: its `includes` is never called.
+    const named = readList(value, (part) =>
+        typeof part === 'string' ? part : REFUSED,
+    );
+
+    return named === null
+        ? ''
+        : HIDEABLE_PARTS.filter((part) => named.includes(part)).join();
 }
 
 function hiddenPartsOf(key: string): ReadonlySet<HideablePart> {
