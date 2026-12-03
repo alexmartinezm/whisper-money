@@ -375,6 +375,34 @@ test('a provider outage costs one bounded attempt per figure, and leaves those f
         ->and(ExchangeRate::query()->count())->toBe(0);
 });
 
+test('the previous period costs one more bounded attempt, and leaves its total out without a rate', function () {
+    $calls = 0;
+    Http::fake(function () use (&$calls) {
+        $calls++;
+
+        throw new ConnectionException('cURL error 28: Operation timed out');
+    });
+
+    summaryTransaction('2025-11-12', -1000, 'USD');
+    summaryTransaction('2025-10-12', -1000, 'USD');
+    summaryTransaction('2025-10-11', -1000, 'USD');
+
+    $summary = filterSummaryFor(['date_from' => '2025-11-01', 'date_to' => '2025-11-30']);
+    $callsWithComparison = $calls;
+    $calls = 0;
+    filterSummaryFor(['date_to' => '2025-11-30']);
+
+    // One bounded attempt asks each of the provider's two sources once: the total
+    // and the trend without a range, plus the previous period's total with one.
+    expect($summary['previous'])
+        ->count->toBe(2)
+        ->total->toBeNull()
+        ->average->toBeNull()
+        ->and($calls)->toBe(4)
+        ->and($callsWithComparison)->toBe(6)
+        ->and(ExchangeRate::query()->count())->toBe(0);
+});
+
 test('the listed count is the rows the list shows, and asks nothing of the provider', function () {
     Http::fake(fn () => throw new ConnectionException('cURL error 28: Operation timed out'));
     $home = Category::factory()->create(['user_id' => $this->user->id]);
