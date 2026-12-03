@@ -2,16 +2,47 @@ import { type WidgetDialogRequest } from './open-values';
 
 /**
  * The user gesture the SDK's ways out of a widget (`wm.download`, `wm.open`,
- * `useWidgetState`'s setter) need: a user action on the widget.
- * `<UserWidget>` opens it in the capture phase of a click (or a key that
- * clicks) and closes it once the click has bubbled back; the SDK controls
- * open it for the trusted event behind their callbacks (a field committed, a
- * select picked: see user-gesture.tsx). A call made outside one (on mount,
- * from a timer, from an effect that runs once the action is over) is
- * refused. The gate is exactly as wide as the event's dispatch: any code that
- * runs synchronously inside it is inside the gate too.
+ * `useWidgetState`'s setter) need, and the activation that lets a widget show
+ * its own overlays: both come from a user action on ONE widget, and both are
+ * as narrow as that action.
  *
- * Only the host and the SDK's own controls open it: this module is not part
+ * The gesture lives only while the browser dispatches the trusted event that
+ * opened it. It holds that native event and is live only while
+ * `event.isTrusted === true` and `event.eventPhase !== 0` (the DOM sets the
+ * phase back to NONE once the dispatch is over, whether or not something
+ * stopped its propagation or threw): no timer keeps it, so a timer, a
+ * MessageChannel message, a promise or an effect that runs once the action is
+ * over has none. On top of that it ends explicitly where the SDK knows the
+ * action is done: when a click has bubbled back to the widget's frame, when it
+ * leaves a portal (PortalBoundary), right after a menu item's `onSelect`.
+ *
+ * It belongs to one widget frame: a per-mount token the host frame makes
+ * (createWidgetFrameToken), which widget code can neither read nor forge (it
+ * is held by the frame and an SDK-internal context, and compared by
+ * identity). There are two kinds:
+ *
+ * - `event`: a click on the widget (or a key that clicks), opened by the
+ *   frame in the capture phase. The widget's own handlers for that click run
+ *   in it.
+ * - `callback`: opened by an SDK control for the callback it calls next (a
+ *   field committed, a select picked, a tab chosen with a key, a dialog
+ *   closed with Escape or a click outside). It is seen only inside an SDK
+ *   callback of the same frame (runWidgetCallback), never by code that merely
+ *   runs during the event.
+ *
+ * Inside an SDK callback (useWidgetCallback) only a gesture of that callback's
+ * own frame is seen, whatever its kind; `useWidgetState`'s setter and the
+ * overlays check the frame themselves. `wm.open` and `wm.download` are
+ * module-level functions shared by every widget and cannot know their caller:
+ * outside an SDK callback they see an `event` gesture of whichever frame it
+ * belongs to. The residual is code of another widget that React or a library
+ * runs synchronously inside this widget's click handlers, before the click
+ * bubbles back to the frame: in practice, passive effects React flushes
+ * inside a `flushSync` a library calls from the click (Radix's menu item
+ * selection does; the SDK ends the gesture right after the item's `onSelect`
+ * for that reason). Nothing else of another widget runs inside the dispatch.
+ *
+ * Only the host and the SDK's own controls open them: this module is not part
  * of the SDK a widget links against (sdk/index.ts does not export it,
  * validator/sdk-spec.ts does not list it), so widget code can neither open a
  * gesture nor read one.
@@ -38,77 +69,255 @@ export interface WidgetGestureOptions {
     openDialog?: OpenWidgetDialog;
 }
 
-let current: WidgetGesture | null = null;
+declare const FRAME_TOKEN: unique symbol;
+
+/** One mounted widget frame, by identity. Holds nothing. */
+export type WidgetFrameToken = { readonly [FRAME_TOKEN]: true };
+
+export function createWidgetFrameToken(): WidgetFrameToken {
+    return Object.freeze(Object.create(null)) as WidgetFrameToken;
+}
+
+interface GestureRecord {
+    readonly event: Event;
+    readonly frame: WidgetFrameToken;
+    readonly kind: 'event' | 'callback';
+    readonly gesture: Readonly<WidgetGesture>;
+}
+
+interface FrameActivation {
+    /** Bumped by every grant, so an older grant's end leaves a newer one. */
+    generation: number;
+    active: boolean;
+}
+
+/** Taken when the SDK loads, before any widget runs. */
+const EventClass = globalThis.Event;
+const CustomEventClass = globalThis.CustomEvent;
+const readEventPhase =
+    EventClass === undefined
+        ? undefined
+        : Object.getOwnPropertyDescriptor(EventClass.prototype, 'eventPhase')
+              ?.get;
+const applyFunction = Reflect.apply;
+
+let current: GestureRecord | null = null;
+
+/** Outside an SDK callback; inside one, its frame (null without a host). */
+const OUTSIDE_CALLBACK = Symbol('outside a widget callback');
+let callbackFrame: WidgetFrameToken | null | typeof OUTSIDE_CALLBACK =
+    OUTSIDE_CALLBACK;
+
+const activations = new WeakMap<WidgetFrameToken, FrameActivation>();
 
 /**
- * Whether a user action on a widget is being handled in the task that is
- * running: its event, the handlers it runs and the render React flushes
- * right after it. Unlike the gesture it outlives the click's bubbling (the
- * render a click's `setOpen(true)` causes comes after it), and it lets a
- * widget do one thing only: show an overlay of its own (a Dialog, a menu)
- * it controls. See overlay-open.ts.
+ * The browser's own event behind what a handler got: a React event's
+ * `nativeEvent`, the `originalEvent` Radix wraps in its CustomEvents
+ * (`onPointerDownOutside`, `onInteractOutside`), or the event itself. Null for
+ * anything that is not a DOM Event.
  */
-let activated = false;
+export function nativeEventOf(event: unknown): Event | null {
+    if (EventClass === undefined) {
+        return null;
+    }
 
-type UserEventLike = { nativeEvent?: { isTrusted?: boolean } };
+    if (CustomEventClass !== undefined && event instanceof CustomEventClass) {
+        const detail: unknown = event.detail;
+        const original =
+            typeof detail === 'object' && detail !== null
+                ? (detail as { originalEvent?: unknown }).originalEvent
+                : undefined;
+
+        return original instanceof EventClass ? original : event;
+    }
+
+    if (event instanceof EventClass) {
+        return event;
+    }
+
+    const native =
+        typeof event === 'object' && event !== null
+            ? (event as { nativeEvent?: unknown }).nativeEvent
+            : undefined;
+
+    return native instanceof EventClass ? native : null;
+}
 
 /**
- * Called by the runtime when a click on a widget starts (capture phase). The
- * timeout is the backstop: it fires once the whole dispatch is over, even if
- * a widget's handler threw before the click bubbled back.
+ * A user's event the browser is dispatching right now. Anything else (an
+ * event a script dispatched, `el.click()`, `el.blur()`, one whose dispatch
+ * is over) is not.
+ */
+function isLiveUserEvent(event: Event | null): event is Event {
+    if (
+        event === null ||
+        event.isTrusted !== true ||
+        readEventPhase === undefined
+    ) {
+        return false;
+    }
+
+    try {
+        return applyFunction(readEventPhase, event, []) !== 0;
+    } catch {
+        return false;
+    }
+}
+
+function activationOf(frame: WidgetFrameToken): FrameActivation {
+    let activation = activations.get(frame);
+
+    if (activation === undefined) {
+        activation = { generation: 0, active: false };
+        activations.set(frame, activation);
+    }
+
+    return activation;
+}
+
+/**
+ * Lets the frame show its own overlays for the rest of this task: the render
+ * React flushes after the handler comes after the dispatch (a click's
+ * `setOpen(true)`), so this one outlives it, and grants nothing else.
+ */
+function grantActivation(frame: WidgetFrameToken): void {
+    const activation = activationOf(frame);
+    const generation = ++activation.generation;
+
+    activation.active = true;
+    setTimeout(() => {
+        if (activation.generation === generation) {
+            activation.active = false;
+        }
+    }, 0);
+}
+
+function openGesture(
+    event: Event,
+    frame: WidgetFrameToken,
+    kind: GestureRecord['kind'],
+    options: WidgetGestureOptions,
+): void {
+    current = {
+        event,
+        frame,
+        kind,
+        gesture: Object.freeze({
+            canNavigate: options.canNavigate === true,
+            openDialog: options.openDialog,
+        }),
+    };
+}
+
+/**
+ * Called by the frame when a click on its widget starts (capture phase), or
+ * a key that clicks a menu item. `options` null is a host that offers no
+ * gesture (the MCP preview): the action only lets the widget show its own
+ * overlays.
  */
 export function beginWidgetGesture(
-    event?: UserEventLike,
-    options: WidgetGestureOptions = {},
+    event: unknown,
+    frame: WidgetFrameToken,
+    options: WidgetGestureOptions | null,
 ): void {
-    // A click the page dispatched itself (`el.click()`) is not the user's.
-    if (event?.nativeEvent?.isTrusted === false) {
+    const native = nativeEventOf(event);
+
+    if (!isLiveUserEvent(native)) {
         return;
     }
 
-    current = {
-        canNavigate: options.canNavigate === true,
-        openDialog: options.openDialog,
-    };
-    activated = true;
-    setTimeout(closeWidgetActivation, 0);
+    grantActivation(frame);
+
+    if (options !== null) {
+        openGesture(native, frame, 'event', options);
+    }
 }
 
 /**
- * A user action on a widget where the host offers no gesture (the MCP
- * preview): it lets the widget show its own overlays in that action, and
- * nothing that leads out of the widget.
+ * Called by an SDK control right before it calls the widget's callback for a
+ * user action that is not a click (see user-gesture.tsx).
  */
-export function noteWidgetActivation(event?: UserEventLike): void {
-    if (event?.nativeEvent?.isTrusted === false) {
+export function beginWidgetCallbackGesture(
+    event: unknown,
+    frame: WidgetFrameToken,
+    options: WidgetGestureOptions | null,
+): void {
+    const native = nativeEventOf(event);
+
+    if (!isLiveUserEvent(native)) {
         return;
     }
 
-    activated = true;
-    setTimeout(closeWidgetActivation, 0);
+    grantActivation(frame);
+
+    if (options !== null) {
+        openGesture(native, frame, 'callback', options);
+    }
 }
 
-function closeWidgetActivation(): void {
-    current = null;
-    activated = false;
-}
-
-/** Called by the runtime once that click has bubbled back to the widget. */
+/** Ends the gesture: the click is back at the frame, or left a portal. */
 export function endWidgetGesture(): void {
     current = null;
 }
 
-/** Whether a user action on a widget is being handled in this task. */
-export function widgetActivationIsActive(): boolean {
-    return activated && isUserActive();
+/** Whether the frame may show its own overlays in this task. */
+export function widgetActivationIsActive(
+    frame: WidgetFrameToken | null,
+): boolean {
+    const activation = frame === null ? undefined : activations.get(frame);
+
+    return activation !== undefined && activation.active && isUserActive();
 }
 
-/** The click the widget is handling right now, or null outside one. */
-export function currentWidgetGesture(): WidgetGesture | null {
-    return current !== null && isUserActive() ? current : null;
+/**
+ * Runs a widget's callback on behalf of an SDK control of `frame`: inside it
+ * only that frame's gesture is seen.
+ */
+export function runWidgetCallback(
+    frame: WidgetFrameToken | null,
+    run: () => void,
+): void {
+    const previous = callbackFrame;
+
+    callbackFrame = frame;
+
+    try {
+        run();
+    } finally {
+        callbackFrame = previous;
+    }
 }
 
-/** Belt and braces where the browser can tell: the action must be a real one. */
+/**
+ * The gesture the widget is handling right now, or null outside one. With a
+ * frame (the code asking runs in that widget's tree), only a gesture of that
+ * frame.
+ */
+export function currentWidgetGesture(
+    frame?: WidgetFrameToken | null,
+): WidgetGesture | null {
+    const record = current;
+
+    if (record === null || !isLiveUserEvent(record.event) || !isUserActive()) {
+        return null;
+    }
+
+    if (frame !== undefined && record.frame !== frame) {
+        return null;
+    }
+
+    const visible =
+        callbackFrame === OUTSIDE_CALLBACK
+            ? record.kind === 'event'
+            : callbackFrame === record.frame;
+
+    return visible ? record.gesture : null;
+}
+
+/**
+ * Belt and braces where the browser can tell: the action must be a real one.
+ * It never enables anything by itself, it only adds a requirement.
+ */
 function isUserActive(): boolean {
     const activation = (
         globalThis.navigator as { userActivation?: { isActive: boolean } }

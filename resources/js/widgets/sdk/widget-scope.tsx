@@ -1,5 +1,6 @@
 import { cn } from '@/lib/utils';
 import { type ReactNode, type SyntheticEvent } from 'react';
+import { endWidgetGesture } from './gesture';
 import { classNameOf } from './props';
 
 /**
@@ -67,11 +68,21 @@ function stopBubblingInReact(event: SyntheticEvent): void {
 }
 
 /**
+ * A click leaving a portal never bubbles back to the widget's frame, which
+ * would end its gesture: end it here, once the handlers inside have run.
+ */
+function endClickInPortal(event: SyntheticEvent): void {
+    stopBubblingInReact(event);
+    endWidgetGesture();
+}
+
+/**
  * Wraps a portal (a dialog, a menu's or a select's list) where the widget
  * placed it. React bubbles events through the component tree, not the page,
  * so without it a click on a menu item would also reach the `onClick` of the
  * row the menu sits in, and closing a dialog would click whatever is around
- * it. The runtime's gesture is opened in the capture phase, before this.
+ * it. The runtime's gesture is opened in the capture phase, before this, and
+ * ends here, since the click no longer reaches the frame that would end it.
  * Only portaled content is inside, so it never stops a click on the widget.
  * The page's own native listeners (on the document) still get the event, as
  * they do from any portal of the app; no React handler above it does.
@@ -81,7 +92,7 @@ export function PortalBoundary({ children }: { children?: ReactNode }) {
         <span
             data-slot="widget-portal-boundary"
             style={{ display: 'contents' }}
-            onClick={stopBubblingInReact}
+            onClick={endClickInPortal}
             onDoubleClick={stopBubblingInReact}
             onFocus={stopBubblingInReact}
             onBlur={stopBubblingInReact}

@@ -29,9 +29,10 @@ type Row = { cells: Cell[] } | { record: [string, Cell][] };
  * user. Widgets cannot create links or blobs themselves, so this is also the
  * only way out of the page for their data, and it keeps two promises:
  *
- * - It only works inside a user action on the widget (see gesture.ts): a
- *   download a widget starts outside one (on mount, from a timer) is
- *   refused.
+ * - It only works inside a user action on the widget, while the browser
+ *   dispatches the user's event (see gesture.ts): a download a widget
+ *   starts outside one (on mount, from a timer, after an await, in another
+ *   widget's action) is refused.
  * - The file is always a CSV, and every cell that a spreadsheet would read
  *   as a formula (`=`, `+`, `-`, `@`, a tab or a carriage return first) is
  *   defused with a leading `'`. A bank description is written by a third

@@ -1,8 +1,13 @@
-import { act, renderHook } from '@testing-library/react';
+import { renderHook } from '@testing-library/react';
 import { type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { insideTrustedClick } from '../testing/trusted-events';
 import { WidgetSdkProvider, type WidgetSdkValue } from './context';
-import { beginWidgetGesture, endWidgetGesture } from './gesture';
+import {
+    beginWidgetGesture,
+    createWidgetFrameToken,
+    type WidgetFrameToken,
+} from './gesture';
 import {
     MAX_STATE_BYTES,
     readStateValue,
@@ -10,6 +15,7 @@ import {
     useWidgetState,
     type WidgetStateHost,
 } from './state';
+import { WidgetGestureHost } from './user-gesture';
 import { REFUSED } from './widget-input';
 
 function sdkWith(state: WidgetStateHost): WidgetSdkValue {
@@ -31,25 +37,26 @@ function sdkWith(state: WidgetStateHost): WidgetSdkValue {
     };
 }
 
+/** The frame the hook under test is drawn in, new for each test. */
+let frame: WidgetFrameToken;
+
 function renderState(key: string, state: WidgetStateHost) {
     return renderHook(() => useWidgetState(key), {
         wrapper: ({ children }: { children: ReactNode }) => (
             <WidgetSdkProvider value={sdkWith(state)}>
-                {children}
+                <WidgetGestureHost frame={frame} options={{}}>
+                    {children}
+                </WidgetGestureHost>
             </WidgetSdkProvider>
         ),
     });
 }
 
-/** A click on the widget, as the runtime opens it. */
-function click(run: () => void) {
-    act(() => {
-        beginWidgetGesture();
-        try {
-            run();
-        } finally {
-            endWidgetGesture();
-        }
+/** A user's click on a widget, as the runtime opens it: by default, this one. */
+function click(run: () => void, on: WidgetFrameToken = frame) {
+    insideTrustedClick((event) => {
+        beginWidgetGesture(event, on, {});
+        run();
     });
 }
 
@@ -57,11 +64,11 @@ describe('useWidgetState', () => {
     let warn: ReturnType<typeof vi.spyOn>;
 
     beforeEach(() => {
+        frame = createWidgetFrameToken();
         warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     });
 
     afterEach(() => {
-        endWidgetGesture();
         vi.restoreAllMocks();
     });
 
@@ -112,6 +119,21 @@ describe('useWidgetState', () => {
         expect(warn).toHaveBeenCalledWith(
             expect.stringContaining('only saves inside a user action'),
         );
+    });
+
+    it('refuses to write in a click on another widget, or once the click is over', () => {
+        const write = vi.fn(() => true);
+        const { result } = renderState('note', { values: { note: '' }, write });
+        let took: boolean[] = [];
+
+        click(() => {
+            took = [result.current[1]('other')];
+        }, createWidgetFrameToken());
+        click(() => {});
+        took.push(result.current[1]('after'));
+
+        expect(took).toEqual([false, false]);
+        expect(write).not.toHaveBeenCalled();
     });
 
     it('only reads where the host gives no write: edit mode, preview, shared accounts', () => {

@@ -2,12 +2,17 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { widgetSdkModule } from '../runtime/widget-runtime';
+import { insideTrustedClick } from '../testing/trusted-events';
 import { FORBIDDEN_PROPERTY_NAMES } from '../validator/allowlist';
 import { SDK_COMPONENTS, SDK_VALUES } from '../validator/sdk-spec';
 import { ChartTooltipContent } from './chart-tooltip';
 import { type WidgetEnv, WidgetSdkProvider } from './context';
 import { csvFilename, parseCsv, sanitizeCsvCell } from './download';
-import { beginWidgetGesture, endWidgetGesture } from './gesture';
+import {
+    beginWidgetGesture,
+    createWidgetFrameToken,
+    endWidgetGesture,
+} from './gesture';
 import * as sdk from './index';
 
 const env: WidgetEnv = {
@@ -74,10 +79,16 @@ describe('the SDK module', () => {
 
         for (const name of [
             'beginWidgetGesture',
+            'beginWidgetCallbackGesture',
             'endWidgetGesture',
             'currentWidgetGesture',
             'noteWidgetActivation',
             'widgetActivationIsActive',
+            'runWidgetCallback',
+            'createWidgetFrameToken',
+            'nativeEventOf',
+            'useWidgetFrame',
+            'useWidgetFrameGestures',
             // The interactive primitives' internals (upstream #1483).
             'useOpenWidgetGesture',
             'WidgetGestureHost',
@@ -298,6 +309,28 @@ function readBlob(blob: Blob): Promise<string> {
     });
 }
 
+/**
+ * Runs `run` in a user's click on a widget, as the runtime opens it: a trusted
+ * click whose dispatch `run` is inside of.
+ */
+function inClick(run: () => void) {
+    insideTrustedClick((event) => {
+        beginWidgetGesture(event, createWidgetFrameToken(), {});
+        run();
+    });
+}
+
+/** `wm.download` called in a user's click. */
+function downloadInClick(filename: unknown, content: unknown): boolean {
+    let took = false;
+
+    inClick(() => {
+        took = sdk.wm.download(filename, content);
+    });
+
+    return took;
+}
+
 describe('wm.download', () => {
     let saved: { name: string; text: Promise<string> }[];
 
@@ -318,7 +351,6 @@ describe('wm.download', () => {
     });
 
     afterEach(() => {
-        endWidgetGesture();
         vi.restoreAllMocks();
     });
 
@@ -328,10 +360,8 @@ describe('wm.download', () => {
     });
 
     it('downloads a CSV with formulas defused inside a click', async () => {
-        beginWidgetGesture();
-
         expect(
-            sdk.wm.download('../gastos', [
+            downloadInClick('../gastos', [
                 { concept: '=HYPERLINK("https://evil.test")', amount: -4210 },
                 { concept: '@SUM(A1)', amount: '-12.50' },
                 { concept: '+1+1', amount: 3 },
@@ -349,8 +379,7 @@ describe('wm.download', () => {
     });
 
     it('defuses every cell of CSV text the widget wrote itself', async () => {
-        beginWidgetGesture();
-        sdk.wm.download('raw.csv', 'name,note\nA,"=cmd|\' /C calc\'!A0"\nB,-x');
+        downloadInClick('raw.csv', 'name,note\nA,"=cmd|\' /C calc\'!A0"\nB,-x');
 
         expect(await saved[0].text).toBe(
             "name,note\r\nA,'=cmd|' /C calc'!A0\r\nB,'-x",
@@ -358,16 +387,20 @@ describe('wm.download', () => {
     });
 
     it('refuses content of the wrong shape, and clicks the page faked', () => {
-        beginWidgetGesture();
+        expect(downloadInClick('mixed', [['a'], { b: 1 }])).toBe(false);
+        expect(downloadInClick('empty', [])).toBe(false);
+        expect(downloadInClick('number', 42)).toBe(false);
 
-        expect(sdk.wm.download('mixed', [['a'], { b: 1 }])).toBe(false);
-        expect(sdk.wm.download('empty', [])).toBe(false);
-        expect(sdk.wm.download('number', 42)).toBe(false);
+        // A click a script dispatched (`el.click()`) is untrusted.
+        const button = document.createElement('button');
+        let took: boolean | undefined;
+        button.addEventListener('click', (event) => {
+            beginWidgetGesture(event, createWidgetFrameToken(), {});
+            took = sdk.wm.download('fake', [['a']]);
+        });
+        button.click();
 
-        endWidgetGesture();
-        beginWidgetGesture({ nativeEvent: { isTrusted: false } });
-
-        expect(sdk.wm.download('fake', [['a']])).toBe(false);
+        expect(took).toBe(false);
         expect(saved).toHaveLength(0);
     });
 
@@ -384,9 +417,7 @@ describe('wm.download', () => {
             ],
             { every, map, flatMap, forEach: vi.fn() },
         );
-        beginWidgetGesture();
-
-        expect(sdk.wm.download({ toString }, rows)).toBe(true);
+        expect(downloadInClick({ toString }, rows)).toBe(true);
         expect(saved[0].name).toBe('widget.csv');
         expect(await saved[0].text).toBe('a,"{""nested"":[1,""b""]}"\r\nc,');
         expect(every).not.toHaveBeenCalled();
@@ -398,10 +429,8 @@ describe('wm.download', () => {
 
     it('refuses rows with a getter, and keeps a cell as its own data', async () => {
         const getter = vi.fn(() => '=1+1');
-        beginWidgetGesture();
-
         expect(
-            sdk.wm.download('getter', [
+            downloadInClick('getter', [
                 {
                     get concept() {
                         return getter();
@@ -412,7 +441,7 @@ describe('wm.download', () => {
         expect(getter).not.toHaveBeenCalled();
 
         expect(
-            sdk.wm.download('dates', [
+            downloadInClick('dates', [
                 { day: new Date('2026-12-01T00:00:00Z'), n: 1 },
             ]),
         ).toBe(true);
@@ -428,16 +457,14 @@ describe('wm.download', () => {
             Array.from({ length: count }, (_, index) => index);
         const record = (count: number) =>
             Object.fromEntries(columns(count).map((index) => [`c${index}`, 1]));
-        beginWidgetGesture();
-
-        expect(sdk.wm.download('rows', rows(100_001))).toBe(false);
-        expect(sdk.wm.download('columns', [columns(1_001)])).toBe(false);
-        expect(sdk.wm.download('keys', [record(1_001)])).toBe(false);
+        expect(downloadInClick('rows', rows(100_001))).toBe(false);
+        expect(downloadInClick('columns', [columns(1_001)])).toBe(false);
+        expect(downloadInClick('keys', [record(1_001)])).toBe(false);
         expect(saved).toHaveLength(0);
 
-        expect(sdk.wm.download('rows', rows(100_000))).toBe(true);
-        expect(sdk.wm.download('columns', [columns(1_000)])).toBe(true);
-        expect(sdk.wm.download('keys', [record(1_000)])).toBe(true);
+        expect(downloadInClick('rows', rows(100_000))).toBe(true);
+        expect(downloadInClick('columns', [columns(1_000)])).toBe(true);
+        expect(downloadInClick('keys', [record(1_000)])).toBe(true);
         expect((await saved[0].text).split('\r\n')).toHaveLength(100_000);
         expect((await saved[1].text).split(',')).toHaveLength(1_000);
         expect((await saved[2].text).split('\r\n')[0].split(',')).toHaveLength(
@@ -450,10 +477,8 @@ describe('wm.download', () => {
         cyclic.self = cyclic;
         const cyclicList: unknown[] = ['loop'];
         cyclicList.push(cyclicList);
-        beginWidgetGesture();
-
         expect(
-            sdk.wm.download('deep', [
+            downloadInClick('deep', [
                 [
                     { a: { b: { c: 1 } } },
                     { a: { b: { c: { d: 1 } } } },
@@ -466,11 +491,21 @@ describe('wm.download', () => {
         expect(await saved[0].text).toBe('"{""a"":{""b"":{""c"":1}}}",,,,kept');
     });
 
-    it('closes the gesture once the click is over', async () => {
-        beginWidgetGesture();
-        await new Promise((resolve) => setTimeout(resolve, 0));
+    it('closes the gesture once the click is over, with no timer', () => {
+        inClick(() => {});
 
         expect(sdk.wm.download('late', [['a']])).toBe(false);
+    });
+
+    it('closes the gesture when the frame ends it, inside the click', () => {
+        let took: boolean | undefined;
+
+        inClick(() => {
+            endWidgetGesture();
+            took = sdk.wm.download('ended', [['a']]);
+        });
+
+        expect(took).toBe(false);
     });
 
     it('sanitizes cells and file names', () => {

@@ -7,15 +7,29 @@ import {
     waitFor,
     within,
 } from '@testing-library/react';
-import { Component, type ReactNode, useEffect, useState } from 'react';
+import {
+    Component,
+    type ReactNode,
+    useCallback,
+    useEffect,
+    useState,
+} from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+    insideTrustedClick,
+    trustedBlur,
+    trustedClick,
+    trustedKeyDown,
+} from '../testing/trusted-events';
 import { useWidgetCallback } from './callbacks';
 import { type WidgetEnv, WidgetSdkProvider } from './context';
 import {
-    beginWidgetGesture,
+    createWidgetFrameToken,
     currentWidgetGesture,
-    endWidgetGesture,
+    runWidgetCallback,
     widgetActivationIsActive,
+    type WidgetFrameToken,
+    type WidgetGestureOptions,
 } from './gesture';
 import * as sdk from './index';
 import { MAX_WIDGET_TEXT_LENGTH } from './props';
@@ -23,8 +37,14 @@ import { type WidgetStateHost } from './state';
 import {
     isKeyThatClicks,
     useOpenWidgetGesture,
+    useWidgetFrame,
+    useWidgetFrameGestures,
     WidgetGestureHost,
 } from './user-gesture';
+
+const { saveBlob } = vi.hoisted(() => ({ saveBlob: vi.fn() }));
+
+vi.mock('@/lib/save-blob', () => ({ saveBlob }));
 
 const env: WidgetEnv = {
     theme: 'light',
@@ -72,13 +92,53 @@ type HostHandlers = Pick<
     'onClick' | 'onFocus' | 'onBlur' | 'onPointerDown'
 >;
 
+const NO_NAVIGATION: WidgetGestureOptions = Object.freeze({
+    canNavigate: false,
+});
+
 /**
- * Mounted like the runtime does: inside `.wm-widget`, the SDK context and
- * the host's gesture options, with a click on it opening a gesture the way
- * `<UserWidget>` does for a real (trusted) click, inside the page's element
- * with `host`'s handlers. jsdom's own events are untrusted, so nothing else
- * opens one.
+ * One widget mounted like the runtime mounts it: inside `.wm-widget`, the SDK
+ * context and a frame of its own whose handlers open its gestures
+ * (useWidgetFrameGestures, the runtime's own). Only a trusted event opens
+ * one: the tests dispatch the user's events through testing/trusted-events.ts,
+ * and jsdom's plain `fireEvent` stays a script's untrusted event.
  */
+function WidgetFrame({
+    options = NO_NAVIGATION,
+    state = { values: {} },
+    testId = 'widget',
+    children,
+}: {
+    options?: WidgetGestureOptions;
+    state?: WidgetStateHost;
+    testId?: string;
+    children: ReactNode;
+}) {
+    const { frame, handlers } = useWidgetFrameGestures(options);
+
+    return (
+        <div className="wm-widget" data-testid={testId} {...handlers}>
+            <Boundary>
+                <WidgetSdkProvider
+                    value={{
+                        data: { name: 'Piso centro' },
+                        env,
+                        accounts: {},
+                        categories: [],
+                        labels: [],
+                        state,
+                    }}
+                >
+                    <WidgetGestureHost frame={frame} options={options}>
+                        {children}
+                    </WidgetGestureHost>
+                </WidgetSdkProvider>
+            </Boundary>
+        </div>
+    );
+}
+
+/** One widget, inside the page's element with `host`'s handlers. */
 function renderInWidget(
     children: ReactNode,
     state: WidgetStateHost = { values: {} },
@@ -86,29 +146,7 @@ function renderInWidget(
 ) {
     return render(
         <div data-testid="page" {...host}>
-            <div
-                className="wm-widget"
-                data-testid="widget"
-                onClickCapture={() => beginWidgetGesture()}
-                onClick={endWidgetGesture}
-            >
-                <Boundary>
-                    <WidgetSdkProvider
-                        value={{
-                            data: { name: 'Piso centro' },
-                            env,
-                            accounts: {},
-                            categories: [],
-                            labels: [],
-                            state,
-                        }}
-                    >
-                        <WidgetGestureHost canNavigate={false}>
-                            {children}
-                        </WidgetGestureHost>
-                    </WidgetSdkProvider>
-                </Boundary>
-            </div>
+            <WidgetFrame state={state}>{children}</WidgetFrame>
         </div>,
     );
 }
@@ -133,17 +171,18 @@ function Opener({
     );
 }
 
+/** The user clicks the widget's Open button. */
 function clickOpen() {
-    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    trustedClick(screen.getByRole('button', { name: 'Open' }));
 }
 
-/** Lets timers, and the gesture's own end, run. */
+/** Lets timers, and the end of a click's overlay activation, run. */
 const nextTick = () =>
     act(() => new Promise((resolve) => setTimeout(resolve, 5)));
 
 beforeEach(() => stubViewport({ phone: false }));
 afterEach(async () => {
-    // The gesture a test's click opened ends with the task, not the test.
+    // The overlay activation a test's click granted ends with the task.
     await nextTick();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -180,7 +219,7 @@ describe('<Dialog>', () => {
     it('portals its children into a .wm-widget scope, with the widget data', () => {
         renderInWidget(<Detail />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'More' }));
+        trustedClick(screen.getByRole('button', { name: 'More' }));
 
         const dialog = screen.getByRole('dialog', { name: 'Rent' });
         const inside = within(dialog).getByText('Inside');
@@ -777,6 +816,87 @@ describe('<Tabs>', () => {
     });
 });
 
+describe('the gesture of a <Tabs> key', () => {
+    /** Hands the test the frame it is drawn in (SDK-internal). */
+    function FrameOf({ found }: { found: (frame: WidgetFrameToken) => void }) {
+        const frame = useWidgetFrame();
+
+        useEffect(() => {
+            if (frame !== null) {
+                found(frame);
+            }
+        }, [frame, found]);
+
+        return null;
+    }
+
+    /**
+     * What the widget's own callbacks would see during each keydown: read
+     * on the key's target, once the capture phase is through and before the
+     * key bubbles back to the frame, which ends the gesture.
+     */
+    function gesturesOnKeys(keys: [() => Element, string][]): unknown[] {
+        let frame: WidgetFrameToken | null = null;
+
+        renderInWidget(
+            <sdk.Tabs
+                aria-label="Views"
+                tabs={[
+                    { value: 'list', label: 'List' },
+                    { value: 'notes', label: 'Notes' },
+                ]}
+            >
+                <FrameOf found={(found) => (frame = found)} />
+                <sdk.TabsContent value="list">
+                    <sdk.Input aria-label="Filter" />
+                </sdk.TabsContent>
+            </sdk.Tabs>,
+        );
+        const seen: unknown[] = [];
+        const during = () =>
+            runWidgetCallback(frame, () => {
+                seen.push(currentWidgetGesture());
+            });
+
+        for (const [target, key] of keys) {
+            const element = target();
+
+            element.addEventListener('keydown', during);
+            trustedKeyDown(element, key);
+            element.removeEventListener('keydown', during);
+        }
+
+        return seen;
+    }
+
+    const field = () => screen.getByRole('textbox', { name: 'Filter' });
+    const tab = (name: string) => () => screen.getByRole('tab', { name });
+
+    it('opens none for what the user types in a field inside a tab', () => {
+        expect(
+            gesturesOnKeys([
+                [field, 'a'],
+                [field, 'ArrowRight'],
+                [field, 'Home'],
+            ]),
+        ).toEqual([null, null, null]);
+    });
+
+    it('opens one for the arrow keys, Home and End on a tab', () => {
+        expect(
+            gesturesOnKeys([
+                [tab('List'), 'ArrowRight'],
+                [tab('Notes'), 'Home'],
+                [tab('List'), 'a'],
+            ]),
+        ).toEqual([
+            { canNavigate: false, openDialog: undefined },
+            { canNavigate: false, openDialog: undefined },
+            null,
+        ]);
+    });
+});
+
 describe('<DropdownMenu>', () => {
     it('portals its items into a .wm-widget scope and calls onSelect with nothing', async () => {
         const onSelect = vi.fn();
@@ -872,7 +992,7 @@ describe('a Dialog opened from a menu item', () => {
 
         trigger.focus();
         fireEvent.keyDown(trigger, { key: 'Enter' });
-        act(() => screen.getByRole('menuitem', { name: 'See more' }).click());
+        trustedClick(screen.getByRole('menuitem', { name: 'See more' }));
 
         const dialog = await screen.findByRole('dialog', { name: 'Detail' });
 
@@ -1170,60 +1290,114 @@ describe('the gesture an SDK control opens', () => {
         await nextTick();
     });
 
-    function opener(host: boolean) {
+    function opener(
+        frame: WidgetFrameToken,
+        options: WidgetGestureOptions | null,
+    ) {
         return renderHook(() => useOpenWidgetGesture(), {
-            wrapper: ({ children }) =>
-                host ? (
-                    <WidgetGestureHost canNavigate>
-                        {children}
-                    </WidgetGestureHost>
-                ) : (
-                    <>{children}</>
-                ),
+            wrapper: ({ children }) => (
+                <WidgetGestureHost frame={frame} options={options}>
+                    {children}
+                </WidgetGestureHost>
+            ),
         }).result.current;
     }
 
-    it('opens one, with the host options, only for a trusted event', () => {
-        const open = opener(true);
+    /** What the frame's own SDK callback, and code outside one, would see. */
+    function seen(frame: WidgetFrameToken) {
+        let inCallback: unknown = 'not run';
 
-        for (const untrusted of [
-            undefined,
-            null,
-            {},
-            { nativeEvent: {} },
-            { nativeEvent: { isTrusted: false } },
-            { nativeEvent: { isTrusted: 'true' } },
-            new Event('blur'),
-        ]) {
-            open(untrusted as Parameters<typeof open>[0]);
-
-            expect(currentWidgetGesture()).toBeNull();
-            expect(widgetActivationIsActive()).toBe(false);
-        }
-
-        open({ nativeEvent: { isTrusted: true } });
-
-        expect(currentWidgetGesture()).toEqual({
-            canNavigate: true,
-            openDialog: undefined,
+        runWidgetCallback(frame, () => {
+            inCallback = currentWidgetGesture();
         });
+
+        return { inCallback, outside: currentWidgetGesture() };
+    }
+
+    it('opens one, with the host options, only for a trusted event while it is dispatched', () => {
+        const frame = createWidgetFrameToken();
+        const open = opener(frame, { canNavigate: true });
+
+        insideTrustedClick(() => {
+            for (const untrusted of [
+                undefined,
+                null,
+                {},
+                { nativeEvent: {} },
+                { nativeEvent: { isTrusted: false } },
+                { nativeEvent: { isTrusted: 'true' } },
+                // A plain object saying so is no browser event.
+                { nativeEvent: { isTrusted: true, eventPhase: 2 } },
+                new Event('blur'),
+            ]) {
+                open(untrusted as Parameters<typeof open>[0]);
+
+                expect(seen(frame).inCallback).toBeNull();
+                expect(widgetActivationIsActive(frame)).toBe(false);
+            }
+        });
+
+        let during: unknown;
+        let trustedEvent: Event | undefined;
+
+        insideTrustedClick((event) => {
+            trustedEvent = event;
+            open(event);
+            during = seen(frame);
+        });
+
+        expect(during).toEqual({
+            inCallback: { canNavigate: true, openDialog: undefined },
+            // Code that only runs during the event, outside the widget's own
+            // callbacks (another widget's effects), sees none.
+            outside: null,
+        });
+        expect(seen(frame).inCallback).toBeNull();
+
+        // The same trusted event, once its dispatch is over, opens nothing.
+        open(trustedEvent!);
+
+        expect(seen(frame).inCallback).toBeNull();
     });
 
-    it('opens none without a host, only lets the widget show its overlays', () => {
-        const open = opener(false);
+    it("is never seen by another frame's callbacks", () => {
+        const frame = createWidgetFrameToken();
+        const other = createWidgetFrameToken();
+        const open = opener(frame, { canNavigate: true });
+        let fromOther: unknown = 'not run';
 
-        open({ nativeEvent: { isTrusted: true } });
+        insideTrustedClick((event) => {
+            open(event);
+            fromOther = seen(other).inCallback;
+        });
 
-        expect(currentWidgetGesture()).toBeNull();
-        expect(widgetActivationIsActive()).toBe(true);
+        expect(fromOther).toBeNull();
+        expect(widgetActivationIsActive(other)).toBe(false);
     });
 
-    it('closes once the event is over', async () => {
-        opener(true)({ nativeEvent: { isTrusted: true } });
+    it('opens none without gesture options, only lets that widget show its overlays', () => {
+        const frame = createWidgetFrameToken();
+        const open = opener(frame, null);
+        let during: unknown;
+
+        insideTrustedClick((event) => {
+            open(event);
+            during = seen(frame);
+        });
+
+        expect(during).toEqual({ inCallback: null, outside: null });
+        expect(widgetActivationIsActive(frame)).toBe(true);
+        expect(widgetActivationIsActive(createWidgetFrameToken())).toBe(false);
+    });
+
+    it('ends the overlay activation with the task', async () => {
+        const frame = createWidgetFrameToken();
+        const open = opener(frame, {});
+
+        insideTrustedClick(open);
         await nextTick();
 
-        expect(currentWidgetGesture()).toBeNull();
-        expect(widgetActivationIsActive()).toBe(false);
+        expect(widgetActivationIsActive(frame)).toBe(false);
     });
 
     it('treats only Enter or Space on a menu item as a key that clicks', () => {
@@ -1243,4 +1417,439 @@ describe('the gesture an SDK control opens', () => {
         expect(keyOn(screen.getByText('Item'), 'a')).toBe(false);
         expect(keyOn(screen.getByText('Button'), 'Enter')).toBe(false);
     });
+});
+
+/** What a widget's ways out answered, by where they were called. */
+interface Outcome {
+    source: string;
+    open: boolean;
+    download: boolean;
+    write: boolean;
+}
+
+/** Nothing of it got out. */
+const refused = (outcome: Outcome) =>
+    !outcome.open && !outcome.download && !outcome.write;
+
+/**
+ * A widget's three ways out, called from wherever `source` says, keeping what
+ * they answered: `wm.open` (the host's new-transaction dialog), a
+ * `wm.download` and a state write.
+ */
+function useWaysOut(outcomes: Outcome[], name: string) {
+    const [, setNote] = sdk.useWidgetState('note');
+
+    return useCallback(
+        (source: string) => {
+            outcomes.push({
+                source,
+                open: sdk.wm.open({ newTransaction: {} }),
+                download: sdk.wm.download(name, [[name]]),
+                write: setNote(name),
+            });
+        },
+        [outcomes, name, setNote],
+    );
+}
+
+const LATER = ['microtask', 'timeout', 'message', 'promise'];
+
+/** Runs `run` in each later turn a widget can reach on its own. */
+function later(run: (source: string) => void) {
+    queueMicrotask(() => run('microtask'));
+    setTimeout(() => run('timeout'), 0);
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => {
+        run('message');
+        channel.port1.close();
+    };
+    channel.port2.postMessage(null);
+    // A promise the widget awaits, resolved in a later task.
+    void new Promise((resolve) => setTimeout(resolve, 1)).then(() =>
+        run('promise'),
+    );
+}
+
+/** Lets every later turn of `later()` run. */
+const settle = () =>
+    act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+interface Side {
+    outcomes: Outcome[];
+    write: ReturnType<typeof vi.fn>;
+    openDialog: ReturnType<typeof vi.fn>;
+    options: WidgetGestureOptions;
+    state: WidgetStateHost;
+}
+
+/** One widget's host: it may navigate and write, and records both. */
+function hostSide(): Side {
+    const write = vi.fn(() => true);
+    const openDialog = vi.fn();
+
+    return {
+        outcomes: [],
+        write,
+        openDialog,
+        options: { canNavigate: true, openDialog },
+        state: { values: { note: '' }, write },
+    };
+}
+
+describe('a gesture lives only in its event', () => {
+    function Clicker({
+        outcomes,
+        stop,
+    }: {
+        outcomes: Outcome[];
+        stop?: 'propagation' | 'throw';
+    }) {
+        const out = useWaysOut(outcomes, 'mine');
+        const button = (
+            <sdk.Button
+                onClick={() => {
+                    out('click');
+                    later(out);
+
+                    if (stop === 'throw') {
+                        throw new Error('boom');
+                    }
+                }}
+            >
+                Act
+            </sdk.Button>
+        );
+
+        // Test code, not a widget's: a widget's handlers get no event.
+        return stop === 'propagation' ? (
+            <div onClick={(event) => event.stopPropagation()}>{button}</div>
+        ) : (
+            button
+        );
+    }
+
+    it.each([
+        ['bubbles back to the frame', undefined],
+        ['is stopped before it reaches the frame', 'propagation' as const],
+        ['runs a handler that throws', 'throw' as const],
+    ])('is gone once a click that %s is over', async (_case, stop) => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const mine = hostSide();
+
+        render(
+            <WidgetFrame options={mine.options} state={mine.state}>
+                <Clicker outcomes={mine.outcomes} stop={stop} />
+            </WidgetFrame>,
+        );
+        trustedClick(screen.getByRole('button', { name: 'Act' }));
+        // Right after the dispatch, in the same task: no timer keeps it.
+        const rightAfter = {
+            open: sdk.wm.open({ newTransaction: {} }),
+            download: sdk.wm.download('late', [['late']]),
+        };
+        await settle();
+
+        expect(mine.outcomes[0]).toEqual({
+            source: 'click',
+            open: true,
+            download: true,
+            write: true,
+        });
+        expect(mine.outcomes.slice(1).map(({ source }) => source)).toEqual(
+            expect.arrayContaining(LATER),
+        );
+        expect(mine.outcomes.slice(1).every(refused)).toBe(true);
+        expect(rightAfter).toEqual({ open: false, download: false });
+        expect(mine.openDialog).toHaveBeenCalledTimes(1);
+        expect(mine.write).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('two widgets on one page', () => {
+    beforeEach(() => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        saveBlob.mockClear();
+    });
+
+    /** A: every control a user acts on, each calling its ways out. */
+    function Acting({ outcomes }: { outcomes: Outcome[] }) {
+        const out = useWaysOut(outcomes, 'a');
+        const [open, setOpen] = useState(false);
+        const own = (source: string) => () => {
+            out(source);
+            later(out);
+        };
+
+        return (
+            <>
+                <sdk.Button onClick={own('click')}>Act</sdk.Button>
+                <sdk.DropdownMenu>
+                    <sdk.DropdownMenuTrigger aria-label="A menu">
+                        ...
+                    </sdk.DropdownMenuTrigger>
+                    <sdk.DropdownMenuContent>
+                        <sdk.DropdownMenuItem onSelect={own('menu item')}>
+                            Act in menu
+                        </sdk.DropdownMenuItem>
+                    </sdk.DropdownMenuContent>
+                </sdk.DropdownMenu>
+                <sdk.Input aria-label="A field" onCommit={own('commit')} />
+                <sdk.Select aria-label="A pick" onValueChange={own('pick')}>
+                    <sdk.SelectItem value="one">One</sdk.SelectItem>
+                    <sdk.SelectItem value="two">Two</sdk.SelectItem>
+                </sdk.Select>
+                <sdk.Tabs
+                    aria-label="A tabs"
+                    tabs={[
+                        { value: 'one', label: 'Tab one' },
+                        { value: 'two', label: 'Tab two' },
+                    ]}
+                    onValueChange={own('tab')}
+                />
+                <sdk.Button onClick={() => setOpen(true)}>Open A</sdk.Button>
+                <sdk.Dialog
+                    open={open}
+                    title="A dialog"
+                    onOpenChange={(next: boolean) => {
+                        setOpen(next);
+
+                        if (!next) {
+                            own('close')();
+                        }
+                    }}
+                >
+                    Body
+                </sdk.Dialog>
+            </>
+        );
+    }
+
+    /**
+     * B: never touched. `probeRef` stands for B's code running while the user
+     * acts on A: in the event's own dispatch (as React flushing B's pending
+     * effects there would), in an effect loop, and in every later turn; each
+     * time it also opens B's Dialog.
+     */
+    function Bystander({
+        outcomes,
+        probeRef,
+    }: {
+        outcomes: Outcome[];
+        probeRef: { current: (source: string) => void };
+    }) {
+        const out = useWaysOut(outcomes, 'b');
+        const [open, setOpen] = useState(false);
+        const [loop, setLoop] = useState(0);
+
+        useEffect(() => {
+            if (loop > 0 && loop < 4) {
+                out(`effect ${loop}`);
+                setOpen(true);
+                setLoop(loop + 1);
+            }
+        }, [loop, out]);
+
+        useEffect(() => {
+            probeRef.current = (source: string) => {
+                out(source);
+                setOpen(true);
+                setLoop(1);
+                later((next) => {
+                    out(next);
+                    setOpen(true);
+                });
+            };
+        }, [out, probeRef]);
+
+        return (
+            <sdk.Dialog open={open} onOpenChange={setOpen} title="B dialog">
+                B body
+            </sdk.Dialog>
+        );
+    }
+
+    interface Action {
+        /** The source A's callback records. */
+        source: string;
+        /** What leads up to it (opening a menu…), before B listens. */
+        setup?: (a: HTMLElement) => Promise<HTMLElement>;
+        /** The user's action itself, on what setup returned (or A). */
+        run: (target: HTMLElement) => void;
+    }
+
+    const typeInto = (a: HTMLElement) => {
+        const field = within(a).getByRole('textbox', { name: 'A field' });
+        fireEvent.change(field, { target: { value: 'x' } });
+
+        return Promise.resolve(field);
+    };
+
+    const ACTIONS: [string, Action][] = [
+        [
+            'a click',
+            {
+                source: 'click',
+                run: (a) =>
+                    trustedClick(
+                        within(a).getByRole('button', { name: 'Act' }),
+                    ),
+            },
+        ],
+        [
+            "a click inside A's portaled menu",
+            {
+                source: 'menu item',
+                setup: async (a) => {
+                    fireEvent.keyDown(
+                        within(a).getByRole('button', { name: 'A menu' }),
+                        { key: 'Enter' },
+                    );
+
+                    return screen.findByRole('menuitem', {
+                        name: 'Act in menu',
+                    });
+                },
+                run: trustedClick,
+            },
+        ],
+        [
+            'an Input committed with Enter',
+            {
+                source: 'commit',
+                setup: typeInto,
+                run: (field) => trustedKeyDown(field, 'Enter'),
+            },
+        ],
+        [
+            'an Input committed by leaving it',
+            { source: 'commit', setup: typeInto, run: trustedBlur },
+        ],
+        [
+            'a Select pick',
+            {
+                source: 'pick',
+                setup: async (a) => {
+                    fireEvent.keyDown(
+                        within(a).getByRole('combobox', { name: 'A pick' }),
+                        { key: 'Enter' },
+                    );
+
+                    return screen.findByRole('option', { name: 'Two' });
+                },
+                run: (option) => trustedKeyDown(option, 'Enter'),
+            },
+        ],
+        [
+            'a tab chosen with an arrow key',
+            {
+                source: 'tab',
+                run: (a) =>
+                    trustedKeyDown(
+                        within(a).getByRole('tab', { name: 'Tab one' }),
+                        'ArrowRight',
+                    ),
+            },
+        ],
+        [
+            'a Dialog closed with Escape',
+            {
+                source: 'close',
+                setup: async (a) => {
+                    trustedClick(
+                        within(a).getByRole('button', { name: 'Open A' }),
+                    );
+                    const dialog = await screen.findByRole('dialog', {
+                        name: 'A dialog',
+                    });
+                    await nextTick();
+
+                    return dialog;
+                },
+                run: (dialog) => trustedKeyDown(dialog, 'Escape'),
+            },
+        ],
+    ];
+
+    it.each(ACTIONS)(
+        'B gets nothing from %s on A, and A gets its own',
+        async (_case, { source, setup, run }) => {
+            const a = hostSide();
+            const b = hostSide();
+            const probeRef = { current: (source: string) => void source };
+
+            render(
+                <>
+                    <WidgetFrame
+                        testId="widget-a"
+                        options={a.options}
+                        state={a.state}
+                    >
+                        <Acting outcomes={a.outcomes} />
+                    </WidgetFrame>
+                    <WidgetFrame
+                        testId="widget-b"
+                        options={b.options}
+                        state={b.state}
+                    >
+                        <Bystander outcomes={b.outcomes} probeRef={probeRef} />
+                    </WidgetFrame>
+                </>,
+            );
+            const widgetA = screen.getByTestId('widget-a');
+            const target = setup === undefined ? widgetA : await setup(widgetA);
+            const during = (event: Event) =>
+                probeRef.current(`during ${event.type}`);
+            const types = ['click', 'keydown', 'focusout'];
+
+            types.forEach((type) => document.addEventListener(type, during));
+
+            try {
+                run(target);
+            } finally {
+                types.forEach((type) =>
+                    document.removeEventListener(type, during),
+                );
+            }
+
+            await settle();
+
+            // A: its own action lets it out, once; nothing after it is over.
+            const mine = a.outcomes.filter(
+                (outcome) => outcome.source === source,
+            );
+            const late = a.outcomes.filter((outcome) =>
+                LATER.includes(outcome.source),
+            );
+
+            expect(mine).toEqual([
+                { source, open: true, download: true, write: true },
+            ]);
+            expect(late.map((outcome) => outcome.source)).toEqual(
+                expect.arrayContaining(LATER),
+            );
+            expect(late.every(refused)).toBe(true);
+            expect(a.openDialog).toHaveBeenCalledTimes(1);
+
+            // B: called during A's event, from its effects and later; never
+            // let out, and its Dialog never opens.
+            expect(b.outcomes.map((outcome) => outcome.source)).toEqual(
+                expect.arrayContaining([
+                    expect.stringMatching(/^during /),
+                    'effect 1',
+                    ...LATER,
+                ]),
+            );
+            expect(b.outcomes.every(refused)).toBe(true);
+            expect(b.openDialog).not.toHaveBeenCalled();
+            expect(b.write).not.toHaveBeenCalled();
+            expect(saveBlob).not.toHaveBeenCalledWith(
+                expect.anything(),
+                'b.csv',
+            );
+            expect(
+                screen.queryByRole('dialog', { name: 'B dialog' }),
+            ).toBeNull();
+        },
+    );
 });

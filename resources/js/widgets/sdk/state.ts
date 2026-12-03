@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
 import { deepFreeze } from '../runtime/freeze';
 import { useWidgetSdk } from './context';
-import { currentWidgetGesture } from './gesture';
+import { currentWidgetGesture, type WidgetFrameToken } from './gesture';
+import { useWidgetFrame } from './user-gesture';
 import {
     isPlainObject,
     readEntries,
@@ -74,21 +75,27 @@ export function useWidgetState(
     key: unknown,
 ): readonly [unknown, (update: unknown) => boolean] {
     const { state } = useWidgetSdk();
+    const frame = useWidgetFrame();
     const declared = typeof key === 'string' && hasOwn(state.values, key);
     const value = declared ? state.values[key as string] : undefined;
     const setValue = useMemo(
         () =>
             freeze((update: unknown): boolean =>
-                writeWidgetState(state, key, update),
+                writeWidgetState(state, frame, key, update),
             ),
-        [state, key],
+        [state, frame, key],
     );
 
     return [value, setValue];
 }
 
+/**
+ * Writes only inside a gesture of the widget's own frame: a user action on
+ * another widget lends it nothing (see gesture.ts).
+ */
 function writeWidgetState(
     state: WidgetStateHost,
+    frame: WidgetFrameToken | null,
     key: unknown,
     update: unknown,
 ): boolean {
@@ -102,7 +109,7 @@ function writeWidgetState(
         return false;
     }
 
-    if (currentWidgetGesture() === null) {
+    if (currentWidgetGesture(frame) === null) {
         console.warn(
             'useWidgetState() only saves inside a user action on the widget (an onClick, or the callback of an SDK control such as Input onCommit); nothing was saved.',
         );

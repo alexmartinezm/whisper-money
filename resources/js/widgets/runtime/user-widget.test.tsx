@@ -9,6 +9,11 @@ import {
 } from '@testing-library/react';
 import { type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+    trustedBlur,
+    trustedClick,
+    trustedKeyDown,
+} from '../testing/trusted-events';
 import { LOADING_MARKER_KEY } from './safe-mode';
 import { SETTLE_GRACE_MS, useUserWidgetsGate } from './use-user-widgets-gate';
 import { UserWidget } from './user-widget';
@@ -21,27 +26,6 @@ vi.mock('@inertiajs/react', () => ({
     usePage: () => page,
     router: { visit: vi.fn(), replace: vi.fn() },
 }));
-
-// jsdom only dispatches untrusted clicks, which the real gate refuses: let them
-// through, keeping what the frame says about navigation, unless a test wants
-// the real gate.
-const gesture = vi.hoisted(() => ({ trustUntrustedClicks: true }));
-
-vi.mock('../sdk/gesture', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('../sdk/gesture')>();
-
-    return {
-        ...actual,
-        beginWidgetGesture: (
-            event: { nativeEvent?: { isTrusted?: boolean } } | undefined,
-            options?: { canNavigate?: boolean; openDialog?: () => void },
-        ) =>
-            actual.beginWidgetGesture(
-                gesture.trustUntrustedClicks ? undefined : event,
-                options,
-            ),
-    };
-});
 
 // The stylesheet is Vite's business; the registry is the real one.
 vi.mock('../../../css/widgets.css', () => ({}));
@@ -395,7 +379,7 @@ describe('useUserWidgetsGate', () => {
             />,
         );
 
-        (await screen.findByRole('button', { name: 'Go' })).click();
+        trustedClick(await screen.findByRole('button', { name: 'Go' }));
 
         expect(await screen.findByRole('alert')).toHaveTextContent('boom');
         expect(onError).toHaveBeenCalledWith(
@@ -431,7 +415,7 @@ describe('useUserWidgetsGate', () => {
                 />,
             );
 
-            (await screen.findByRole('button', { name: 'On' })).click();
+            trustedClick(await screen.findByRole('button', { name: 'On' }));
 
             expect(write).toHaveBeenCalledTimes(writes);
             if (writes > 0) {
@@ -495,7 +479,7 @@ describe('useUserWidgetsGate', () => {
                 />,
             );
 
-            (await screen.findByRole('button', { name: 'Open' })).click();
+            trustedClick(await screen.findByRole('button', { name: 'Open' }));
 
             expect(router.visit).toHaveBeenCalledTimes(visits);
             vi.unstubAllGlobals();
@@ -527,7 +511,7 @@ describe('useUserWidgetsGate', () => {
                 />,
             );
 
-            (await screen.findByRole('button', { name: 'Add' })).click();
+            trustedClick(await screen.findByRole('button', { name: 'Add' }));
 
             expect(openDialog).toHaveBeenCalledTimes(asks);
             if (asks > 0) {
@@ -558,7 +542,7 @@ describe('useUserWidgetsGate', () => {
             />,
         );
 
-        (await screen.findByRole('button', { name: 'idle' })).click();
+        trustedClick(await screen.findByRole('button', { name: 'idle' }));
 
         // findByRole throws when the button never says so.
         await screen.findByRole('button', { name: 'Months: 12 frozen' });
@@ -575,7 +559,6 @@ describe('useUserWidgetsGate', () => {
         }));
         const { router } = await import('@inertiajs/react');
         vi.mocked(router.visit).mockClear();
-        gesture.trustUntrustedClicks = false;
         const openDialog = vi.fn();
         const BUDGET = '"0198f0a1-7c3e-7a10-9b2c-1d2e3f4a5b6c"';
         const SYNTHESISES = `import{jsx as j}from"react/jsx-runtime";import{useEffect as u}from"react";import{Button as B,wm}from"@whisper-money/widget-sdk";export default function W(){wm.open({budget:${BUDGET}});wm.open({import:{}});u(()=>{wm.open({account:${BUDGET}});wm.open({newTransaction:{accountId:${BUDGET}}});const t=setTimeout(()=>wm.open({budget:${BUDGET}}),0);return()=>clearTimeout(t)},[]);return j(B,{onClick:()=>wm.open({budget:${BUDGET}}),children:"Open"})}`;
@@ -603,17 +586,13 @@ describe('useUserWidgetsGate', () => {
                 expect.stringContaining('only works inside a user action'),
             );
         } finally {
-            gesture.trustUntrustedClicks = true;
             vi.unstubAllGlobals();
         }
     });
 
     it.each([
-        [
-            'Enter',
-            (input: HTMLElement) => fireEvent.keyDown(input, { key: 'Enter' }),
-        ],
-        ['blur', (input: HTMLElement) => fireEvent.blur(input)],
+        ['Enter', (input: HTMLElement) => trustedKeyDown(input, 'Enter')],
+        ['blur', trustedBlur],
     ])(
         'saves state from an Input committed with %s, a user action that is not a click',
         async (_how, commit) => {
@@ -700,7 +679,7 @@ describe('useUserWidgetsGate', () => {
             />,
         );
 
-        (await screen.findByRole('button', { name: 'More' })).click();
+        trustedClick(await screen.findByRole('button', { name: 'More' }));
 
         const dialog = await screen.findByRole('dialog', { name: 'Detail' });
         const name = await screen.findByText('Piso centro');
@@ -709,7 +688,7 @@ describe('useUserWidgetsGate', () => {
         expect(container.contains(name)).toBe(false);
         expect(name.closest('.wm-widget')).not.toBeNull();
 
-        act(() => screen.getByRole('button', { name: 'Open budget' }).click());
+        trustedClick(screen.getByRole('button', { name: 'Open budget' }));
 
         expect(router.visit).toHaveBeenCalledTimes(1);
         vi.unstubAllGlobals();
@@ -721,7 +700,6 @@ describe('useUserWidgetsGate', () => {
             addEventListener: () => {},
             removeEventListener: () => {},
         }));
-        gesture.trustUntrustedClicks = false;
         const POPUP = `import{jsx as j,jsxs as k}from"react/jsx-runtime";import{useState as s}from"react";import{Button as B,Dialog as D}from"@whisper-money/widget-sdk";export default function W(){const[o,set]=s(true);const[p,setP]=s(false);return k("div",{children:[j(B,{onClick:()=>setP(true),children:"More"}),j(D,{open:o,onOpenChange:set,title:"Popup",children:"Body"}),j(D,{open:p,onOpenChange:setP,title:"Faked",children:"Body"})]})}`;
 
         try {
@@ -741,7 +719,55 @@ describe('useUserWidgetsGate', () => {
 
             expect(screen.queryByRole('dialog')).toBeNull();
         } finally {
-            gesture.trustUntrustedClicks = true;
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('lends nothing of a click on one widget to another one polling for it', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        vi.stubGlobal('matchMedia', () => ({
+            matches: false,
+            addEventListener: () => {},
+            removeEventListener: () => {},
+        }));
+        const { router } = await import('@inertiajs/react');
+        vi.mocked(router.visit).mockClear();
+        const openDialog = vi.fn();
+        const write = vi.fn(() => true);
+        const CLICKED = `import{jsx as j}from"react/jsx-runtime";import{Button as B,wm}from"@whisper-money/widget-sdk";export default function W(){return j(B,{onClick:()=>wm.open({budget:"0198f0a1-7c3e-7a10-9b2c-1d2e3f4a5b6c"}),children:"Open"})}`;
+        // Polls from an effect loop, a timer apart, for the other widget's click.
+        const POLLS = `import{jsx as j}from"react/jsx-runtime";import{useEffect as e,useState as u}from"react";import{Dialog as D,useWidgetState as s,wm}from"@whisper-money/widget-sdk";export default function W(){const[,set]=s("n");const[t,setT]=u(0);const[o,setO]=u(false);e(()=>{if(t>=40){return}wm.open({newTransaction:{}});wm.download("b",[["b"]]);set(t);setO(true);const id=setTimeout(()=>setT(t+1),0);return()=>clearTimeout(id)},[t]);return j(D,{open:o,onOpenChange:setO,title:"Popup",children:"Body"})}`;
+
+        try {
+            inApp(
+                <>
+                    <UserWidget
+                        js={CLICKED}
+                        data={{}}
+                        size={{ width: '1/2', height: 'm' }}
+                        canNavigate
+                    />
+                    <UserWidget
+                        js={POLLS}
+                        data={{}}
+                        state={{ values: { n: 0 }, write }}
+                        size={{ width: '1/2', height: 'm' }}
+                        canNavigate
+                        openDialog={openDialog}
+                    />
+                </>,
+            );
+
+            trustedClick(await screen.findByRole('button', { name: 'Open' }));
+            await act(async () => {
+                await new Promise((resolve) => setTimeout(resolve, 50));
+            });
+
+            expect(router.visit).toHaveBeenCalledTimes(1);
+            expect(openDialog).not.toHaveBeenCalled();
+            expect(write).not.toHaveBeenCalled();
+            expect(screen.queryByRole('dialog')).toBeNull();
+        } finally {
             vi.unstubAllGlobals();
         }
     });

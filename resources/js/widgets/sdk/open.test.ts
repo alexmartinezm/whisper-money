@@ -1,6 +1,11 @@
 import { router } from '@inertiajs/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { beginWidgetGesture, endWidgetGesture } from './gesture';
+import { insideTrustedClick } from '../testing/trusted-events';
+import {
+    beginWidgetGesture,
+    createWidgetFrameToken,
+    type WidgetGestureOptions,
+} from './gesture';
 import { wm } from './index';
 import { resolveDestination } from './open';
 
@@ -10,6 +15,41 @@ const ACCOUNT = '0198f0a1-7c3e-7a10-9b2c-1d2e3f4a5b6c';
 const BUDGET = '0198f0a1-7c3e-7a10-9b2c-6c5b4a3f2e1d';
 const CATEGORY = '0198f0a1-7c3e-7a10-9b2c-aaaaaaaaaaaa';
 const LABEL = '0198f0a1-7c3e-7a10-9b2c-bbbbbbbbbbbb';
+
+/**
+ * `wm.open` called in a user's click on a widget, whose host passes
+ * `options`, as the runtime opens it.
+ */
+function openInClick(
+    destination: unknown,
+    options: WidgetGestureOptions | null = { canNavigate: true },
+): boolean {
+    let took = false;
+
+    insideTrustedClick((event) => {
+        beginWidgetGesture(event, createWidgetFrameToken(), options);
+        took = wm.open(destination);
+    });
+
+    return took;
+}
+
+/** The same, in a click a script dispatched (`el.click()`): untrusted. */
+function openInFakedClick(destination: unknown): boolean {
+    const button = document.createElement('button');
+    let took: boolean | undefined;
+
+    button.addEventListener('click', (event) => {
+        beginWidgetGesture(event, createWidgetFrameToken(), {
+            canNavigate: true,
+            openDialog: () => {},
+        });
+        took = wm.open(destination);
+    });
+    button.click();
+
+    return took === true;
+}
 
 function urlOf(destination: unknown): string {
     const resolved = resolveDestination(destination);
@@ -30,7 +70,6 @@ describe('wm.open', () => {
     });
 
     afterEach(() => {
-        endWidgetGesture();
         vi.restoreAllMocks();
     });
 
@@ -168,9 +207,13 @@ describe('wm.open', () => {
 
     it("asks the host's dialog from a click, and visits nothing", () => {
         const openDialog = vi.fn();
-        beginWidgetGesture(undefined, { canNavigate: true, openDialog });
 
-        expect(wm.open({ import: { accountId: ACCOUNT } })).toBe(true);
+        expect(
+            openInClick(
+                { import: { accountId: ACCOUNT } },
+                { canNavigate: true, openDialog },
+            ),
+        ).toBe(true);
         expect(openDialog).toHaveBeenCalledWith({
             dialog: 'import',
             accountId: ACCOUNT,
@@ -182,14 +225,15 @@ describe('wm.open', () => {
         const openDialog = vi.fn();
 
         expect(wm.open({ newTransaction: {} })).toBe(false);
-
-        beginWidgetGesture(undefined, { canNavigate: false, openDialog });
-        expect(wm.open({ newTransaction: {} })).toBe(false);
-        endWidgetGesture();
-
+        expect(
+            openInClick(
+                { newTransaction: {} },
+                { canNavigate: false, openDialog },
+            ),
+        ).toBe(false);
         // The MCP preview navigates nowhere and has no dialogs to offer.
-        beginWidgetGesture(undefined, { canNavigate: true });
-        expect(wm.open({ import: {} })).toBe(false);
+        expect(openInClick({ import: {} }, null)).toBe(false);
+        expect(openInClick({ import: {} }, { canNavigate: true })).toBe(false);
 
         expect(openDialog).not.toHaveBeenCalled();
         expect(console.warn).toHaveBeenCalledWith(
@@ -198,14 +242,7 @@ describe('wm.open', () => {
     });
 
     it('opens no dialog from a click the page faked', () => {
-        const openDialog = vi.fn();
-        beginWidgetGesture(
-            { nativeEvent: { isTrusted: false } },
-            { canNavigate: true, openDialog },
-        );
-
-        expect(wm.open({ newTransaction: {} })).toBe(false);
-        expect(openDialog).not.toHaveBeenCalled();
+        expect(openInFakedClick({ newTransaction: {} })).toBe(false);
     });
 
     it('lists the dialogs in the usage line', () => {
@@ -217,17 +254,16 @@ describe('wm.open', () => {
     });
 
     it('visits the page from a click where the host lets it navigate', () => {
-        beginWidgetGesture(undefined, { canNavigate: true });
-
-        expect(wm.open({ budget: BUDGET })).toBe(true);
+        expect(openInClick({ budget: BUDGET })).toBe(true);
         expect(router.visit).toHaveBeenCalledWith(`/budgets/${BUDGET}`);
     });
 
     it('refuses outside a click', () => {
         expect(wm.open({ budget: BUDGET })).toBe(false);
 
-        beginWidgetGesture(undefined, { canNavigate: true });
-        endWidgetGesture();
+        // Right after a click, in the same task: its dispatch is over.
+        openInClick({ account: ACCOUNT });
+        vi.mocked(router.visit).mockClear();
 
         expect(wm.open({ budget: BUDGET })).toBe(false);
         expect(router.visit).not.toHaveBeenCalled();
@@ -237,24 +273,15 @@ describe('wm.open', () => {
     });
 
     it('refuses a click the page faked', () => {
-        beginWidgetGesture(
-            { nativeEvent: { isTrusted: false } },
-            { canNavigate: true },
-        );
-
-        expect(wm.open({ budget: BUDGET })).toBe(false);
+        expect(openInFakedClick({ budget: BUDGET })).toBe(false);
         expect(router.visit).not.toHaveBeenCalled();
     });
 
     it('refuses where the host does not enable navigation (editing, preview)', () => {
-        beginWidgetGesture();
-
-        expect(wm.open({ account: ACCOUNT })).toBe(false);
-
-        endWidgetGesture();
-        beginWidgetGesture(undefined, { canNavigate: false });
-
-        expect(wm.open({ account: ACCOUNT })).toBe(false);
+        expect(openInClick({ account: ACCOUNT }, {})).toBe(false);
+        expect(openInClick({ account: ACCOUNT }, { canNavigate: false })).toBe(
+            false,
+        );
         expect(router.visit).not.toHaveBeenCalled();
         expect(console.warn).toHaveBeenCalledWith(
             expect.stringContaining('being edited'),
@@ -542,9 +569,7 @@ describe('wm.open', () => {
         ],
         ['an account list', { import: { accountIds: [ACCOUNT] } }],
     ])('refuses %s, with a warning and no throw', (_name, destination) => {
-        beginWidgetGesture(undefined, { canNavigate: true });
-
-        expect(wm.open(destination)).toBe(false);
+        expect(openInClick(destination)).toBe(false);
         expect(router.visit).not.toHaveBeenCalled();
         expect(console.warn).toHaveBeenCalledWith(
             expect.stringContaining('wm.open('),

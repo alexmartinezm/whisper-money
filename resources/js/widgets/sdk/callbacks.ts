@@ -1,5 +1,7 @@
 import { useCallback, useState } from 'react';
+import { runWidgetCallback } from './gesture';
 import { MAX_WIDGET_TEXT_LENGTH } from './props';
+import { useWidgetFrame } from './user-gesture';
 
 /** A value the SDK hands a widget's callback: a string or a boolean. */
 export type WidgetCallbackValue = string | boolean;
@@ -20,6 +22,10 @@ export type WidgetCallbackValue = string | boolean;
  * - What it throws is rethrown while rendering, so the widget's error
  *   boundary reports it like any other failure instead of it vanishing into
  *   the console.
+ * - It runs as this widget's own: inside it, `wm.open`, `wm.download` and
+ *   `useWidgetState`'s setter only see a gesture of the frame the control is
+ *   drawn in, never one of another widget the user is acting on (see
+ *   gesture.ts).
  *
  * It does nothing when the widget passed no function.
  */
@@ -28,6 +34,7 @@ export function useWidgetCallback(): (
     ...value: [] | [WidgetCallbackValue]
 ) => void {
     const [failure, setFailure] = useState<{ error: unknown } | null>(null);
+    const frame = useWidgetFrame();
 
     if (failure) {
         throw failure.error;
@@ -47,16 +54,18 @@ export function useWidgetCallback(): (
             }
 
             try {
-                if (hasValue) {
-                    callback(passed);
-                } else {
-                    callback();
-                }
+                runWidgetCallback(frame, () => {
+                    if (hasValue) {
+                        callback(passed);
+                    } else {
+                        callback();
+                    }
+                });
             } catch (error) {
                 setFailure({ error });
             }
         },
-        [],
+        [frame],
     );
 }
 

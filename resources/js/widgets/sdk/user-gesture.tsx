@@ -2,46 +2,95 @@ import {
     createContext,
     type KeyboardEvent,
     type ReactNode,
+    type SyntheticEvent,
     useCallback,
     useContext,
     useMemo,
+    useState,
 } from 'react';
 import {
+    beginWidgetCallbackGesture,
     beginWidgetGesture,
-    noteWidgetActivation,
+    createWidgetFrameToken,
+    endWidgetGesture,
+    type WidgetFrameToken,
     type WidgetGestureOptions,
 } from './gesture';
 
 /**
- * What the host lets a gesture of this widget do (`canNavigate`, its
- * dialogs), as `<UserWidget>` passes it to the click gesture. Without a host
- * (the MCP preview, which opens no gesture on a click either) the SDK
- * controls open none: a user action there only lets the widget show its own
- * overlays.
+ * The frame a widget is mounted in (its per-mount token) and what the host
+ * lets a gesture of it do (`canNavigate`, its dialogs). `options` null is a
+ * host that offers no gesture (the MCP preview): a user action there only
+ * lets the widget show its own overlays.
  *
- * Internal to the SDK: neither this context nor the hook below is exported
+ * Internal to the SDK: neither this context nor the hooks below are exported
  * by sdk/index.ts or listed in validator/sdk-spec.ts, so widget code can
- * never reach the opener.
+ * never reach the token or the opener.
  */
-const WidgetGestureHostContext = createContext<WidgetGestureOptions | null>(
+interface WidgetGestureHostValue {
+    frame: WidgetFrameToken;
+    options: WidgetGestureOptions | null;
+}
+
+const WidgetGestureHostContext = createContext<WidgetGestureHostValue | null>(
     null,
 );
 
 export function WidgetGestureHost({
-    canNavigate,
-    openDialog,
+    frame,
+    options,
     children,
-}: WidgetGestureOptions & { children: ReactNode }) {
-    const options = useMemo(
-        () => ({ canNavigate, openDialog }),
-        [canNavigate, openDialog],
-    );
+}: WidgetGestureHostValue & { children: ReactNode }) {
+    const value = useMemo(() => ({ frame, options }), [frame, options]);
 
     return (
-        <WidgetGestureHostContext.Provider value={options}>
+        <WidgetGestureHostContext.Provider value={value}>
             {children}
         </WidgetGestureHostContext.Provider>
     );
+}
+
+/** The frame the calling SDK component is drawn in; null without a host. */
+export function useWidgetFrame(): WidgetFrameToken | null {
+    return useContext(WidgetGestureHostContext)?.frame ?? null;
+}
+
+type FrameEvent = SyntheticEvent<HTMLElement>;
+
+/**
+ * What the element a widget is mounted in (the dashboard's cell, the
+ * preview's) needs: a token of its own for this mount, and the handlers that
+ * open its gestures. A click opens one in the capture phase, before any
+ * handler of the widget, and ends it once it has bubbled back; a portal ends
+ * it on its way out (PortalBoundary). Render the widget inside
+ * `<WidgetGestureHost frame options>` with the same `options`.
+ */
+export function useWidgetFrameGestures(options: WidgetGestureOptions | null): {
+    frame: WidgetFrameToken;
+    handlers: {
+        onClickCapture: (event: FrameEvent) => void;
+        onKeyDownCapture: (event: KeyboardEvent<HTMLElement>) => void;
+        onClick: () => void;
+        onKeyDown: () => void;
+    };
+} {
+    const [frame] = useState(createWidgetFrameToken);
+    const handlers = useMemo(
+        () => ({
+            onClickCapture: (event: FrameEvent) =>
+                beginWidgetGesture(event, frame, options),
+            onKeyDownCapture: (event: KeyboardEvent<HTMLElement>) => {
+                if (isKeyThatClicks(event)) {
+                    beginWidgetGesture(event, frame, options);
+                }
+            },
+            onClick: endWidgetGesture,
+            onKeyDown: endWidgetGesture,
+        }),
+        [frame, options],
+    );
+
+    return { frame, handlers };
 }
 
 /** A React event, a DOM event, or the CustomEvent Radix wraps one in. */
@@ -51,48 +100,6 @@ export type UserEvent =
     | null
     | undefined;
 
-const EventClass = globalThis.Event;
-const CustomEventClass = globalThis.CustomEvent;
-
-/** The browser's own event behind it. */
-function nativeEventOf(event: UserEvent): unknown {
-    if (CustomEventClass !== undefined && event instanceof CustomEventClass) {
-        const detail: unknown = event.detail;
-        const original =
-            typeof detail === 'object' && detail !== null
-                ? (detail as { originalEvent?: unknown }).originalEvent
-                : undefined;
-
-        return EventClass !== undefined && original instanceof EventClass
-            ? original
-            : event;
-    }
-
-    if (EventClass !== undefined && event instanceof EventClass) {
-        return event;
-    }
-
-    return (event as { nativeEvent?: unknown } | null | undefined)?.nativeEvent;
-}
-
-/**
- * The event as the gate reads it: trusted only when the browser says the
- * user made it (`isTrusted === true`). Anything else (no event, an event a
- * script dispatched, `el.click()`, `el.blur()`) is untrusted, and opens no
- * gesture.
- */
-function asGestureEvent(event: UserEvent): {
-    nativeEvent: { isTrusted: boolean };
-} {
-    const native = nativeEventOf(event);
-    const isTrusted =
-        typeof native === 'object' &&
-        native !== null &&
-        (native as { isTrusted?: unknown }).isTrusted === true;
-
-    return { nativeEvent: { isTrusted } };
-}
-
 /**
  * Opens a widget gesture for a user action that is not a click: a field
  * committed with Enter, Escape or by leaving it, a pick in a select's list, a
@@ -100,21 +107,19 @@ function asGestureEvent(event: UserEvent): {
  * outside. Called by the SDK right before it hands the new value to the
  * widget's callback, so what the callback does (`useWidgetState`'s setValue,
  * `wm.open`) counts as that action. Only a trusted event the SDK's own
- * control observed opens one, with the host's own options; it closes once
- * the event's dispatch is over, so code running on mount, in an effect or a
- * timer still has none.
+ * control observed, while the browser dispatches it, opens one, with the
+ * host's own options and for this widget's frame; it is seen only inside this
+ * widget's SDK callbacks and ends with the event's dispatch, so code running
+ * on mount, in an effect, a timer, or in another widget still has none (see
+ * gesture.ts).
  */
 export function useOpenWidgetGesture(): (event: UserEvent) => void {
     const host = useContext(WidgetGestureHostContext);
 
     return useCallback(
         (event: UserEvent) => {
-            const gestureEvent = asGestureEvent(event);
-
-            if (host === null) {
-                noteWidgetActivation(gestureEvent);
-            } else {
-                beginWidgetGesture(gestureEvent, host);
+            if (host !== null) {
+                beginWidgetCallbackGesture(event, host.frame, host.options);
             }
         },
         [host],

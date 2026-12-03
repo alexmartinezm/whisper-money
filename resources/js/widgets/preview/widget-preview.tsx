@@ -28,9 +28,8 @@ import {
 import { ensureWidgetRuntime } from '../runtime/widget-runtime';
 import { type WidgetAccount, WidgetSdkProvider } from '../sdk/context';
 import { setDefaultMoneyLocale } from '../sdk/format-money';
-import { noteWidgetActivation } from '../sdk/gesture';
 import { type LazyWidgetDataHost } from '../sdk/lazy-data';
-import { isKeyThatClicks } from '../sdk/user-gesture';
+import { useWidgetFrameGestures, WidgetGestureHost } from '../sdk/user-gesture';
 import { linkWidgetModuleInline } from './link-inline';
 
 /** What App\Services\Widgets\WidgetPreviewPayload builds. */
@@ -244,6 +243,10 @@ export function WidgetPreview({
     onError: (error: WidgetRuntimeError) => void;
 }) {
     const state = useWidgetComponent(payload.js, onError);
+    // A click lets the widget open its own Dialog or menu here, and nothing
+    // more: the preview opens no gesture (null options), so wm.open,
+    // wm.download and state writes stay refused.
+    const gestures = useWidgetFrameGestures(null);
     // Privacy mode lives in the user's browser, not on the server: let them
     // check here that the widget hides its figures.
     const [privacyMode, setPrivacyMode] = useState(false);
@@ -325,7 +328,9 @@ export function WidgetPreview({
                         },
                     }}
                 >
-                    <state.Widget />
+                    <WidgetGestureHost frame={gestures.frame} options={null}>
+                        <state.Widget />
+                    </WidgetGestureHost>
                 </WidgetSdkProvider>
             </WidgetErrorBoundary>
         );
@@ -371,15 +376,7 @@ export function WidgetPreview({
                     height: HEIGHTS[payload.size.height],
                     maxWidth: MAX_WIDTHS[payload.size.width],
                 }}
-                // A click lets the widget open its own Dialog or menu here,
-                // and nothing more: the preview opens no gesture, so
-                // wm.open, wm.download and state writes stay refused.
-                onClickCapture={noteWidgetActivation}
-                onKeyDownCapture={(event) => {
-                    if (isKeyThatClicks(event)) {
-                        noteWidgetActivation(event);
-                    }
-                }}
+                {...gestures.handlers}
             >
                 {content}
             </div>

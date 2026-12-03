@@ -20,7 +20,9 @@ export type { OpenTransactionsFilters } from './open-transactions';
  * transactions); or the new-transaction dialog or the importer, optionally on
  * an account. A dialog only fills in: nothing is saved or imported until the
  * user confirms there. Like `wm.download`, it only works inside a user action
- * on the widget (see gesture.ts), and only where the host lets the widget navigate:
+ * on the widget, while its event is dispatched (see gesture.ts, which also
+ * says what a module-level call like this one cannot tell apart), and only
+ * where the host lets the widget navigate:
  * never while the dashboard is edited, nor in the MCP preview. It returns
  * whether the visit started or the host took the ask for the dialog (which
  * then loads its lists, and may still fail to open with a toast of its own),

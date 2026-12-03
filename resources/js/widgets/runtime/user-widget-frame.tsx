@@ -25,14 +25,13 @@ import {
     type WidgetSdkValue,
 } from '../sdk/context';
 import { setDefaultMoneyLocale } from '../sdk/format-money';
-import { beginWidgetGesture, endWidgetGesture } from '../sdk/gesture';
 import { type LazyWidgetDataHost } from '../sdk/lazy-data';
 import { type WidgetStateHost } from '../sdk/state';
 import {
     scopedTransactionTable,
     WidgetTransactionTableProvider,
 } from '../sdk/transaction-table-host';
-import { isKeyThatClicks, WidgetGestureHost } from '../sdk/user-gesture';
+import { useWidgetFrameGestures, WidgetGestureHost } from '../sdk/user-gesture';
 import { deepFreeze } from './freeze';
 import { type UserWidgetProps } from './user-widget';
 import {
@@ -105,6 +104,13 @@ export default function UserWidgetFrame({
             sdk.labels,
         ],
     );
+    // What the host lets a gesture of this widget do, and the frame's own
+    // gestures: a user action on this widget lends nothing to another one.
+    const gestureOptions = useMemo(
+        () => ({ canNavigate, openDialog }),
+        [canNavigate, openDialog],
+    );
+    const gestures = useWidgetFrameGestures(gestureOptions);
     const { crashed, markCrashed } = useWidgetCrash(data);
     const carded = isWidgetCarded(frame, state.status === 'ready' && !crashed);
 
@@ -177,15 +183,7 @@ export default function UserWidgetFrame({
                 carded && WIDGET_CARD_CLASS_NAME,
                 className,
             )}
-            onClickCapture={(event) =>
-                beginWidgetGesture(event, { canNavigate, openDialog })
-            }
-            onKeyDownCapture={(event) => {
-                if (isKeyThatClicks(event)) {
-                    beginWidgetGesture(event, { canNavigate, openDialog });
-                }
-            }}
-            onClick={endWidgetGesture}
+            {...gestures.handlers}
         >
             {state.status === 'loading' && (
                 <Skeleton
@@ -208,8 +206,8 @@ export default function UserWidgetFrame({
                 >
                     <WidgetSdkProvider value={sdk}>
                         <WidgetGestureHost
-                            canNavigate={canNavigate}
-                            openDialog={openDialog}
+                            frame={gestures.frame}
+                            options={gestureOptions}
                         >
                             <WidgetTransactionTableProvider
                                 render={transactionTable}

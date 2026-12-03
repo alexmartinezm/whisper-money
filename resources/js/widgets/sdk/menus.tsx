@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/popover';
 import { type ComponentType, type ReactNode } from 'react';
 import { useWidgetCallback } from './callbacks';
+import { endWidgetGesture } from './gesture';
 import { useUserOpenable } from './overlay-open';
 import { BUTTON_SIZES, BUTTON_VARIANTS } from './primitives';
 import { booleanOf, classNameOf, oneOf, stringOf } from './props';
@@ -212,6 +213,9 @@ export function DropdownMenuContent({
 /**
  * One action of the menu. `onSelect` is called with no arguments, from the
  * click (or Enter) that picks it, so `wm.open` and `wm.download` work there.
+ * The gesture ends right after it: Radix picks the item inside a `flushSync`,
+ * which makes React run every widget's pending effects as soon as `onSelect`
+ * returns, still inside the click (see gesture.ts).
  */
 export function DropdownMenuItem({
     onSelect,
@@ -233,7 +237,13 @@ export function DropdownMenuItem({
             variant={oneOf(variant, ITEM_VARIANTS)}
             disabled={disabled === true}
             className={classNameOf(className)}
-            onSelect={() => call(onSelect)}
+            onSelect={() => {
+                try {
+                    call(onSelect);
+                } finally {
+                    endWidgetGesture();
+                }
+            }}
         >
             {children}
         </AppDropdownMenuItem>

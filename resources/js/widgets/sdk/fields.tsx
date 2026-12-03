@@ -20,6 +20,7 @@ import {
     useId,
     useRef,
     useState,
+    type KeyboardEvent,
     type ReactNode,
 } from 'react';
 import { useWidgetCallback } from './callbacks';
@@ -226,7 +227,10 @@ export function Switch({
 /**
  * A pick-one list: `<Select value onValueChange placeholder>` with
  * `<SelectItem value>` children. `onValueChange(value)` receives the picked
- * item's value.
+ * item's value. Radix's Select is always controlled here (by the widget's
+ * `value`, or by the SDK's own state): an uncontrolled one reports the pick
+ * from an effect after the render, once the user's event is over, where the
+ * callback would have no gesture.
  */
 export function Select({
     value,
@@ -249,13 +253,22 @@ export function Select({
 }) {
     const call = useWidgetCallback();
     const openGesture = useOpenWidgetGesture();
+    // '' is no pick: Radix shows the placeholder.
+    const [current, setCurrent] = useControllable(
+        textOf(value),
+        textOf(defaultValue) ?? '',
+    );
 
     return (
         <AppSelect
-            value={textOf(value)}
-            defaultValue={textOf(defaultValue)}
+            value={current}
             disabled={disabled === true}
-            onValueChange={(next) => call(onValueChange, String(next))}
+            onValueChange={(next) => {
+                const picked = String(next);
+
+                setCurrent(picked);
+                call(onValueChange, picked);
+            }}
         >
             <AppSelectTrigger
                 aria-label={stringOf(ariaLabel)}
@@ -359,6 +372,21 @@ function tabsOf(value: unknown): Tab[] {
     return tabs;
 }
 
+/** The keys that select a tab without a click (see SegmentedTabs). */
+const TAB_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'Home', 'End']);
+
+/**
+ * A key that changes the tab, pressed on a tab: never a key typed into a
+ * field inside a `<TabsContent>`, which is no tab change.
+ */
+function isTabKey(event: KeyboardEvent<HTMLElement>): boolean {
+    return (
+        TAB_KEYS.has(event.key) &&
+        event.target instanceof Element &&
+        event.target.getAttribute('role') === 'tab'
+    );
+}
+
 /**
  * The app's segmented tabs: `tabs` lists them (`[{ value, label }]`) and each
  * `<TabsContent value>` child shows while its tab is selected.
@@ -394,8 +422,11 @@ export function Tabs({
         <TabsContext.Provider value={{ value: selected, idPrefix }}>
             <div
                 className={cn('flex flex-col gap-4', classNameOf(className))}
-                // The arrow keys, Home and End select a tab without a click.
-                onKeyDownCapture={openGesture}
+                onKeyDownCapture={(event) => {
+                    if (isTabKey(event)) {
+                        openGesture(event);
+                    }
+                }}
             >
                 <SegmentedTabs
                     idPrefix={idPrefix}
