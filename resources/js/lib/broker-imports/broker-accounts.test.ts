@@ -10,9 +10,18 @@ import { isTradeRepublicBank } from '@/lib/broker-imports/trade-republic-import'
 import { type Account } from '@/types/account';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { post } = vi.hoisted(() => ({ post: vi.fn() }));
+const { post, captureException } = vi.hoisted(() => ({
+    post: vi.fn(),
+    captureException: vi.fn(),
+}));
 
-vi.mock('axios', () => ({ default: { post } }));
+vi.mock('axios', () => ({
+    default: { post },
+    isAxiosError: (error: unknown) =>
+        Boolean((error as { isAxiosError?: boolean } | null)?.isAxiosError),
+}));
+vi.mock('@sentry/react', () => ({ captureException }));
+vi.mock('@/lib/leave-page', () => ({ isLeavingPage: () => false }));
 
 const tradeRepublicBank = {
     id: 'bank-tr',
@@ -62,15 +71,25 @@ describe('writeBalanceSeries', () => {
     it("writes every account's series even when an earlier one fails, and reports the failure", async () => {
         post.mockImplementation(async (url: string) => {
             if (url.includes('cash')) {
-                throw new Error('Server said no');
+                throw Object.assign(new Error('Server said no'), {
+                    response: { status: 422 },
+                });
             }
 
             return { data: { written: 1 } };
         });
 
-        const written = await writeBalanceSeries([
-            { account: account('cash'), balances: BALANCES },
-            { account: account('portfolio'), balances: BALANCES },
+        const written = await writeBalanceSeries('trade_republic', [
+            {
+                role: 'cash',
+                account: account('cash', { banking_connection_id: 'c-1' }),
+                balances: BALANCES,
+            },
+            {
+                role: 'portfolio',
+                account: account('portfolio'),
+                balances: BALANCES,
+            },
         ]);
 
         expect(written).toBe(false);
@@ -78,6 +97,57 @@ describe('writeBalanceSeries', () => {
             expect.stringContaining('cash'),
             expect.stringContaining('portfolio'),
         ]);
+        // Even a refusal: the import planned the series, so it is our bug.
+        expect(captureException).toHaveBeenCalledTimes(1);
+        expect(captureException).toHaveBeenCalledWith(expect.any(Error), {
+            tags: {
+                feature: 'broker_import',
+                kind: 'trade_republic',
+                stage: 'balances',
+                role: 'cash',
+            },
+            extra: {
+                status: 422,
+                account_type: 'checking',
+                connected: true,
+                balances: 1,
+            },
+        });
+    });
+
+    it('sends Sentry a refused request without the balances it carried', async () => {
+        const failure = Object.assign(
+            new Error('Request failed with status code 422'),
+            {
+                isAxiosError: true,
+                config: { data: JSON.stringify({ balances: BALANCES }) },
+                request: {},
+                response: { status: 422, data: { message: 'Invalid' } },
+            },
+        );
+        post.mockRejectedValue(failure);
+
+        await writeBalanceSeries('myinvestor_securities', [
+            {
+                role: 'portfolio',
+                account: account('portfolio', { type: 'investment' }),
+                balances: BALANCES,
+            },
+        ]);
+
+        const [reported, context] = captureException.mock.calls[0];
+
+        expect(reported).not.toBe(failure);
+        expect(reported).toBeInstanceOf(Error);
+        expect(reported.message).toBe('Request failed with status code 422');
+        expect(Object.keys(reported)).not.toContain('config');
+        expect(JSON.stringify([reported, context])).not.toContain('2026-03-02');
+        expect(context.extra).toEqual({
+            status: 422,
+            account_type: 'investment',
+            connected: false,
+            balances: 1,
+        });
     });
 
     it('logs only the message of a refused series, never the balances it sent', async () => {
@@ -86,8 +156,8 @@ describe('writeBalanceSeries', () => {
         });
         post.mockRejectedValue(failure);
 
-        await writeBalanceSeries([
-            { account: account('cash'), balances: BALANCES },
+        await writeBalanceSeries('trade_republic', [
+            { role: 'cash', account: account('cash'), balances: BALANCES },
         ]);
 
         expect(console.error).toHaveBeenCalledWith(
@@ -103,11 +173,16 @@ describe('writeBalanceSeries', () => {
         post.mockResolvedValue({ data: { written: 1 } });
 
         expect(
-            await writeBalanceSeries([
-                { account: account('cash'), balances: BALANCES },
-                { account: account('portfolio'), balances: BALANCES },
+            await writeBalanceSeries('trade_republic', [
+                { role: 'cash', account: account('cash'), balances: BALANCES },
+                {
+                    role: 'portfolio',
+                    account: account('portfolio'),
+                    balances: BALANCES,
+                },
             ]),
         ).toBe(true);
+        expect(captureException).not.toHaveBeenCalled();
     });
 });
 

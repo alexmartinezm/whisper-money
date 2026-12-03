@@ -1,6 +1,15 @@
 import { store as storeAccount } from '@/actions/App/Http/Controllers/Settings/AccountController';
 import { dailyInvested, type BalancePoint } from '@/lib/broker-imports/series';
-import { type CashMovement, type Trade } from '@/lib/broker-imports/types';
+import {
+    atBrokerStage,
+    reportBrokerBalancesFailed,
+} from '@/lib/broker-imports/telemetry';
+import {
+    type BrokerAccountRole,
+    type BrokerFileKind,
+    type CashMovement,
+    type Trade,
+} from '@/lib/broker-imports/types';
 import {
     storeBalancesInBulk,
     type BulkBalance,
@@ -157,19 +166,26 @@ export async function resolveBrokerAccount(
         );
 
         if (!account) {
-            throw new Error('Selected account not found');
+            throw atBrokerStage(
+                new Error('Selected account not found'),
+                'accounts',
+            );
         }
 
         return account;
     }
 
     const { bank } = newAccount;
-    const response = await axios.post<Account>(storeAccount.url(), {
-        name: newAccount.name,
-        type: newAccount.type,
-        currency_code: newAccount.currencyCode,
-        ...(bank ? { bank_id: bank.id } : {}),
-    });
+    const response = await axios
+        .post<Account>(storeAccount.url(), {
+            name: newAccount.name,
+            type: newAccount.type,
+            currency_code: newAccount.currencyCode,
+            ...(bank ? { bank_id: bank.id } : {}),
+        })
+        .catch((error: unknown) => {
+            throw atBrokerStage(error, 'accounts');
+        });
     const account = { ...response.data, bank };
 
     onCreated?.(account);
@@ -180,14 +196,20 @@ export async function resolveBrokerAccount(
 /**
  * Writes each account's daily balances, one account after the other, and
  * goes on to the next when one fails: a refused cash series must not cost
- * the portfolio its own. False when any of them failed.
+ * the portfolio its own. False when any of them failed; each failure goes
+ * to Sentry with the account's role and type, never its name or the amounts.
  */
 export async function writeBalanceSeries(
-    series: { account: Account; balances: BulkBalance[] }[],
+    kind: BrokerFileKind,
+    series: {
+        role: BrokerAccountRole;
+        account: Account;
+        balances: BulkBalance[];
+    }[],
 ): Promise<boolean> {
     let allWritten = true;
 
-    for (const { account, balances } of series) {
+    for (const { role, account, balances } of series) {
         try {
             await storeBalancesInBulk(account.id, balances);
         } catch (error) {
@@ -197,6 +219,12 @@ export async function writeBalanceSeries(
                 'Failed to import broker balances:',
                 error instanceof Error ? error.message : 'unknown error',
             );
+            reportBrokerBalancesFailed(error, kind, {
+                role,
+                accountType: account.type,
+                connected: isBankConnected(account),
+                balances: balances.length,
+            });
             allWritten = false;
         }
     }

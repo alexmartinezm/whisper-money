@@ -19,6 +19,10 @@ import {
 } from '@/lib/broker-imports/myinvestor-run';
 import { parseMyInvestorSecurities } from '@/lib/broker-imports/myinvestor-securities';
 import { readBrokerGrid } from '@/lib/broker-imports/read';
+import {
+    brokerErrorStage,
+    reportBrokerImportFailed,
+} from '@/lib/broker-imports/telemetry';
 import { parseTradeRepublic } from '@/lib/broker-imports/trade-republic';
 import {
     defaultTradeRepublicPlan,
@@ -27,7 +31,12 @@ import {
     type TradeRepublicImport,
 } from '@/lib/broker-imports/trade-republic-import';
 import { runTradeRepublicImport } from '@/lib/broker-imports/trade-republic-run';
-import { type BrokerGrid, type BrokerLink } from '@/lib/broker-imports/types';
+import {
+    type BrokerAccountRole,
+    type BrokerFileKind,
+    type BrokerGrid,
+    type BrokerLink,
+} from '@/lib/broker-imports/types';
 import { type ImportOutcome } from '@/lib/transaction-import';
 import { type Account, type Bank } from '@/types/account';
 import { type AutomationRule } from '@/types/automation-rule';
@@ -47,8 +56,7 @@ export type BrokerImport =
     | MyInvestorCashImport
     | MyInvestorSecuritiesImport;
 
-/** Which of a broker import's accounts an account is, e.g. its cash account. */
-export type BrokerAccountRole = 'cash' | 'portfolio';
+export type { BrokerAccountRole };
 
 export interface BrokerRunOptions {
     /** The preview rows the user kept. */
@@ -78,14 +86,47 @@ export function unknownBroker(broker: never): never {
     );
 }
 
-/** What a grid holds, by broker, with the heuristic's accounts. */
+/**
+ * What a grid holds, by broker, with the heuristic's accounts. A file told
+ * apart as a broker's that its parser then cannot read goes to Sentry: the
+ * broker has likely changed its export.
+ */
 function brokerImportFrom(
     grid: BrokerGrid,
     accounts: Account[],
     selectedAccountId: UUID | null,
     today: string,
 ): BrokerImport | null {
-    switch (detectBrokerFile(grid)) {
+    const kind = detectBrokerFile(grid);
+
+    if (kind === null) {
+        return null;
+    }
+
+    try {
+        return parsedBrokerImport(
+            kind,
+            grid,
+            accounts,
+            selectedAccountId,
+            today,
+        );
+    } catch (error) {
+        reportBrokerImportFailed(error, kind, 'read');
+
+        throw error;
+    }
+}
+
+/** A recognised grid, parsed by its broker's parser. */
+function parsedBrokerImport(
+    kind: BrokerFileKind,
+    grid: BrokerGrid,
+    accounts: Account[],
+    selectedAccountId: UUID | null,
+    today: string,
+): BrokerImport {
+    switch (kind) {
         case 'trade_republic': {
             const parsed = parseTradeRepublic(grid);
 
@@ -125,7 +166,7 @@ function brokerImportFrom(
             };
         }
         default:
-            return null;
+            return unknownBroker(kind);
     }
 }
 
@@ -323,8 +364,25 @@ export function brokerPreviewRows(broker: BrokerImport): ParsedTransaction[] {
     }
 }
 
-/** Brings a broker file in, the way its broker needs. */
-export function runBrokerImport(
+/** Brings a broker file in, the way its broker needs, and tells Sentry when it threw. */
+export async function runBrokerImport(
+    broker: BrokerImport,
+    options: BrokerRunOptions,
+): Promise<BrokerRunResult> {
+    try {
+        return await dispatchBrokerImport(broker, options);
+    } catch (error) {
+        reportBrokerImportFailed(
+            error,
+            broker.kind,
+            brokerErrorStage(error, 'run'),
+        );
+
+        throw error;
+    }
+}
+
+function dispatchBrokerImport(
     broker: BrokerImport,
     options: BrokerRunOptions,
 ): Promise<BrokerRunResult> {
