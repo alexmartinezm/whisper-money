@@ -100,7 +100,10 @@ class BudgetTransactionService
     }
 
     /**
-     * Lock the batch's rows and assign each one as it stands under the lock.
+     * Lock the batch's rows and assign each one as it stands under the lock,
+     * its labels and category read once for the whole batch rather than once
+     * per transaction. The category keeps its soft-delete scope, so a trashed
+     * one still reads as null and the catch-all turns the row away.
      *
      * @param  SupportCollection<string, Transaction>  $transactions  keyed by id
      * @return array<string, Assignment> keyed by transaction id
@@ -111,6 +114,7 @@ class BudgetTransactionService
             ->whereKey($transactions->keys()->all())
             ->orderBy('id')
             ->lockForUpdate()
+            ->with(['labels', 'category'])
             ->get();
 
         $lookups->readChunk($locked);
@@ -127,7 +131,6 @@ class BudgetTransactionService
                 continue;
             }
 
-            $row->load(['labels', 'category']);
             $this->reuseLoadedAccount($row, $transaction);
             $assignments[$id] = $this->assignLockedTransaction($row, $lookups);
         }
