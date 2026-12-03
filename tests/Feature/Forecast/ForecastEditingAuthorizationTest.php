@@ -1,0 +1,302 @@
+<?php
+
+use App\Enums\AccountType;
+use App\Features\Forecast;
+use App\Models\Account;
+use App\Models\AccountBalance;
+use App\Models\Category;
+use App\Models\ForecastAccountSetting;
+use App\Models\ForecastAlert;
+use App\Models\ForecastEstimateAdjustment;
+use App\Models\ForecastExcludedTransaction;
+use App\Models\ForecastItem;
+use App\Models\ForecastItemOverride;
+use App\Models\ForecastItemVersion;
+use App\Models\ForecastMatch;
+use App\Models\Space;
+use App\Models\Transaction;
+use App\Models\User;
+use Illuminate\Support\Str;
+use Laravel\Pennant\Feature;
+
+/*
+ * Every forecast edit names rows by id, in the URL or in the body, and the
+ * forecast policies allow any create() while the rows never check whose
+ * account or category they point at: the form requests are the only guard
+ * (sync adaptation). The user here is a member of a shared space, which is
+ * their active one. Each endpoint is tried with the ids of three others: a
+ * stranger's, the user's own in their personal space, and the space owner's
+ * in the shared space (the web never shows a member another member's rows).
+ * Each is refused and nothing is written; the same request with the user's
+ * own ids goes through, so the refusals are not vacuous.
+ */
+
+/**
+ * A checking and a savings account, a parent expense category, a monthly
+ * rent line whose last two payments drift, a one-off charge, and a strong
+ * forecast alert in April 2027 on the checking account, all of `$user` in
+ * `$space`.
+ *
+ * @return array{account: Account, savings: Account, category: Category, line: ForecastItem, transaction: Transaction, alert: ForecastAlert}
+ */
+function forecastAuthzRows(User $user, Space $space): array
+{
+    $account = Account::factory()->create(['user_id' => $user->id, 'space_id' => $space->id, 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
+    $savings = Account::factory()->create(['user_id' => $user->id, 'space_id' => $space->id, 'type' => AccountType::Savings, 'currency_code' => 'EUR']);
+    AccountBalance::factory()->create(['account_id' => $account->id, 'balance_date' => '2026-11-20', 'balance' => 100000]);
+    AccountBalance::factory()->create(['account_id' => $savings->id, 'balance_date' => '2026-11-20', 'balance' => 900000]);
+    $category = forecastExpenseCategory($user);
+    $category->forceFill(['space_id' => $space->id])->save();
+    $line = ForecastItem::factory()->amount(-190000)->create([
+        'user_id' => $user->id,
+        'space_id' => $space->id,
+        'account_id' => $account->id,
+        'name' => 'Rent',
+        'anchor_date' => '2026-01-05',
+        'amount_tolerance' => 1000,
+    ]);
+
+    foreach (['2026-10-05' => -200000, '2026-11-05' => -201000] as $date => $paid) {
+        ForecastMatch::factory()->create([
+            'forecast_item_id' => $line->id,
+            'occurrence_date' => $date,
+            'transaction_id' => Transaction::withoutEvents(fn () => forecastCharge($account, $date, $paid, 'RENT', attributes: ['space_id' => $space->id]))->id,
+            'deviation' => $paid + 190000,
+        ]);
+    }
+
+    $transaction = Transaction::withoutEvents(fn () => forecastCharge($account, '2026-11-10', -90000, 'TALLER MECANICO', attributes: ['space_id' => $space->id]));
+
+    // Without model events nothing fills the space in: name it.
+    expect($transaction->space_id)->toBe($space->id);
+
+    $alert = ForecastAlert::factory()->create(['user_id' => $user->id, 'space_id' => $space->id, 'account_id' => $account->id, 'month' => '2027-04-01']);
+
+    return ['account' => $account, 'savings' => $savings, 'category' => $category, 'line' => $line, 'transaction' => $transaction, 'alert' => $alert];
+}
+
+/**
+ * Everything an edit could write, so "nothing was written" is one comparison.
+ *
+ * @return array<string, mixed>
+ */
+function forecastAuthzWrites(): array
+{
+    return [
+        'items' => ForecastItem::query()->orderBy('id')->get(['id', 'anchor_date', 'frequency', 'ends_on', 'archived_at'])->toArray(),
+        'versions' => ForecastItemVersion::query()->count(),
+        'overrides' => ForecastItemOverride::query()->count(),
+        'adjustments' => ForecastEstimateAdjustment::query()->count(),
+        'settings' => ForecastAccountSetting::query()->count(),
+        'exclusions' => ForecastExcludedTransaction::query()->count(),
+        'alerts' => ForecastAlert::query()->orderBy('id')->get(['id', 'snoozed_until', 'resolved_at'])->toArray(),
+    ];
+}
+
+/**
+ * Takes one of the user's accounts out of the forecast: archived, or left
+ * out in its forecast settings.
+ */
+function forecastAuthzSetAside(Account $account, string $state): void
+{
+    if ($state === 'archived') {
+        $account->forceFill(['archived_at' => now()])->save();
+
+        return;
+    }
+
+    ForecastAccountSetting::query()->updateOrCreate(['account_id' => $account->id], ['included' => false]);
+}
+
+dataset('set-aside accounts', ['archived' => 'archived', 'left out of the forecast' => 'excluded']);
+
+beforeEach(function () {
+    $this->travelTo('2026-11-26 12:00:00');
+
+    $owner = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
+    $household = Space::factory()->create(['owner_id' => $owner->id]);
+    $this->user = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
+    $personal = $this->user->provisionPersonalSpace();
+    $household->members()->attach($this->user->id, ['id' => (string) Str::uuid(), 'role' => 'member']);
+    $this->user->forceFill(['current_space_id' => $household->id])->save();
+    Feature::for($this->user)->activate(Forecast::class);
+    $stranger = User::factory()->create(['currency_code' => 'EUR']);
+
+    $this->rows = [
+        'mine' => forecastAuthzRows($this->user, $household),
+        'stranger' => forecastAuthzRows($stranger, $stranger->provisionPersonalSpace()),
+        'elsewhere' => forecastAuthzRows($this->user, $personal),
+        'member' => forecastAuthzRows($owner, $household),
+    ];
+
+    expect($this->user->fresh()->activeSpace()->id)->toBe($household->id);
+});
+
+dataset('foreign rows', [
+    'another user\'s' => 'stranger',
+    'the user\'s own in another space' => 'elsewhere',
+    'another member\'s in the same space' => 'member',
+]);
+
+/*
+ * The endpoints that name a row in the URL: the row is looked up, and one
+ * that is not the user's in their active space reads as missing.
+ */
+dataset('row endpoints', [
+    'change a line (PATCH forecast/items/{item})' => [fn (array $rows) => ['patch', route('forecast.items.update', $rows['line']), ['scope' => 'from_here', 'occurrence_date' => '2027-01-05', 'amount' => 1, 'day' => 20]]],
+    'stop forecasting a line (DELETE forecast/items/{item})' => [fn (array $rows) => ['delete', route('forecast.items.destroy', $rows['line']), []]],
+    'accept a drift (POST forecast/items/{item}/drift)' => [fn (array $rows) => ['post', route('forecast.items.drift', $rows['line']), []]],
+    'answer a spike as one-off (POST forecast/spikes/{transaction})' => [fn (array $rows) => ['post', route('forecast.spikes.store', $rows['transaction']), ['answer' => 'one_off']]],
+    'answer a spike as repeating (POST forecast/spikes/{transaction})' => [fn (array $rows) => ['post', route('forecast.spikes.store', $rows['transaction']), ['answer' => 'repeats']]],
+    'change an account (PATCH forecast/accounts/{account})' => [fn (array $rows) => ['patch', route('forecast.accounts.update', $rows['account']), ['minimum_balance' => 1, 'annual_rate' => 2, 'included' => false]]],
+]);
+
+it('refuses a row of someone else, or of another space, named in the URL, and writes nothing', function (Closure $endpoint, string $whose) {
+    [$method, $url, $data] = $endpoint($this->rows[$whose]);
+    $before = forecastAuthzWrites();
+
+    $this->actingAs($this->user)->{$method}($url, $data)->assertNotFound();
+
+    expect(forecastAuthzWrites())->toBe($before);
+})->with('row endpoints')->with('foreign rows');
+
+it('lets the user act on their own row with the same request', function (Closure $endpoint) {
+    [$method, $url, $data] = $endpoint($this->rows['mine']);
+    $before = forecastAuthzWrites();
+
+    $this->actingAs($this->user)->{$method}($url, $data)->assertRedirect()->assertSessionHasNoErrors();
+
+    expect(forecastAuthzWrites())->not->toBe($before);
+})->with('row endpoints');
+
+/*
+ * The endpoints that name an account in the body: each id is validated
+ * against the accounts the forecast includes, so a foreign one is a
+ * validation error on its field.
+ */
+dataset('body accounts', [
+    'the account of a new line (POST forecast/items)' => [fn (array $mine, Account $theirs) => ['forecast.items.store', ['type' => 'expense', 'name' => 'Gifts', 'account_id' => $theirs->id, 'amount' => 100, 'date' => '2026-12-15', 'frequency' => 'once'], 'account_id']],
+    'the source account of a transfer (POST forecast/items)' => [fn (array $mine, Account $theirs) => ['forecast.items.store', ['type' => 'transfer', 'account_id' => $theirs->id, 'destination_account_id' => $mine['savings']->id, 'amount' => 100, 'date' => '2026-12-15', 'frequency' => 'once'], 'account_id']],
+    'the other side of a transfer (POST forecast/items)' => [fn (array $mine, Account $theirs) => ['forecast.items.store', ['type' => 'transfer', 'account_id' => $mine['savings']->id, 'destination_account_id' => $theirs->id, 'amount' => 100, 'date' => '2026-12-15', 'frequency' => 'once'], 'destination_account_id']],
+    'the account of an estimate (POST forecast/estimates)' => [fn (array $mine, Account $theirs) => ['forecast.estimates.store', ['account_id' => $theirs->id, 'category_id' => $mine['category']->id, 'month' => '2026-12', 'amount' => 100, 'scope' => 'from_here'], 'account_id']],
+]);
+
+/*
+ * The endpoints that name a category in the body: it must be a live one of
+ * the user's own, in any of their spaces, as the sheets' picker offers.
+ */
+dataset('body categories', [
+    'the category of a new line (POST forecast/items)' => [fn (array $mine, Category $category) => ['forecast.items.store', ['type' => 'expense', 'name' => 'Gifts', 'account_id' => $mine['account']->id, 'category_id' => $category->id, 'amount' => 100, 'date' => '2026-12-15', 'frequency' => 'once'], 'category_id']],
+    'the category of an estimate (POST forecast/estimates)' => [fn (array $mine, Category $category) => ['forecast.estimates.store', ['account_id' => $mine['account']->id, 'category_id' => $category->id, 'month' => '2026-12', 'amount' => 100, 'scope' => 'from_here'], 'category_id']],
+]);
+
+it('refuses an account of someone else, or of another space, in the body, and writes nothing', function (Closure $request, string $whose) {
+    [$route, $data, $field] = $request($this->rows['mine'], $this->rows[$whose]['account']);
+    $before = forecastAuthzWrites();
+
+    $this->actingAs($this->user)->post(route($route), $data)->assertSessionHasErrors($field);
+
+    expect(forecastAuthzWrites())->toBe($before);
+})->with('body accounts')->with('foreign rows');
+
+it('refuses an account of the user\'s own that is archived or left out of the forecast, in the body, and writes nothing', function (Closure $request, string $state) {
+    $account = Account::factory()->create(['user_id' => $this->user->id, 'space_id' => $this->user->activeSpace()->id, 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
+    forecastAuthzSetAside($account, $state);
+    [$route, $data, $field] = $request($this->rows['mine'], $account);
+    $before = forecastAuthzWrites();
+
+    $this->actingAs($this->user)->post(route($route), $data)->assertSessionHasErrors($field);
+
+    expect(forecastAuthzWrites())->toBe($before);
+})->with('body accounts')->with('set-aside accounts');
+
+it('takes the same body with the user\'s own account', function (Closure $request) {
+    [$route, $data] = $request($this->rows['mine'], $this->rows['mine']['account']);
+    $before = forecastAuthzWrites();
+
+    $this->actingAs($this->user)->post(route($route), $data)->assertSessionHasNoErrors();
+
+    expect(forecastAuthzWrites())->not->toBe($before);
+})->with('body accounts');
+
+it('refuses a category of someone else\'s, the space owner\'s included, and writes nothing', function (Closure $request, string $whose) {
+    [$route, $data, $field] = $request($this->rows['mine'], $this->rows[$whose]['category']);
+    $before = forecastAuthzWrites();
+
+    $this->actingAs($this->user)->post(route($route), $data)->assertSessionHasErrors($field);
+
+    expect(forecastAuthzWrites())->toBe($before);
+})->with('body categories')->with([
+    'another user\'s' => 'stranger',
+    'another member\'s in the same space' => 'member',
+]);
+
+it('takes a category of the user\'s own, in the active space or another of theirs', function (Closure $request, string $whose) {
+    [$route, $data] = $request($this->rows['mine'], $this->rows[$whose]['category']);
+    $before = forecastAuthzWrites();
+
+    $this->actingAs($this->user)->post(route($route), $data)->assertSessionHasNoErrors();
+
+    expect(forecastAuthzWrites())->not->toBe($before);
+})->with('body categories')->with([
+    'in the active space' => 'mine',
+    'in another of the user\'s spaces' => 'elsewhere',
+]);
+
+it('refuses a deleted category of the user\'s own', function (Closure $request) {
+    $category = $this->rows['mine']['category'];
+    $category->delete();
+    [$route, $data, $field] = $request($this->rows['mine'], $category);
+    $before = forecastAuthzWrites();
+
+    $this->actingAs($this->user)->post(route($route), $data)->assertSessionHasErrors($field);
+
+    expect(forecastAuthzWrites())->toBe($before);
+})->with('body categories');
+
+it('reads an archived line of the user\'s own as missing, and writes nothing', function (Closure $endpoint) {
+    $this->rows['mine']['line']->forceFill(['archived_at' => now()])->save();
+    [$method, $url, $data] = $endpoint($this->rows['mine']);
+    $before = forecastAuthzWrites();
+
+    $this->actingAs($this->user)->{$method}($url, $data)->assertNotFound();
+
+    expect(forecastAuthzWrites())->toBe($before);
+})->with([
+    'change it' => [fn (array $rows) => ['patch', route('forecast.items.update', $rows['line']), ['scope' => 'from_here', 'occurrence_date' => '2027-01-05', 'amount' => 1, 'day' => 20]]],
+    'stop forecasting it' => [fn (array $rows) => ['delete', route('forecast.items.destroy', $rows['line']), []]],
+    'accept its drift' => [fn (array $rows) => ['post', route('forecast.items.drift', $rows['line']), []]],
+]);
+
+it('reads a spike on an account of the user\'s own that is archived or left out of the forecast as missing, and writes nothing', function (string $state, string $answer) {
+    $account = $this->rows['mine']['account'];
+    forecastAuthzSetAside($account, $state);
+    $before = forecastAuthzWrites();
+
+    $this->actingAs($this->user)
+        ->post(route('forecast.spikes.store', $this->rows['mine']['transaction']), ['answer' => $answer])
+        ->assertNotFound();
+
+    expect(forecastAuthzWrites())->toBe($before);
+})->with('set-aside accounts')->with(['one_off', 'repeats']);
+
+/*
+ * Snoozing a forecast alert from the dashboard names it in the URL: one that
+ * is not the user's in their active space reads as missing, and nothing is
+ * put away (sync adaptation; upstream answered 403 for someone else's).
+ */
+it('refuses to snooze an alert of someone else, or of another space, and writes nothing', function (string $whose) {
+    $before = forecastAuthzWrites();
+
+    $this->actingAs($this->user)->post(route('forecast.alerts.snooze', $this->rows[$whose]['alert']))->assertNotFound();
+
+    expect(forecastAuthzWrites())->toBe($before);
+})->with('foreign rows');
+
+it('snoozes the user\'s own alert with the same request', function () {
+    $alert = $this->rows['mine']['alert'];
+
+    $this->actingAs($this->user)->post(route('forecast.alerts.snooze', $alert))->assertNoContent();
+
+    expect($alert->fresh()->snoozed_until->toDateString())->toBe('2027-03-01');
+});

@@ -148,10 +148,42 @@ class ForecastItem extends Model
     }
 
     /**
+     * Whether each occurrence is paid by several transactions: a line the
+     * review merged from several suggestions (three subscriptions as one
+     * line), whose rule recognises any of them, so its rule is an `or` at the
+     * top. Each of those transactions pays a part of the occurrence.
+     */
+    public function takesSeveralPayments(): bool
+    {
+        return is_array($this->match_rules_json) && array_key_exists('or', $this->match_rules_json);
+    }
+
+    /**
      * Whether the line moves money between two accounts, or out of the app.
      */
     public function isTransfer(): bool
     {
         return $this->destination_account_id !== null || $this->destination_external;
+    }
+
+    /**
+     * The name as the page shows it. A line confirmed from charges whose
+     * description is still encrypted on the device has no readable name
+     * (sync adaptation: `DescriptionFingerprint` reads such a description as
+     * absent, and the stored name stays empty rather than ciphertext), so it
+     * reads with a label instead.
+     */
+    public function displayName(): string
+    {
+        return self::labelFor((string) $this->name);
+    }
+
+    /**
+     * A stored line name as the page shows it, for a name read without its
+     * line (the causes a forecast alert keeps).
+     */
+    public static function labelFor(string $name): string
+    {
+        return $name !== '' ? $name : __('Unnamed line');
     }
 }

@@ -23,6 +23,7 @@ use App\Mcp\Tools\DeleteLabel;
 use App\Mcp\Tools\DeleteTransaction;
 use App\Mcp\Tools\GetCashflow;
 use App\Mcp\Tools\GetCreditCardUsage;
+use App\Mcp\Tools\GetForecast;
 use App\Mcp\Tools\GetMonthlySavings;
 use App\Mcp\Tools\GetNetWorth;
 use App\Mcp\Tools\GetRunway;
@@ -166,6 +167,32 @@ themselves.
   `everyday_spending` block is an estimate and is null when there is too little history;
   when it is present, quote its figures rather than the exact ones, which ignore
   groceries and everything else that never repeats on a cadence.
+- `get_forecast` is the cash-flow forecast of the app's Forecast page, and is
+  only listed for users who have that page: when it is not listed, or it says
+  the forecast is not enabled for this account, use `get_runway`. When both are
+  listed, use `get_forecast` for the months ahead and `get_runway` for the days
+  up to the next payday. Like the page,
+  it reads only the user's own accounts in the space (the optional `space`,
+  default the personal space), never another member's. For each account the
+  forecast includes there (or only the one `account` asks for), in its own
+  currency, it gives the month in progress and the `horizon` after it (3, 6 or
+  12): `income`, `expenses` (of which `estimated_expenses` is the estimated
+  day-to-day spend, the rest planned charges), `min` and `min_date` (the lowest
+  balance), `close`, and `band`, how far the close and the lowest point may drop
+  if the estimated spend comes in high (`pessimistic_min`). `today` is the
+  user's own date. A month's `alert_level` is `strong` when its lowest balance
+  falls below `alert_threshold` (the minimum the user set, else 0; null for a
+  card or loan without one, which never alerts), `soft` when only
+  `pessimistic_min` does, else `ok`; `alert.strong_month` is the worst strong
+  month, and `soft_months` lists the soft ones. `alert_causes` names the largest
+  non-monthly charges of an alert month, what explains the dip. An account name
+  still encrypted on the user's device comes back as an empty string. Without
+  `account`, `all_accounts` adds them up in the user's `currency` at today's
+  rate (accounts whose currency has no rate are left out and listed in
+  `unconverted_currencies`). Its `alert.level` is `split` when one account runs
+  short but the others' money above their own thresholds covers it (a transfer
+  between them fixes it; `transfer` names one when a single account can lend it
+  all), `short` when the total itself does not hold, else `soft` or `ok`.
 - For totals over many transactions (spending per month, per label, per account,
   income against expenses over time), use `aggregate_transactions` instead of
   paging through `search_transactions`. Like `search_transactions` it reads one
@@ -304,8 +331,8 @@ class WhisperMoneyServer extends Server
      * tools across two pages, so a client that does not follow `nextCursor`
      * silently loses everything past the fifteenth — half the write tools, and
      * whichever read tool a later addition happens to push over the edge. The
-     * ceiling is 100, comfortably above the current count (53 with the custom
-     * dashboard tools), and a larger discovery payload is a better trade than
+     * ceiling is 100, comfortably above the current count (54 with the custom
+     * dashboard tools and get_forecast), and a larger discovery payload is a better trade than
      * tools nobody can see. The framework caps any page at
      * $maxPaginationLength (50 by default), so it is raised with it.
      *
@@ -327,6 +354,7 @@ class WhisperMoneyServer extends Server
         GetCashflow::class,
         GetRunway::class,
         GetNetWorth::class,
+        GetForecast::class,
         GetCreditCardUsage::class,
         GetMonthlySavings::class,
         ListAccounts::class,

@@ -367,6 +367,26 @@ test('the savings goal tools state amount limits in major units too', function (
         ->assertHasErrors()->assertSee('at most 100000000000, which is €1,000,000,000.00.');
 });
 
+test('create_savings_goal refuses an account whose name is still encrypted on the device, as the web and the API do', function () {
+    $user = mcpGoalUser();
+    $encrypted = Account::factory()->create(['user_id' => $user->id, 'type' => AccountType::Savings, 'currency_code' => 'EUR', 'name' => 'c2VjcmV0', 'name_iv' => 'aXZpdml2aXZpdml2', 'encrypted' => true]);
+    $clear = Account::factory()->create(['user_id' => $user->id, 'type' => AccountType::Savings, 'currency_code' => 'EUR', 'name' => 'Rainy day']);
+    $arguments = ['name' => 'Fund', 'kind' => 'monthly', 'monthly_target_type' => 'amount', 'monthly_target_amount' => 10000];
+
+    callSavingsGoalTool($user, CreateSavingsGoal::class, [...$arguments, 'auto_tag_account_id' => $encrypted->id])
+        ->assertHasErrors()
+        ->assertSee('has its name encrypted on your device')
+        ->assertDontSee('c2VjcmV0');
+
+    expect($user->savingsGoals()->count())->toBe(0)
+        ->and(AutomationRule::query()->where('user_id', $user->id)->exists())->toBeFalse();
+
+    callSavingsGoalTool($user, CreateSavingsGoal::class, [...$arguments, 'auto_tag_account_id' => $clear->id])->assertOk();
+
+    expect($user->savingsGoals()->sole()->auto_tag_account_id)->toBe($clear->id)
+        ->and(AutomationRule::query()->where('user_id', $user->id)->count())->toBe(1);
+});
+
 test('create_savings_goal refuses an empty auto-tag account instead of dropping the rule', function () {
     $user = mcpGoalUser();
 

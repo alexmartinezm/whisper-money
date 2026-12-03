@@ -1,5 +1,6 @@
 <?php
 
+use App\Features\Forecast;
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\AgentDocsController;
@@ -15,6 +16,14 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Dashboards\DashboardManagementController;
 use App\Http\Controllers\Dashboards\DashboardWidgetController;
 use App\Http\Controllers\Dashboards\DefaultDashboardController;
+use App\Http\Controllers\Forecast\ForecastAccountSettingController;
+use App\Http\Controllers\Forecast\ForecastEstimateController;
+use App\Http\Controllers\Forecast\ForecastItemController;
+use App\Http\Controllers\Forecast\ForecastItemDriftController;
+use App\Http\Controllers\Forecast\ForecastReviewController;
+use App\Http\Controllers\Forecast\ForecastSpikeController;
+use App\Http\Controllers\ForecastAlertSnoozeController;
+use App\Http\Controllers\ForecastController;
 use App\Http\Controllers\IntegrationRequestController;
 use App\Http\Controllers\IntegrationsController;
 use App\Http\Controllers\LoanDetailController;
@@ -55,6 +64,7 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
+use Laravel\Pennant\Middleware\EnsureFeaturesAreActive;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 Route::get('/', function () {
@@ -247,6 +257,19 @@ Route::middleware(['auth', 'verified', 'onboarded', 'subscribed'])->group(functi
     // Renders the dashboard with the integration-requests drawer opened on top.
     Route::get('integration-requests', [IntegrationRequestController::class, 'index'])->name('integration-requests.index');
     Route::get('cashflow', CashflowController::class)->name('cashflow');
+    // The cash-flow forecast, behind its flag: 404 without it.
+    Route::middleware(EnsureFeaturesAreActive::using(Forecast::class))->group(function () {
+        Route::get('forecast', [ForecastController::class, 'index'])->name('forecast.index');
+        Route::post('forecast/items', [ForecastItemController::class, 'store'])->name('forecast.items.store');
+        Route::patch('forecast/items/{item}', [ForecastItemController::class, 'update'])->name('forecast.items.update');
+        Route::delete('forecast/items/{item}', [ForecastItemController::class, 'destroy'])->name('forecast.items.destroy');
+        Route::post('forecast/items/{item}/drift', [ForecastItemDriftController::class, 'store'])->name('forecast.items.drift');
+        Route::post('forecast/estimates', [ForecastEstimateController::class, 'store'])->name('forecast.estimates.store');
+        Route::post('forecast/spikes/{transaction}', [ForecastSpikeController::class, 'store'])->name('forecast.spikes.store');
+        Route::patch('forecast/accounts/{account}', [ForecastAccountSettingController::class, 'update'])->name('forecast.accounts.update');
+        Route::post('forecast/review', [ForecastReviewController::class, 'store'])->name('forecast.review.store');
+        Route::post('forecast/alerts/{alert}/snooze', [ForecastAlertSnoozeController::class, 'store'])->name('forecast.alerts.snooze');
+    });
 
     Route::get('accounts', [AccountController::class, 'index'])->name('accounts.list');
     Route::patch('accounts/reorder', [AccountController::class, 'reorder'])->name('accounts.reorder');

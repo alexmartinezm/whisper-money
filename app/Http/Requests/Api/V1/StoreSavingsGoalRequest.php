@@ -48,14 +48,6 @@ class StoreSavingsGoalRequest extends FormRequest
 
         $account = app(SpaceResolver::class)->ownedForApiRequest($this, Account::query())->findOrFail((string) $value);
 
-        // A rule reads the name in the clear, so on ciphertext it would never
-        // match, and GET /api/v1/automation-rules would show it.
-        if ($account->name_iv !== null) {
-            $fail("Account {$account->id} has its name encrypted on your device, so a rule cannot match it. Pick another savings account, or leave auto_tag_account_id out and tag contributions to the goal with its label.");
-
-            return;
-        }
-
         $refusal = app(SavingsGoalWriteRules::class)->autoTagAccountRefusal(
             $account,
             'Pick an account of type savings from GET /api/v1/accounts.',

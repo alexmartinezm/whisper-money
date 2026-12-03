@@ -1,4 +1,5 @@
 import { CASHFLOW_BLOCKS } from '@/lib/cashflow-block';
+import { type ForecastRestOfMonthData } from '@/types/forecast-entry';
 import { type CashflowBlock } from '@/types/transaction';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { type ReactNode } from 'react';
@@ -13,6 +14,7 @@ type PageProps = {
     compare?: boolean;
     category?: string | null;
     today?: string;
+    forecastRestOfMonth?: ForecastRestOfMonthData | null;
 };
 
 const pageProps = vi.hoisted(() => ({
@@ -74,6 +76,12 @@ vi.mock('@/components/cashflow/monthly-savings-cashflow-card', () => ({
 
 vi.mock('@/components/cashflow/breakdown-card', () => ({
     BreakdownCard: () => null,
+}));
+
+vi.mock('@/components/cashflow/forecast-rest-of-month-card', () => ({
+    ForecastRestOfMonthCard: ({ rest }: { rest: { month: string } }) => (
+        <div>Rest of {rest.month}</div>
+    ),
 }));
 
 // Stands in for the period type switcher the page passes its setter to, and
@@ -348,5 +356,68 @@ describe('CashflowPage', () => {
                     ?.getAttribute('data-state'),
             ).toBe('closed'),
         );
+    });
+
+    describe("the forecast's rest of the month (behind the Forecast flag)", () => {
+        // The owner's month is November; the server sends its rest.
+        const november = {
+            today: '2026-11-26',
+            forecastRestOfMonth: {
+                month: '2026-11',
+                currencyCode: 'EUR',
+                lines: [],
+                estimates: [],
+                endBalance: 0,
+            },
+        };
+
+        it("shows it on the owner's month in progress", () => {
+            pageProps.current = { ...november, period: '2026-11' };
+            render(<CashflowPage />);
+
+            expect(screen.getByText('Rest of 2026-11')).toBeTruthy();
+        });
+
+        it("opens on it when the URL names no period, whatever the browser's month", () => {
+            vi.useFakeTimers({ toFake: ['Date'] });
+            vi.setSystemTime(new Date(2026, 11, 1, 12));
+            pageProps.current = { ...november, period: null };
+            render(<CashflowPage />);
+
+            expect(screen.getByText('Rest of 2026-11')).toBeTruthy();
+        });
+
+        it.each([
+            ['another month', { period: '2026-10' }],
+            [
+                'a custom range, even one over the month in progress',
+                {
+                    period: null,
+                    periodType: 'custom' as const,
+                    from: '2026-11-01',
+                    to: '2026-11-30',
+                },
+            ],
+            [
+                'the quarter holding it',
+                { period: '2026-Q4', periodType: 'quarter' as const },
+            ],
+        ])('leaves it out on %s', (_case, period) => {
+            pageProps.current = { ...november, ...period };
+            render(<CashflowPage />);
+
+            expect(screen.queryByText('Rest of 2026-11')).toBeNull();
+        });
+
+        it('leaves it out without the flag or without a line', () => {
+            pageProps.current = {
+                period: '2026-11',
+                today: '2026-11-26',
+                forecastRestOfMonth: null,
+            };
+            render(<CashflowPage />);
+
+            expect(screen.queryByText(/Rest of/)).toBeNull();
+        });
     });
 });

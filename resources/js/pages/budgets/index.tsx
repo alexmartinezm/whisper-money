@@ -95,8 +95,8 @@ export default function BudgetsIndex({
     const changeFilter = (value: string) => {
         const next = (value || 'all') as BudgetTypeFilter;
         setFilter(next);
-        // preserveState defaults to false on client-side visits, which would
-        // remount the page and reset local state (see use-period-url-sync.ts).
+        // preserveState defaults to false on a client-side visit: the page
+        // would remount and lose its local state, this filter included.
         router.replace({
             url: next === 'all' ? index().url : `${index().url}?show=${next}`,
             preserveScroll: true,

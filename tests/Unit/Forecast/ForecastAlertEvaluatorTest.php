@@ -1,0 +1,71 @@
+<?php
+
+use App\Enums\AccountType;
+use App\Enums\ForecastAlertLevel;
+use App\Services\Forecast\ForecastAlertEvaluator;
+
+function alertMonth(string $month, int $min, int $pessimisticMin, string $minDate = '-15'): array
+{
+    return ['month' => $month, 'min' => $min, 'minDate' => $month.$minDate, 'pessimisticMin' => $pessimisticMin];
+}
+
+it('reads the lowest month below zero as a strong problem', function () {
+    $months = [alertMonth('2026-12', 5000, 1000), alertMonth('2027-01', -200, -900), alertMonth('2027-02', -1500, -2000, '-27')];
+
+    expect((new ForecastAlertEvaluator)->evaluate($months, 0))->toBe([
+        'level' => 'strong',
+        'month' => '2027-02',
+        'min' => -1500,
+        'minDate' => '2027-02-27',
+        'softMonths' => [],
+    ]);
+});
+
+it('reads a month below the wanted minimum as a strong problem', function () {
+    $months = [alertMonth('2026-12', 20000, 15000)];
+
+    expect((new ForecastAlertEvaluator)->evaluate($months, 30000)['level'])->toBe('strong');
+});
+
+it('reads a month that only the worst case takes below the threshold as a soft problem', function () {
+    $months = [alertMonth('2026-12', 5000, -100), alertMonth('2027-01', 9000, 2000)];
+
+    expect((new ForecastAlertEvaluator)->evaluate($months, 0))->toMatchArray([
+        'level' => 'soft',
+        'month' => null,
+        'softMonths' => ['2026-12'],
+    ]);
+});
+
+it('reads months that hold up even in the worst case as fine', function () {
+    expect((new ForecastAlertEvaluator)->evaluate([alertMonth('2026-12', 5000, 100)], 0)['level'])->toBe('ok');
+});
+
+it('never warns without a threshold', function () {
+    $months = [alertMonth('2026-12', -90000, -95000)];
+
+    expect((new ForecastAlertEvaluator)->evaluate($months, null)['level'])->toBe('ok')
+        ->and((new ForecastAlertEvaluator)->levelOf($months[0], null))->toBeNull();
+});
+
+it('holds an account to its wanted minimum, else to zero, except a card or a loan, which live below zero', function (AccountType $type, ?int $minimum, ?int $threshold) {
+    expect((new ForecastAlertEvaluator)->threshold($type, $minimum))->toBe($threshold);
+})->with([
+    'checking' => [AccountType::Checking, null, 0],
+    'checking with a minimum' => [AccountType::Checking, 30000, 30000],
+    'savings' => [AccountType::Savings, null, 0],
+    'credit card' => [AccountType::CreditCard, null, null],
+    'loan' => [AccountType::Loan, null, null],
+    'credit card with a minimum' => [AccountType::CreditCard, -100000, -100000],
+]);
+
+it('rates one month by the same rule, for the stored alerts', function (int $min, int $pessimisticMin, ?int $threshold, ?ForecastAlertLevel $level) {
+    expect((new ForecastAlertEvaluator)->levelOf(alertMonth('2027-04', $min, $pessimisticMin), $threshold))->toBe($level);
+})->with([
+    'below zero' => [-1, -1, 0, ForecastAlertLevel::Strong],
+    'at zero' => [0, 0, 0, null],
+    'below the wanted minimum' => [29_999, 29_999, 30_000, ForecastAlertLevel::Strong],
+    'only the worst case below' => [10_000, -1, 0, ForecastAlertLevel::Soft],
+    'the worst case at the threshold' => [10_000, 0, 0, null],
+    'no threshold' => [-90_000, -95_000, null, null],
+]);

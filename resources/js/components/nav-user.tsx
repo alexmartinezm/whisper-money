@@ -12,7 +12,8 @@ import {
     useSidebar,
 } from '@/components/ui/sidebar';
 import { UserInfo } from '@/components/user-info';
-import { UserMenuContent } from '@/components/user-menu-content';
+import { UserMenuDropdownContent } from '@/components/user-menu/user-menu-dropdown-content';
+import { UserMenuSheet } from '@/components/user-menu/user-menu-sheet';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { type SharedData } from '@/types';
 import { usePage } from '@inertiajs/react';
@@ -26,41 +27,59 @@ export function NavUser({ className }: { className?: string }) {
     const [supportOpen, setSupportOpen] = useState(false);
     const [integrationRequestsOpen, setIntegrationRequestsOpen] =
         useState(false);
+    const [sheetOpen, setSheetOpen] = useState(false);
+    // On the phone the menu is a bottom sheet, not a dropdown.
+    const sheetTriggerProps = isMobile
+        ? {
+              onClick: () => setSheetOpen(true),
+              'aria-haspopup': 'dialog' as const,
+              'aria-expanded': sheetOpen,
+          }
+        : {};
+    const menuHandlers = {
+        user: auth.user,
+        onOpenSupport: () => setSupportOpen(true),
+        onOpenIntegrationRequests: () => setIntegrationRequestsOpen(true),
+    };
+
+    const trigger = (
+        <SidebarMenuButton
+            size="lg"
+            className="group p-0 text-sidebar-accent-foreground sm:p-2 sm:data-[state=open]:bg-sidebar-accent"
+            data-test="sidebar-menu-button"
+            {...sheetTriggerProps}
+        >
+            <UserInfo user={auth.user} hideNameOnMobile />
+            <ChevronsUpDown className="ml-auto hidden size-4 sm:block" />
+        </SidebarMenuButton>
+    );
 
     return (
         <SidebarMenu className={className}>
             <SidebarMenuItem>
-                <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                        <SidebarMenuButton
-                            size="lg"
-                            className="group p-0 text-sidebar-accent-foreground sm:p-2 sm:data-[state=open]:bg-sidebar-accent"
-                            data-test="sidebar-menu-button"
-                        >
-                            <UserInfo user={auth.user} hideNameOnMobile />
-                            <ChevronsUpDown className="ml-auto hidden size-4 sm:block" />
-                        </SidebarMenuButton>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent
-                        className="w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-lg"
-                        align="end"
-                        side={
-                            isMobile
-                                ? 'bottom'
-                                : state === 'collapsed'
-                                  ? 'left'
-                                  : 'bottom'
-                        }
-                    >
-                        <UserMenuContent
-                            user={auth.user}
-                            onOpenSupport={() => setSupportOpen(true)}
-                            onOpenIntegrationRequests={() =>
-                                setIntegrationRequestsOpen(true)
-                            }
+                {isMobile ? (
+                    <>
+                        {trigger}
+                        <UserMenuSheet
+                            {...menuHandlers}
+                            open={sheetOpen}
+                            onOpenChange={setSheetOpen}
                         />
-                    </DropdownMenuContent>
-                </DropdownMenu>
+                    </>
+                ) : (
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                            {trigger}
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent
+                            className="w-(--radix-dropdown-menu-trigger-width) min-w-68 rounded-lg"
+                            align="end"
+                            side={state === 'collapsed' ? 'left' : 'bottom'}
+                        >
+                            <UserMenuDropdownContent {...menuHandlers} />
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                )}
                 <SupportDialog
                     open={supportOpen}
                     onOpenChange={setSupportOpen}

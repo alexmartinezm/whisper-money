@@ -7,6 +7,7 @@ import {
 import { type NetWorthEvolutionData } from '@/hooks/use-dashboard-data';
 import { type SharedData } from '@/types';
 import { type CreditCardUsage } from '@/types/account';
+import { type ForecastDashboardAlertData } from '@/types/forecast-entry';
 import { type NetWorthProjection } from '@/types/net-worth';
 import {
     type DashboardMonthlyGoal,
@@ -122,6 +123,8 @@ export interface DashboardProps extends SharedData {
     openIntegrationRequests?: boolean;
     /** Deferred: what is in use of each credit card, by account id. */
     creditCardUsage?: Record<string, CreditCardUsage>;
+    /** Behind the Forecast flag: absent without it, null with no problem. */
+    forecastAlert?: ForecastDashboardAlertData | null;
     monthlySavingsGoals?: DashboardMonthlyGoal[];
     monthlySavingsLastMonth?: MonthlyVerdicts | null;
     /**

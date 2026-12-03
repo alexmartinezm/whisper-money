@@ -4,6 +4,8 @@ namespace App\Console\Commands;
 
 use App\Models\User;
 use App\Services\Forecast\ForecastAudience;
+use App\Services\Forecast\Refresh\CountNewSuggestions;
+use App\Services\Forecast\Refresh\EvaluateForecastAlerts;
 use App\Services\Forecast\Refresh\ForecastRefreshStep;
 use App\Services\Forecast\Refresh\FreezeMonthSnapshots;
 use App\Services\Forecast\Refresh\RematchRecentTransactions;
@@ -15,8 +17,7 @@ use Throwable;
  * The forecast's background upkeep, for users with the `Forecast` flag only:
  * everyone else is never read. Each user runs the hourly steps every run,
  * and the weekly ones once a week, in the run where it is Monday 06:00 on
- * their clock. Later phases add their work (suggestions, alerts) as steps to
- * these lists.
+ * their clock: the weekly ones count the suggestions waiting for an answer.
  */
 class RefreshForecasts extends Command
 {
@@ -26,18 +27,21 @@ class RefreshForecasts extends Command
     private const HOURLY_STEPS = [
         FreezeMonthSnapshots::class,
         RematchRecentTransactions::class,
+        EvaluateForecastAlerts::class,
     ];
 
     /**
      * @var list<class-string<ForecastRefreshStep>>
      */
-    private const WEEKLY_STEPS = [];
+    private const WEEKLY_STEPS = [
+        CountNewSuggestions::class,
+    ];
 
     private const WEEKLY_HOUR = 6;
 
     protected $signature = 'forecast:refresh';
 
-    protected $description = 'Freeze the forecast of each month as it opens and match recent transactions to forecast occurrences, for users with the Forecast flag';
+    protected $description = 'Freeze the forecast of each month as it opens, match recent transactions to forecast occurrences and raise forecast alerts, for users with the Forecast flag';
 
     public function handle(ForecastAudience $audience): int
     {

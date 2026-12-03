@@ -17,6 +17,7 @@ $readOnly = [
     'get_cashflow',
     'get_net_worth',
     'get_runway',
+    'get_forecast',
     'list_accounts',
     'list_automation_rules',
     'list_balances',

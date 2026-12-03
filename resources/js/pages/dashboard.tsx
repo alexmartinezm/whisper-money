@@ -1,4 +1,5 @@
 import { CustomDashboardsView } from '@/components/dashboard/custom-dashboards/custom-dashboards-view';
+import { ForecastAlertNotice } from '@/components/dashboard/forecast-alert-notice';
 import { DashboardLayoutView } from '@/components/dashboard/widgets/dashboard-layout-view';
 import { SYSTEM_DASHBOARD_LAYOUT } from '@/components/dashboard/widgets/registry';
 import { IntegrationRequestsDrawer } from '@/components/integration-requests/integration-requests-drawer';
@@ -53,6 +54,12 @@ export default function Dashboard() {
         setShowUnlockDialog(false);
     }
 
+    // Behind the Forecast flag: above the widgets, outside their grid, on
+    // the classic dashboard and on the user's own ones alike.
+    const notice = props.forecastAlert ? (
+        <ForecastAlertNotice alert={props.forecastAlert} />
+    ) : null;
+
     return (
         <AppSidebarLayout breadcrumbs={breadcrumbs}>
             <Head title={__('Dashboard')} />
@@ -84,7 +91,7 @@ export default function Dashboard() {
                         data={props}
                         title={__('Dashboard')}
                         description={__('Overview of your financial health')}
-                        notice={null}
+                        notice={notice}
                     />
                 ) : (
                     <>
@@ -94,6 +101,7 @@ export default function Dashboard() {
                                 'Overview of your financial health',
                             )}
                         />
+                        {notice}
                         <DashboardLayoutView
                             layout={SYSTEM_DASHBOARD_LAYOUT}
                             data={props}

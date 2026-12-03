@@ -5,6 +5,7 @@ import { type CashflowBlockHrefs } from '@/components/cashflow/cashflow-blocks';
 import { CashflowComparison } from '@/components/cashflow/cashflow-comparison';
 import { CashflowDetailsDrawer } from '@/components/cashflow/cashflow-details-drawer';
 import { ExpensesCard } from '@/components/cashflow/expenses-card';
+import { ForecastRestOfMonthCard } from '@/components/cashflow/forecast-rest-of-month-card';
 import { IsolatedCategoryAnswer } from '@/components/cashflow/isolated-category-answer';
 import { MonthlySavingsCashflowCard } from '@/components/cashflow/monthly-savings-cashflow-card';
 import { NetCashflowCard } from '@/components/cashflow/net-cashflow-card';
@@ -41,10 +42,12 @@ import {
     previousRange,
     rangeQuery,
 } from '@/lib/cashflow-view';
+import { monthKey } from '@/lib/monthly-savings';
 import { formatPeriodParam, parsePeriodParam } from '@/lib/period-param';
 import { periodLabel } from '@/lib/transaction-period';
 import { cashflow } from '@/routes';
 import { BreadcrumbItem } from '@/types';
+import { type ForecastRestOfMonthData } from '@/types/forecast-entry';
 import { toLocalDate } from '@/utils/date';
 import { __ } from '@/utils/i18n';
 import { Head, Link, usePage } from '@inertiajs/react';
@@ -62,6 +65,8 @@ type CashflowPageProps = CashflowUrlState & {
     auth: { user: { currency_code: string } };
     /** The owner's today (`YYYY-MM-DD`), on their calendar rather than the browser's. */
     today?: string;
+    /** Behind the Forecast flag: absent without it, null with no line. */
+    forecastRestOfMonth?: ForecastRestOfMonthData | null;
 };
 
 /** The day the page opens on when the URL names no period: the owner's today. */
@@ -105,7 +110,7 @@ function blockTransactionsHrefs(period: {
 
 export default function CashflowPage() {
     const pageProps = usePage<CashflowPageProps>().props;
-    const { auth } = pageProps;
+    const { auth, forecastRestOfMonth } = pageProps;
 
     const [periodType, setPeriodType] = useState<CashflowPeriodType>(
         pageProps.periodType,
@@ -412,6 +417,13 @@ export default function CashflowPage() {
                         period={period}
                     />
                 </div>
+
+                {/* Only the month in progress has a rest to forecast. */}
+                {forecastRestOfMonth &&
+                    periodType === 'month' &&
+                    monthKey(currentDate) === forecastRestOfMonth.month && (
+                        <ForecastRestOfMonthCard rest={forecastRestOfMonth} />
+                    )}
             </div>
         </AppSidebarLayout>
     );
