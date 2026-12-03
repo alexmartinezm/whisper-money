@@ -382,7 +382,7 @@ class HandleInertiaRequests extends Middleware
             // Transactions page's `recurringCharges` prop, which asks
             // activeFor() later in the request, gets the same answer from
             // Pennant's in-memory cache.
-            'recurringInTransactions' => $forecast && $features[RecurringChargesInTransactions::class] !== false,
+            'recurringInTransactions' => $features[RecurringChargesInTransactions::class] !== false,
         ];
     }
 
