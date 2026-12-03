@@ -22,10 +22,10 @@ use App\Services\Forecast\Data\RecurringCharge;
  * is what its header button counts.
  *
  * A charge's `kind` (`subscription` or `fixed`) is the one the user moved it
- * to (see ForecastRecurringKindController) or, for Pro users with AI
- * consent, the one the AI gave it (`kindSource` says which); null until
- * either does. `kindSource` is null for a charge nobody looked at yet, which
- * is what sends the AI to classify it (see ClassifyRecurringChargesJob).
+ * to (see ForecastRecurringKindController), and `kindSource` says who set it;
+ * both are null for a charge nobody classified yet. Sync adaptation: the fork
+ * does not take upstream's AI classification, so nothing here writes the
+ * `ai` source, and nothing is sent anywhere to classify a charge.
  *
  * An account name still encrypted on the owner's device goes out empty, and
  * so does a charge name read from encrypted descriptions alone: the client

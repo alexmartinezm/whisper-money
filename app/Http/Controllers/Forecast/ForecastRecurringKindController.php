@@ -9,9 +9,9 @@ use App\Models\ForecastRecurringKind;
 use Illuminate\Http\RedirectResponse;
 
 /**
- * Moving a recurring charge to Subscriptions or Fixed: by hand for everyone,
- * and over the AI's classification for Pro users. The choice stands until the
- * user moves it again; the AI never overrides it.
+ * Moving a recurring charge to Subscriptions or Fixed, by hand. The choice
+ * stands until the user moves it again (sync adaptation: upstream's AI
+ * classification is not taken, so the user is the only one who sets it).
  */
 class ForecastRecurringKindController extends Controller
 {

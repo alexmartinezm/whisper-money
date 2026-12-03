@@ -438,9 +438,9 @@ export interface ForecastRecurringCharge {
     /** False when its category is not spend the forecast counts. */
     canDrop: boolean;
     /**
-     * The tab the user moved it to or, for Pro users with AI consent, the
-     * one the AI put it in; null until either does. A fixed cost offers no
-     * "I'm dropping it".
+     * The tab the user moved it to; null until they do. A fixed cost offers
+     * no "I'm dropping it". (Sync adaptation: the fork does not take
+     * upstream's AI classification, so `kindSource` is never `ai` here.)
      */
     kind: 'subscription' | 'fixed' | null;
     /** Who set `kind`; null for a charge nobody looked at yet. */

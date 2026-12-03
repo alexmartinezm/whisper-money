@@ -100,7 +100,7 @@ it('counts as unreviewed only the charges neither kept nor dropped', function ()
                 ->where('recurringCharges.unreviewedCount', 1)));
 });
 
-it('leaves every charge unclassified until the user or the AI classifies it', function () {
+it('leaves every charge unclassified until the user classifies it', function () {
     activateRecurringInTransactions($this->user);
     $refunds = forecastIncomeCategory($this->user, name: 'Refunds');
     foreach (['2026-07', '2026-08', '2026-09', '2026-10', '2026-11'] as $month) {
