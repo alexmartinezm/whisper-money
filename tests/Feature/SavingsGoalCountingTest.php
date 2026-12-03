@@ -4,6 +4,7 @@ use App\Enums\AccountType;
 use App\Models\Account;
 use App\Models\AccountBalance;
 use App\Models\AutomationRule;
+use App\Models\Label;
 use App\Models\SavingsGoal;
 use App\Models\Space;
 use App\Models\Transaction;
@@ -418,4 +419,40 @@ test('the goal of your own that already feeds an account is named', function () 
 
         expect($response->json('errors.auto_tag_account_id'))->toBe(['This account already feeds “Holiday”. Pick another one, or leave contributions to be linked by hand.'], $form);
     }
+});
+
+test('a rule the user rewrote to tag their own label stays when the goal changes how it counts', function (Closure $counting) {
+    $user = countingUser();
+    $goal = createOneOffGoal($user, ['auto_tag_account_id' => countingAccount($user)->id]);
+    $rule = AutomationRule::query()->findOrFail($goal->auto_tag_rule_id);
+    // The user swaps the goal's label for one of their own, and nothing else.
+    $own = Label::factory()->create(['user_id' => $user->id]);
+    $rule->labels()->sync([$own->id]);
+
+    $this->actingAs($user)->put("/savings-goals/{$goal->id}/counting", $counting($user))
+        ->assertRedirect()->assertSessionHasNoErrors();
+
+    // Not fresh(): it would find the rule soft-deleted too.
+    $kept = AutomationRule::query()->find($rule->id);
+    expect($kept)->not->toBeNull()
+        ->and($kept->labels()->pluck('labels.id')->all())->toBe([$own->id])
+        ->and($goal->fresh()->auto_tag_rule_id)->not->toBe($rule->id);
+})->with([
+    'to tagged transactions' => [fn (User $user) => ['auto_tag_account_id' => null]],
+    'to another account' => [fn (User $user) => ['auto_tag_account_id' => countingAccount($user, attributes: ['name' => 'Rainy day'])->id]],
+]);
+
+test('a rule left as the goal made it goes when the goal follows another account', function () {
+    $user = countingUser();
+    $goal = createOneOffGoal($user, ['auto_tag_account_id' => countingAccount($user)->id]);
+    $ruleId = $goal->auto_tag_rule_id;
+    $other = countingAccount($user, attributes: ['name' => 'Rainy day']);
+
+    $this->actingAs($user)->put("/savings-goals/{$goal->id}/counting", ['auto_tag_account_id' => $other->id])
+        ->assertRedirect()->assertSessionHasNoErrors();
+
+    $goal->refresh();
+    expect(AutomationRule::query()->find($ruleId))->toBeNull()
+        ->and($goal->auto_tag_account_id)->toBe($other->id)
+        ->and(AutomationRule::query()->findOrFail($goal->auto_tag_rule_id)->labels->pluck('id')->all())->toBe([$goal->label_id]);
 });

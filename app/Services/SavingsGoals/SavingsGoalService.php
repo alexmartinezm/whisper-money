@@ -316,7 +316,8 @@ class SavingsGoalService
     /**
      * Stop following the goal's savings account: its auto-tag rule no longer
      * tags the goal, and goes if that was all it did. A rule the user has
-     * since given other actions keeps them.
+     * since given other actions keeps them, and one they rewrote to stop
+     * tagging the goal is theirs now: it stays as it is.
      */
     private function retireAutoTagRule(SavingsGoal $goal): void
     {
@@ -334,11 +335,18 @@ class SavingsGoalService
     /**
      * Take $labelId off $rule, deleting the rule when tagging with it was the
      * only thing it did, rather than leaving it in the rules list doing nothing.
+     * A rule that no longer carries $labelId is left alone: its labels are
+     * the user's own.
      */
     private function takeLabelOffRule(AutomationRule $rule, string $labelId): void
     {
         // Counted before the detach: the label being taken off is one of them.
         $rule->loadMissing('labels');
+
+        if (! $rule->labels->contains($labelId)) {
+            return;
+        }
+
         $rule->labels()->detach($labelId);
 
         if ($rule->labels->count() === 1 && $rule->action_category_id === null && blank($rule->action_note)) {
