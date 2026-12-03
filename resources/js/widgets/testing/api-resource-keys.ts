@@ -4,11 +4,29 @@ import path from 'node:path';
 /** Test-only: where the API v1 resources live; widgets get their rows. */
 const RESOURCES = path.resolve(__dirname, '../../../../app/Http/Resources/V1');
 
-/** The quoted names of every `const NAME = [...]` list in `source`. */
+/** The quoted names in `text`, whichever quotes hold them. */
+function quotedNames(text: string): string[] {
+    return [...text.matchAll(/['"]([^'"]*)['"]/g)].map((name) => name[1]);
+}
+
+/** The names of every constant list (`const [type] NAME = [...]`) in `source`. */
 function constantLists(source: string): string[] {
-    return [...source.matchAll(/const \w+ = \[([\s\S]*?)\];/g)].flatMap(
-        (list) => [...list[1].matchAll(/'([^']*)'/g)].map((name) => name[1]),
-    );
+    return [
+        ...source.matchAll(/const (?:\w+ )?\w+ = \[([\s\S]*?)\];/g),
+    ].flatMap((list) => quotedNames(list[1]));
+}
+
+/** Every API v1 resource: its name and its source. */
+function apiResources(): [string, string][] {
+    return readdirSync(RESOURCES).map((file) => [
+        file.replace(/\.php$/, ''),
+        readFileSync(path.join(RESOURCES, file), 'utf8'),
+    ]);
+}
+
+/** Test-only: the source of every API v1 resource. */
+export function apiResourceSources(): string[] {
+    return apiResources().map(([, source]) => source);
 }
 
 /**
@@ -17,20 +35,17 @@ function constantLists(source: string): string[] {
  * the names of its constant lists (the keys a bucket can carry).
  */
 export function apiResourceKeys(): Map<string, string[]> {
-    const keys = new Map<string, string[]>();
-
-    for (const file of readdirSync(RESOURCES)) {
-        const source = readFileSync(path.join(RESOURCES, file), 'utf8');
-
-        keys.set(file.replace(/\.php$/, ''), [
-            ...new Set([
-                ...[...source.matchAll(/'([\w-]+)'\s*=>/g)].map(
-                    (key) => key[1],
-                ),
-                ...constantLists(source),
-            ]),
-        ]);
-    }
-
-    return keys;
+    return new Map(
+        apiResources().map(([name, source]) => [
+            name,
+            [
+                ...new Set([
+                    ...[...source.matchAll(/['"]([\w-]+)['"]\s*=>/g)].map(
+                        (key) => key[1],
+                    ),
+                    ...constantLists(source),
+                ]),
+            ],
+        ]),
+    );
 }

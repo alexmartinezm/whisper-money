@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { sanitizeChartData } from '../sanitize-chart-data';
-import { apiResourceKeys } from '../testing/api-resource-keys';
+import {
+    apiResourceKeys,
+    apiResourceSources,
+} from '../testing/api-resource-keys';
 import {
     rechartsAttributeNames,
     rechartsEventNames,
@@ -43,6 +46,14 @@ describe('the rows the API answers with', () => {
         expect(resources.get('AggregateBucketResource')).toEqual(
             expect.arrayContaining(['month', 'type', 'sum', 'min', 'max']),
         );
+    });
+
+    it('reads every key a resource answers with: each resource builds its own', () => {
+        const sources = apiResourceSources();
+
+        expect(
+            sources.filter((source) => /parent::toArray/.test(source)),
+        ).toEqual([]);
     });
 
     it('keeps in a chart row every field of an API row but the ones left out on purpose', () => {

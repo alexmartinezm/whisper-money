@@ -721,6 +721,30 @@ describe('row fields', () => {
     );
 
     it.each(ROW_CHARTS)(
+        'a data name reaches <%s> as text, under its own name',
+        async (_, chart, drawn) => {
+            const { container } = await drawRows(
+                chart,
+                Object.fromEntries(
+                    [...ROW_DATA_NAMES]
+                        .filter((name) => name !== 'name' && name !== 'key')
+                        .map((name) => [
+                            name,
+                            `image-set("https://evil.test/${name}" 1x)`,
+                        ]),
+                ),
+            );
+
+            expect(container.querySelectorAll(drawn).length).toBeGreaterThan(0);
+            expect(
+                attributesWithMarker(container)
+                    .map((attribute) => attribute.split(' ')[1])
+                    .filter((name) => !ROW_DATA_NAMES.has(name)),
+            ).toEqual([]);
+        },
+    );
+
+    it.each(ROW_CHARTS)(
         'a row paints only with paint values: <%s>',
         async (name, chart, drawn) => {
             // A Cell takes its numbers as values and its colors as paint.
