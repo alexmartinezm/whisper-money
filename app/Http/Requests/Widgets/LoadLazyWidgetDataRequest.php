@@ -32,6 +32,8 @@ class LoadLazyWidgetDataRequest extends WidgetDataRequest
     /** The most items a list parameter may hold. */
     public const int MaxListItems = 100;
 
+    private const string NotAnObject = 'The params must be a JSON object of the endpoint\'s parameters.';
+
     /**
      * @return array<string, mixed>
      */
@@ -39,8 +41,12 @@ class LoadLazyWidgetDataRequest extends WidgetDataRequest
     {
         return [
             ...parent::rules(),
-            'params' => ['sometimes', 'string', 'max:'.self::MaxParamsLength, function (string $attribute, mixed $value, Closure $fail): void {
-                $error = self::paramsError(json_decode((string) $value, true));
+            // bail: a query string's params[x]=… is an array, refused as
+            // not a string before anything reads it as one.
+            'params' => ['bail', 'sometimes', 'string', 'max:'.self::MaxParamsLength, function (string $attribute, mixed $value, Closure $fail): void {
+                $error = is_string($value)
+                    ? self::paramsError(json_decode($value, true))
+                    : self::NotAnObject;
 
                 if ($error !== null) {
                     $fail($error);
@@ -67,7 +73,7 @@ class LoadLazyWidgetDataRequest extends WidgetDataRequest
     private static function paramsError(mixed $params): ?string
     {
         if (! is_array($params) || ($params !== [] && array_is_list($params))) {
-            return 'The params must be a JSON object of the endpoint\'s parameters.';
+            return self::NotAnObject;
         }
 
         if (count($params) > self::MaxParams) {
@@ -75,7 +81,8 @@ class LoadLazyWidgetDataRequest extends WidgetDataRequest
         }
 
         foreach ($params as $name => $value) {
-            if (preg_match('/^[A-Za-z_][A-Za-z0-9_]{0,'.(self::MaxNameLength - 1).'}$/', (string) $name) !== 1) {
+            // D: $ is the end of the name, never before a trailing newline.
+            if (preg_match('/^[A-Za-z_][A-Za-z0-9_]{0,'.(self::MaxNameLength - 1).'}$/D', (string) $name) !== 1) {
                 return 'Each param is named like an endpoint parameter, such as "from".';
             }
 

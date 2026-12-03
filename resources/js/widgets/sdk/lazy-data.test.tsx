@@ -1,13 +1,22 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { type ReactNode, useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { insideTrustedClick } from '../testing/trusted-events';
 import { WidgetSdkProvider, type WidgetSdkValue } from './context';
 import {
-    type LazyWidgetDataHost,
+    beginWidgetGesture,
+    createWidgetFrameToken,
+    type WidgetFrameToken,
+} from './gesture';
+import {
+    LazyLoadFailure,
     lazyParamsKey,
+    lazyRetryDelay,
+    type LazyWidgetDataHost,
     readLazyParams,
     useLazyWidgetData,
 } from './lazy-data';
+import { WidgetGestureHost } from './user-gesture';
 import { REFUSED } from './widget-input';
 
 function sdkWith(lazyData?: LazyWidgetDataHost): WidgetSdkValue {
@@ -58,7 +67,10 @@ describe('useLazyWidgetData', () => {
         vi.spyOn(console, 'warn').mockImplementation(() => {});
     });
 
-    afterEach(() => vi.restoreAllMocks());
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+    });
 
     it('stays idle, reading nothing, until load() is called', () => {
         const load = vi.fn();
@@ -80,7 +92,11 @@ describe('useLazyWidgetData', () => {
         act(() => result.current.load({ from: '2025-12-01' }));
 
         expect(result.current.status).toBe('loading');
-        expect(load).toHaveBeenCalledWith('year', { from: '2025-12-01' });
+        expect(load).toHaveBeenCalledWith(
+            'year',
+            { from: '2025-12-01' },
+            false,
+        );
 
         await act(async () => answer.resolve({ data: [1, 2] }));
 
@@ -96,7 +112,7 @@ describe('useLazyWidgetData', () => {
 
         act(() => result.current.load());
 
-        expect(load).toHaveBeenCalledWith('year', {});
+        expect(load).toHaveBeenCalledWith('year', {}, false);
     });
 
     it('ends in error with the reason, never throwing', async () => {
@@ -233,7 +249,8 @@ describe('useLazyWidgetData', () => {
         });
     });
 
-    it('retries the same params once they failed', async () => {
+    it('asks again for the same params once they failed only after the backoff', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
         const load = vi
             .fn()
             .mockRejectedValueOnce(new Error('down'))
@@ -243,9 +260,43 @@ describe('useLazyWidgetData', () => {
         act(() => result.current.load({ from: 'a' }));
         await waitFor(() => expect(result.current.status).toBe('error'));
         act(() => result.current.load({ from: 'a' }));
+
+        expect(result.current).toMatchObject({
+            status: 'error',
+            error: 'down',
+        });
+        expect(load).toHaveBeenCalledTimes(1);
+
+        vi.setSystemTime(Date.now() + lazyRetryDelay(1));
+        act(() => result.current.load({ from: 'a' }));
         await waitFor(() => expect(result.current.status).toBe('success'));
 
         expect(result.current.data).toBe('up');
+        expect(load).toHaveBeenCalledTimes(2);
+    });
+
+    it("waits for the host's own retry time when it gives one", async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        const load = vi.fn(() =>
+            Promise.reject(
+                new LazyLoadFailure(
+                    'Too many lazy loads.',
+                    Date.now() + 45_000,
+                ),
+            ),
+        );
+        const { result } = renderLazy('year', { load });
+
+        await act(async () => result.current.load());
+        await waitFor(() => expect(result.current.status).toBe('error'));
+        vi.setSystemTime(Date.now() + 44_000);
+        await act(async () => result.current.load());
+
+        expect(load).toHaveBeenCalledTimes(1);
+
+        vi.setSystemTime(Date.now() + 1_000);
+        await act(async () => result.current.load());
+
         expect(load).toHaveBeenCalledTimes(2);
     });
 
@@ -289,6 +340,143 @@ describe('useLazyWidgetData', () => {
             status: 'idle',
             data: undefined,
         });
+    });
+});
+
+describe('a load that fails', () => {
+    let frame: WidgetFrameToken;
+
+    beforeEach(() => {
+        frame = createWidgetFrameToken();
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+    });
+
+    /** A widget in its frame that calls load() on every render, as the review found. */
+    function renderLoadingOnRender(load: LazyWidgetDataHost['load']) {
+        // One host for the page's data generation, as the dashboard keeps it.
+        const sdk = sdkWith({ load });
+        let renders = 0;
+        const rendered = renderHook(
+            () => {
+                renders++;
+                const rows = useLazyWidgetData('rows');
+                rows.load({ limit: 100000 });
+
+                return rows;
+            },
+            {
+                wrapper: ({ children }: { children: ReactNode }) => (
+                    <WidgetSdkProvider value={sdk}>
+                        <WidgetGestureHost frame={frame} options={{}}>
+                            {children}
+                        </WidgetGestureHost>
+                    </WidgetSdkProvider>
+                ),
+            },
+        );
+
+        return { ...rendered, renders: () => renders };
+    }
+
+    /** Lets every answer on its way land. */
+    const settled = () =>
+        act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+    it('is asked once from a load() on every render, then not until the backoff ends', async () => {
+        const load = vi.fn(() =>
+            Promise.reject(
+                new Error('The limit may not be greater than 1000.'),
+            ),
+        );
+        const { result, rerender, renders } = renderLoadingOnRender(load);
+
+        await waitFor(() => expect(result.current.status).toBe('error'));
+        await settled();
+        const rendersAfterError = renders();
+        for (let n = 0; n < 10; n++) {
+            rerender();
+        }
+        await settled();
+
+        expect(load).toHaveBeenCalledTimes(1);
+        expect(load).toHaveBeenCalledWith('rows', { limit: 100000 }, false);
+        // It settles: the error does not render the widget again on its own.
+        expect(renders()).toBe(rendersAfterError + 10);
+        expect(result.current.error).toBe(
+            'The limit may not be greater than 1000.',
+        );
+
+        vi.setSystemTime(Date.now() + lazyRetryDelay(1) - 1);
+        rerender();
+        await settled();
+        expect(load).toHaveBeenCalledTimes(1);
+
+        vi.setSystemTime(Date.now() + 1);
+        rerender();
+        await settled();
+        expect(load).toHaveBeenCalledTimes(2);
+
+        // The second failure waits longer.
+        vi.setSystemTime(Date.now() + lazyRetryDelay(1));
+        rerender();
+        await settled();
+        expect(load).toHaveBeenCalledTimes(2);
+        vi.setSystemTime(Date.now() + lazyRetryDelay(2));
+        rerender();
+        await settled();
+        expect(load).toHaveBeenCalledTimes(3);
+    });
+
+    it("is asked again at once from a user action on the widget's own frame, never another's", async () => {
+        const load = vi.fn(() => Promise.reject(new Error('down')));
+        const { result } = renderLoadingOnRender(load);
+
+        await waitFor(() => expect(result.current.status).toBe('error'));
+        await settled();
+
+        insideTrustedClick((event) => {
+            beginWidgetGesture(event, createWidgetFrameToken(), {});
+            result.current.load({ limit: 100000 });
+        });
+        await settled();
+        expect(load).toHaveBeenCalledTimes(1);
+
+        insideTrustedClick((event) => {
+            beginWidgetGesture(event, frame, {});
+            result.current.load({ limit: 100000 });
+        });
+        await settled();
+        expect(load).toHaveBeenCalledTimes(2);
+        expect(load).toHaveBeenLastCalledWith('rows', { limit: 100000 }, true);
+    });
+
+    it('refuses params on every render without rendering again on its own', async () => {
+        const load = vi.fn();
+        const sdk = sdkWith({ load });
+        let renders = 0;
+        renderHook(
+            () => {
+                renders++;
+                useLazyWidgetData('rows').load({ nested: { a: 1 } });
+            },
+            {
+                wrapper: ({ children }: { children: ReactNode }) => (
+                    <WidgetSdkProvider value={sdk}>
+                        {children}
+                    </WidgetSdkProvider>
+                ),
+            },
+        );
+        await settled();
+
+        expect(renders).toBeLessThanOrEqual(3);
+        expect(load).not.toHaveBeenCalled();
     });
 });
 

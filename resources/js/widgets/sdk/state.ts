@@ -50,10 +50,26 @@ export const MAX_RECORD_KEY_LENGTH = 100;
 /** No list or record of scalars fits more items than this in MAX_STATE_BYTES. */
 const MAX_STATE_ITEMS = MAX_STATE_BYTES / 2;
 
+/**
+ * How much longer than JSON.stringify the server may write a number: PHP
+ * writes 1e21 as 1.0e+21, 1e-7 as 1.0e-7 and a 19-digit integer past its
+ * int range as 9.876543210987654e+18 (JavaScript writes those digits as
+ * they are), at most 3 bytes more. Only numbers that large or that small
+ * differ; every other number reads the same on both sides.
+ */
+export const SERVER_NUMBER_MARGIN = 3;
+
+/** From here up PHP decodes an integer as a float and writes it with an exponent. */
+const PHP_INT_LIMIT = 2 ** 63;
+
+/** Below this JavaScript writes a number with an exponent. */
+const SMALLEST_FIXED = 1e-6;
+
 /** Taken when the SDK loads, before any widget runs. */
-const { defineProperty, freeze, hasOwn } = Object;
+const { defineProperty, freeze, hasOwn, values: valuesOf } = Object;
 const isArray = Array.isArray;
 const isFiniteNumber = Number.isFinite;
+const absolute = Math.abs;
 const stringifyJson = JSON.stringify;
 const utf8 = new TextEncoder();
 
@@ -177,8 +193,9 @@ function kindOf(previous: unknown): string {
  * The widget's value read into a new, frozen host value of the same kind as
  * `previous` (a list stays a list, a record a record, a scalar keeps its
  * type), or REFUSED. It is weighed as the server weighs the state
- * (WidgetStateSchema::bytes): `{"<key>":<value>}` as UTF-8, so a value the
- * SDK takes is one the server takes when it is the only key written.
+ * (WidgetStateSchema::bytes): `{"<key>":<value>}` as UTF-8, numbers PHP
+ * may write longer counted at their longest, so a value the SDK takes is one
+ * the server takes when it is the only key written.
  */
 export function readStateValue(
     value: unknown,
@@ -203,11 +220,43 @@ export function readStateValue(
 /**
  * What `{ [key]: value }` weighs as JSON in UTF-8: JSON.stringify leaves
  * non-ASCII characters and slashes as they are, as the server's encoding
- * does (JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES).
+ * does (JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES). A number the
+ * server may write longer weighs SERVER_NUMBER_MARGIN more: never less than
+ * the server weighs it, so the SDK refuses rather than draw what the server
+ * then refuses.
  */
 export function stateBytes(key: string, value: WidgetStateValue): number {
-    return utf8.encode(`{${stringifyJson(key)}:${stringifyJson(value)}}`)
-        .length;
+    return (
+        utf8.encode(`{${stringifyJson(key)}:${stringifyJson(value)}}`).length +
+        serverNumberMargin(value)
+    );
+}
+
+/** The margin of every number in `value` (the SDK's own copy) PHP may write longer. */
+function serverNumberMargin(value: WidgetStateValue): number {
+    const items: readonly unknown[] = isArray(value)
+        ? value
+        : typeof value === 'object'
+          ? valuesOf(value)
+          : [value];
+    let margin = 0;
+
+    for (const item of items) {
+        if (typeof item === 'number' && writtenLongerByServer(item)) {
+            margin += SERVER_NUMBER_MARGIN;
+        }
+    }
+
+    return margin;
+}
+
+function writtenLongerByServer(number: number): boolean {
+    const magnitude = absolute(number);
+
+    return (
+        magnitude >= PHP_INT_LIMIT ||
+        (magnitude > 0 && magnitude < SMALLEST_FIXED)
+    );
 }
 
 /**
@@ -223,7 +272,9 @@ const LONE_SURROGATE =
 
 const readScalar: Reader<WidgetStateScalar> = (value) => {
     if (typeof value === 'number') {
-        return isFiniteNumber(value) ? value : REFUSED;
+        // -0 is sent as 0 (JSON.stringify writes it so) and kept as 0: drawn
+        // as the server keeps it.
+        return isFiniteNumber(value) ? value + 0 : REFUSED;
     }
 
     if (typeof value === 'string') {

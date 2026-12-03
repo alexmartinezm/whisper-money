@@ -224,6 +224,35 @@ describe('loading a lazy call', function () {
         'null' => json_encode(['from' => null]),
     ]);
 
+    it('refuses params sent as anything but one string, never failing on them', function (array $params) {
+        $user = lazyOwner();
+
+        // params[from]=2026-01-01 and its kin reach the request as arrays.
+        $this->actingAs($user)
+            ->getJson(route('widgets.data.lazy', ['widget' => lazyRowsWidget($user), 'key' => 'rows', 'params' => $params]))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['params' => 'The params field must be a string.']);
+
+        expect(ApiRequest::query()->count())->toBe(0);
+    })->with([
+        'a named entry' => [['from' => '2026-01-01']],
+        'params[x]=1' => [['x' => '1']],
+        'a list' => [['2026-01-01', '2026-12-31']],
+        'nested' => [['from' => ['date' => '2026-01-01']]],
+        'empty entries' => [['']],
+    ]);
+
+    it('refuses a param name with a trailing newline by its own name rule', function () {
+        $user = lazyOwner();
+
+        $this->actingAs($user)
+            ->getJson(lazyRoute(lazyRowsWidget($user), 'rows', ["from\n" => '2026-01-01']))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['params' => 'Each param is named like an endpoint parameter, such as "from".']);
+
+        expect(ApiRequest::query()->count())->toBe(0);
+    });
+
     it('only loads the calls the manifest marks lazy', function (string $key) {
         $user = lazyOwner();
 
@@ -363,6 +392,18 @@ describe('the MCP preview', function () {
             ->and($payload['failures'])->toHaveCount(1)
             ->and($payload['failures'][0])->toMatchArray(['key' => 'broken', 'status' => 422, 'lazy' => true])
             ->and($payload['lazy_data_too_large'])->toBeFalse();
+    });
+
+    it('keeps the data and the lazy data under one cap together, leaving the lazy data out first', function () {
+        // {"k":"…"} weighs 8 bytes around the text.
+        $weighing = fn (int $bytes): array => ['k' => str_repeat('x', $bytes - 8)];
+        $max = WidgetPreviewPayload::MaxDataBytes;
+
+        expect(WidgetPreviewPayload::oversized($weighing(600_000), $weighing($max - 600_000)))->toBe(['data' => false, 'lazy_data' => false])
+            ->and(WidgetPreviewPayload::oversized($weighing(600_000), $weighing($max - 600_000 + 1)))->toBe(['data' => false, 'lazy_data' => true])
+            ->and(WidgetPreviewPayload::oversized($weighing($max), []))->toBe(['data' => false, 'lazy_data' => false])
+            ->and(WidgetPreviewPayload::oversized($weighing($max), $weighing(10)))->toBe(['data' => false, 'lazy_data' => true])
+            ->and(WidgetPreviewPayload::oversized($weighing($max + 1), $weighing(10)))->toBe(['data' => true, 'lazy_data' => true]);
     });
 
     it('reads the lazy calls under the same row budget as the rest of the preview', function () {

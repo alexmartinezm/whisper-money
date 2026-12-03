@@ -21,7 +21,8 @@ use App\Services\Widgets\Gateway\DashboardVariables;
  * The lazy calls are read in the same resolution as the rest, so the
  * preview reads no more rows than one load of widget data may
  * (`widgets.gateway.max_rows_per_resolution`), and the data and the lazy
- * data each stay under MaxDataBytes or are left out.
+ * data together stay under MaxDataBytes: the lazy data is left out first,
+ * then the data ({@see self::oversized()}).
  *
  * A widget saved under older widget rules is checked again first, and one
  * that no longer passes them is served as an inert module
@@ -39,7 +40,7 @@ class WidgetPreviewPayload
      * Past this much data the preview says so instead of carrying it: chat
      * clients cap what a tool result may hold.
      */
-    private const int MaxDataBytes = 1_000_000;
+    public const int MaxDataBytes = 1_000_000;
 
     public function __construct(private WidgetDefinitionService $widgets) {}
 
@@ -56,8 +57,7 @@ class WidgetPreviewPayload
 
         $data = array_map(fn (array $answer): mixed => $answer['body'], $answers['data']);
         $lazyData = $this->bodies($answers['lazy']);
-        $tooLarge = $this->tooLarge($data);
-        $lazyTooLarge = $this->tooLarge($lazyData);
+        ['data' => $tooLarge, 'lazy_data' => $lazyTooLarge] = self::oversized($data, $lazyData);
         $size = $widget->defaultSize();
 
         return [
@@ -94,14 +94,31 @@ class WidgetPreviewPayload
     }
 
     /**
-     * Past MaxDataBytes, the data and the lazy data each on its own: a large
-     * lazy call never keeps the rest of the widget from drawing.
+     * Which of the data and the lazy data the payload leaves out so the two
+     * together stay under MaxDataBytes: the lazy data first, so a large lazy
+     * call never keeps the rest of the widget from drawing, then the data
+     * when it does not fit even alone.
      *
      * @param  array<string, mixed>  $data
+     * @param  array<string, mixed>  $lazyData
+     * @return array{data: bool, lazy_data: bool}
      */
-    private function tooLarge(array $data): bool
+    public static function oversized(array $data, array $lazyData): array
     {
-        return strlen((string) json_encode($data)) > self::MaxDataBytes;
+        $dataBytes = self::bytes($data);
+
+        return [
+            'data' => $dataBytes > self::MaxDataBytes,
+            'lazy_data' => $lazyData !== [] && $dataBytes + self::bytes($lazyData) > self::MaxDataBytes,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private static function bytes(array $data): int
+    {
+        return strlen((string) json_encode($data));
     }
 
     /**

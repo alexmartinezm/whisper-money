@@ -546,7 +546,8 @@ describe('useUserWidgetsGate', () => {
 
         // findByRole throws when the button never says so.
         await screen.findByRole('button', { name: 'Months: 12 frozen' });
-        expect(load).toHaveBeenCalledWith('year', { from: '2025-12-01' });
+        // From the user's click on the widget: the host may retry a failure.
+        expect(load).toHaveBeenCalledWith('year', { from: '2025-12-01' }, true);
         vi.unstubAllGlobals();
     });
 

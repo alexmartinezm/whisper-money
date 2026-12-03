@@ -165,6 +165,28 @@ describe('writing it from the dashboard', function () {
         'slashes, unescaped' => ['/', 1],
     ]);
 
+    it('weighs a number as PHP writes it, within the margin the SDK counts', function () {
+        $user = User::factory()->onboarded()->create();
+        Feature::for($user)->activate(CustomDashboards::class);
+        $widget = WidgetDefinition::factory()->for($user)->declaringState([
+            'n' => ['type' => 'array', 'of' => 'number', 'default' => []],
+        ])->create();
+        // The list as JavaScript writes it: 1e21 is 1e+21 there, 1.0e+21 here.
+        $write = fn (int $ones) => $this->actingAs($user)->call(
+            'PATCH',
+            route('widgets.state.update', $widget),
+            server: ['CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json'],
+            content: '{"key":"n","value":[1e+21'.str_repeat(',1', $ones).']}',
+        );
+
+        // The most the SDK takes (state.test.tsx): 16,381 bytes in JavaScript, 16,383 here.
+        $write(8184)->assertOk();
+        // One more fits in JavaScript's 16,383 bytes but not in PHP's 16,385: the SDK refuses it too.
+        $write(8185)->assertUnprocessable()->assertJsonValidationErrors('value');
+
+        expect(WidgetStateSchema::bytes(['n' => [1e21, ...array_fill(0, 8184, 1)]]))->toBe(WidgetStateSchema::MaxBytes - 1);
+    });
+
     it('refuses text that is not UTF-8, which JSON cannot weigh or keep', function (string $key, mixed $value) {
         $widget = rentWidget();
 

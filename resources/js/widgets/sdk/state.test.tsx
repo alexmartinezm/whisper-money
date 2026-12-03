@@ -324,6 +324,45 @@ describe('useWidgetState', () => {
         },
     );
 
+    it('weighs a number the server writes longer at its longest, so what it takes the server takes', () => {
+        // {"n":[1e+21,1,1,…]}: JavaScript writes 1e21 in 5 bytes, PHP as
+        // 1.0e+21 in 7; WidgetStateTest sends the same lists to the server.
+        const withOnes = (ones: number) => [
+            1e21,
+            ...Array.from({ length: ones }, () => 1),
+        ];
+
+        expect(stateBytes('n', withOnes(8184))).toBe(MAX_STATE_BYTES);
+        expect(readStateValue(withOnes(8184), [], 'n')).not.toBe(REFUSED);
+        // 16,383 bytes as JavaScript writes it, 16,385 as the server does.
+        expect(JSON.stringify({ n: withOnes(8185) }).length).toBeLessThan(
+            MAX_STATE_BYTES,
+        );
+        expect(readStateValue(withOnes(8185), [], 'n')).toBe(REFUSED);
+
+        // The same margin for a tiny number (1e-7, 1.0e-7 in PHP) and an
+        // integer past PHP's int range; none for an ordinary one.
+        expect(stateBytes('n', 1e-7)).toBe('{"n":1e-7}'.length + 3);
+        expect(stateBytes('n', 2 ** 63)).toBe(`{"n":${2 ** 63}}`.length + 3);
+        expect(stateBytes('n', { a: 0.5, b: -12 })).toBe(
+            '{"n":{"a":0.5,"b":-12}}'.length,
+        );
+    });
+
+    it('keeps -0 as 0, as it is sent and as the server keeps it, up to the last byte', () => {
+        // {"n":[0,1,1,…]}: 9 bytes, then 2 for each ",1".
+        const withOnes = (ones: number) => [
+            -0,
+            ...Array.from({ length: ones }, () => 1),
+        ];
+        const copy = readStateValue(withOnes(8187), [], 'n') as number[];
+
+        expect(stateBytes('n', copy)).toBe(MAX_STATE_BYTES - 1);
+        expect(Object.is(copy[0], 0)).toBe(true);
+        expect(readStateValue(withOnes(8188), [], 'n')).toBe(REFUSED);
+        expect(Object.is(readStateValue(-0, 1), 0)).toBe(true);
+    });
+
     it('refuses text with a lone surrogate, which is no UTF-8 the server keeps', () => {
         expect(readStateValue('a\uD800', '')).toBe(REFUSED);
         expect(readStateValue(['\uDC00b'], [])).toBe(REFUSED);
