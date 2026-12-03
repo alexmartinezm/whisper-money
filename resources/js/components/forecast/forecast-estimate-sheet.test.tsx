@@ -27,6 +27,7 @@ vi.mock(
 vi.mock('@/lib/forecast/edits', () => ({
     accountMonths: () => [],
     estimateDeltas: () => ({}),
+    estimateKind: () => 'expense',
     impactOn: () => null,
     withEstimateAmounts: (forecast: unknown) => forecast,
     withEstimateDeltas: (input: unknown) => input,
