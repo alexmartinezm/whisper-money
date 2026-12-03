@@ -191,15 +191,17 @@ class ForecastAlertService
     /**
      * The snooze the account's problem is under from an earlier month on, if
      * any: a month that turns short after the user asked to be reminded later
-     * is the same problem, and stays put away with it.
+     * is the same problem, and stays put away with it. A snooze still runs
+     * until the owner's today, as the dashboard reads it (sync adaptation:
+     * upstream compared with the server's date).
      */
-    private function snoozeCovering(ForecastAlertFinding $finding): ?string
+    private function snoozeCovering(ForecastAlertFinding $finding, User $user): ?string
     {
         $until = ForecastAlert::query()
             ->where('account_id', $finding->accountId)
             ->whereNull('resolved_at')
             ->where('month', '<', $finding->month.'-01')
-            ->where('snoozed_until', '>', now()->toDateString())
+            ->where('snoozed_until', '>', $user->localToday()->toDateString())
             ->max('snoozed_until');
 
         return $until === null ? null : (string) $until;
@@ -215,7 +217,7 @@ class ForecastAlertService
                     'space_id' => $spaceId,
                     'level' => $finding->level,
                     'first_seen_at' => $now,
-                    'snoozed_until' => $this->snoozeCovering($finding),
+                    'snoozed_until' => $this->snoozeCovering($finding, $user),
                     ...ForecastAlert::detailsFrom($finding),
                 ],
             );

@@ -40,6 +40,14 @@ function entryAdaptLine(Account $account, string $name, int $amount, string $anc
     ]);
 }
 
+function entryAdaptOwner(string $timezone): User
+{
+    $user = User::factory()->onboarded()->create(['currency_code' => 'EUR', 'timezone' => $timezone]);
+    Feature::for($user)->activate(Forecast::class);
+
+    return $user;
+}
+
 /**
  * The page's props as the client ends up with them, deferred ones loaded.
  *
@@ -109,4 +117,77 @@ describe('encrypted names', function () {
         expect(entryAdaptProps($this->user, 'cashflow')['forecastRestOfMonth']['lines'])
             ->toBe([['name' => 'Unnamed line', 'date' => '2026-11-28', 'amount' => -4000]]);
     });
+});
+
+/*
+ * At 11:30 UTC on 30 November it is already 1 December in Auckland and
+ * still 30 November in Los Angeles: each card follows its owner's day.
+ */
+describe('the owner\'s today', function () {
+    beforeEach(function () {
+        $this->travelTo('2026-11-30 11:30:00');
+    });
+
+    dataset('owners either side of UTC', [
+        'Auckland, already in December' => ['Pacific/Auckland', '2026-12'],
+        'Los Angeles, still in November' => ['America/Los_Angeles', '2026-11'],
+    ]);
+
+    it('shows the warning from the owner\'s month on', function (string $timezone, string $month) {
+        $user = entryAdaptOwner($timezone);
+        $account = entryAdaptAccount($user, 'Checking', 100000);
+        foreach (['2026-11', '2027-01'] as $alertMonth) {
+            ForecastAlert::factory()->create(['user_id' => $user->id, 'account_id' => $account->id, 'month' => $alertMonth.'-01']);
+        }
+
+        // November is past for Auckland: its first month left short is January.
+        expect(entryAdaptProps($user, 'dashboard')['forecastAlert']['month'])->toBe($month === '2026-12' ? '2027-01' : '2026-11');
+    })->with('owners either side of UTC');
+
+    it('offers and takes a reminder only while its day is still ahead of the owner', function (string $timezone, string $month) {
+        $user = entryAdaptOwner($timezone);
+        $alert = ForecastAlert::factory()->create(['user_id' => $user->id, 'account_id' => entryAdaptAccount($user, 'Checking', 100000)->id, 'month' => '2027-01-01']);
+        $due = $month === '2026-12';
+
+        expect(entryAdaptProps($user, 'dashboard')['forecastAlert']['remindOn'])->toBe($due ? null : '2026-12-01');
+
+        $this->actingAs($user)->post(route('forecast.alerts.snooze', $alert))->assertStatus($due ? 422 : 204);
+
+        expect($alert->fresh()->snoozed_until?->toDateString())->toBe($due ? null : '2026-12-01');
+    })->with('owners either side of UTC');
+
+    it('brings a snoozed warning back on the owner\'s day', function (string $timezone, string $month) {
+        $user = entryAdaptOwner($timezone);
+        ForecastAlert::factory()->create(['user_id' => $user->id, 'account_id' => entryAdaptAccount($user, 'Checking', 100000)->id, 'month' => '2027-01-01', 'snoozed_until' => '2026-12-01']);
+
+        // Back from 1 December on in Auckland; still put away in Los Angeles.
+        expect(entryAdaptProps($user, 'dashboard')['forecastAlert']['month'] ?? null)->toBe($month === '2026-12' ? '2027-01' : null);
+    })->with('owners either side of UTC');
+
+    it('puts a month that turns short away with a snooze only while it runs for the owner', function (string $timezone, string $month) {
+        $user = entryAdaptOwner($timezone);
+        $account = entryAdaptAccount($user, 'Checking', 100000);
+        entryAdaptLine($account, 'Salary', 300000, '2026-01-01');
+        entryAdaptLine($account, 'Rent', -190000, '2026-01-05');
+        entryAdaptLine($account, 'Car insurance', -700000, '2026-04-10', ForecastFrequency::Yearly);
+        entryAdaptLine($account, 'Property tax', -900000, '2026-05-20', ForecastFrequency::Yearly);
+        // April was put away until 1 December, before May turned short.
+        ForecastAlert::factory()->create(['user_id' => $user->id, 'account_id' => $account->id, 'month' => '2027-04-01', 'snoozed_until' => '2026-12-01']);
+
+        app(ForecastAlertService::class)->refresh($user);
+
+        expect(ForecastAlert::query()->where('month', '2027-05-01')->sole()->snoozed_until?->toDateString())
+            ->toBe($month === '2026-12' ? null : '2026-12-01');
+    })->with('owners either side of UTC');
+
+    it('forecasts the rest of the owner\'s month', function (string $timezone, string $month) {
+        $user = entryAdaptOwner($timezone);
+        $account = entryAdaptAccount($user, 'Checking', 100000);
+        entryAdaptLine($account, 'Phone', -3000, '2026-01-30');
+
+        $rest = entryAdaptProps($user, 'cashflow')['forecastRestOfMonth'];
+
+        expect($rest['month'])->toBe($month)
+            ->and($rest['lines'])->toBe([['name' => 'Phone', 'date' => $month.'-30', 'amount' => -3000]]);
+    })->with('owners either side of UTC');
 });
