@@ -351,9 +351,11 @@ class TransactionSyncService {
 
             return response.data.duplicates;
         } catch (error) {
+            // Console output lands in Sentry breadcrumbs, and an axios error
+            // carries the rows it sent: only the message goes.
             console.warn(
                 'Duplicate check failed, assuming no duplicates:',
-                error,
+                error instanceof Error ? error.message : 'unknown error',
             );
             return transactions.map(() => false);
         }

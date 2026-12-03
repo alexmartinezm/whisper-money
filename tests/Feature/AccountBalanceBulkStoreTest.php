@@ -4,7 +4,9 @@ use App\Enums\AccountType;
 use App\Models\Account;
 use App\Models\AccountBalance;
 use App\Models\Import;
+use App\Models\Space;
 use App\Models\User;
+use Illuminate\Support\Str;
 
 use function Pest\Laravel\actingAs;
 
@@ -126,6 +128,23 @@ it('refuses another user account without writing anything', function () {
     $account = Account::factory()->create(['type' => AccountType::Checking]);
 
     actingAs($user)->postJson(bulkBalancesUrl($account), [
+        'balances' => [['balance_date' => '2026-01-01', 'balance' => 1000]],
+    ])->assertForbidden();
+
+    expect(AccountBalance::query()->count())->toBe(0);
+});
+
+it('refuses another member of the owner\'s shared space without writing anything', function () {
+    $owner = User::factory()->create();
+    $member = User::factory()->create();
+    $space = Space::factory()->create(['owner_id' => $owner->id, 'personal' => false]);
+    $space->members()->attach($member->id, ['id' => (string) Str::uuid(), 'role' => 'member']);
+    $account = Account::factory()->for($owner)->create([
+        'space_id' => $space->id,
+        'type' => AccountType::Checking,
+    ]);
+
+    actingAs($member)->postJson(bulkBalancesUrl($account), [
         'balances' => [['balance_date' => '2026-01-01', 'balance' => 1000]],
     ])->assertForbidden();
 

@@ -512,4 +512,29 @@ describe('transactionSyncService external ids', () => {
             },
         );
     });
+
+    it('logs only the message when the duplicate check fails, never the rows it sent', async () => {
+        const failure = Object.assign(new Error('Request failed'), {
+            config: { data: '{"description":"Coffee","amount":-100}' },
+        });
+        axiosMock.post.mockRejectedValueOnce(failure);
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        const flags = await transactionSyncService.checkDuplicates('a1', [
+            {
+                transaction_date: '2026-03-02',
+                amount: -100,
+                description: 'Coffee',
+                external_id: 'tr-1',
+            },
+        ]);
+
+        expect(flags).toEqual([false]);
+        expect(warn).toHaveBeenCalledWith(
+            'Duplicate check failed, assuming no duplicates:',
+            'Request failed',
+        );
+        expect(warn.mock.calls.flat()).not.toContain(failure);
+        warn.mockRestore();
+    });
 });
