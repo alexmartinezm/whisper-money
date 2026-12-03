@@ -315,6 +315,7 @@ describe('the forecast page', () => {
                         name: '',
                         type: 'checking',
                         currencyCode: 'EUR',
+                        projectionOnly: false,
                         hasAlert: false,
                     },
                     {
@@ -322,6 +323,7 @@ describe('the forecast page', () => {
                         name: 'Savings',
                         type: 'savings',
                         currencyCode: 'EUR',
+                        projectionOnly: false,
                         hasAlert: false,
                     },
                 ],
