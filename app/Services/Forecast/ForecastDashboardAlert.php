@@ -30,7 +30,7 @@ class ForecastDashboardAlert
     {
         $today = $user->localToday();
         $alert = $this->visible($user, $today)
-            ->with('account:id,name,currency_code')
+            ->with('account:id,name,name_iv,currency_code')
             ->orderBy('month')
             ->orderBy('first_seen_at')
             ->first();
@@ -42,12 +42,13 @@ class ForecastDashboardAlert
         return [
             'id' => $alert->id,
             'accountId' => $alert->account_id,
-            'accountName' => $alert->account->name,
+            // Empty while it is encrypted on the device: the card labels it (sync adaptation).
+            'accountName' => $alert->account->readableName(),
             'currencyCode' => $alert->account->currency_code,
             'month' => $alert->month->format('Y-m'),
             'lowestBalance' => $alert->lowest_balance,
             'lowestOn' => $alert->lowest_on?->toDateString(),
-            'causes' => $alert->causes ?? [],
+            'causes' => ForecastAlertCauses::labelled($alert->causes ?? []),
             'remindOn' => self::remindOn($alert, $today)?->toDateString(),
         ];
     }

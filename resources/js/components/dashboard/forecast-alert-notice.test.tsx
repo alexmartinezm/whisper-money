@@ -59,6 +59,14 @@ describe('ForecastAlertNotice', () => {
         ).toBeInTheDocument();
     });
 
+    it('names an account whose name is still encrypted with a label (sync adaptation)', () => {
+        renderNotice(alert({ accountName: '' }));
+
+        expect(
+            screen.getByText('April looks tight in your Encrypted account'),
+        ).toBeInTheDocument();
+    });
+
     it('leaves the causes out when there are none', () => {
         renderNotice(alert({ causes: [] }));
 

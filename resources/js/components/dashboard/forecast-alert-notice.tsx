@@ -4,7 +4,12 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
-import { dayOf, listOf, monthLongName } from '@/lib/forecast/format';
+import {
+    accountLabel,
+    dayOf,
+    listOf,
+    monthLongName,
+} from '@/lib/forecast/format';
 import { type ForecastDashboardAlertData } from '@/types/forecast-entry';
 import { __ } from '@/utils/i18n';
 import { Link, useHttp } from '@inertiajs/react';
@@ -86,7 +91,7 @@ export function ForecastAlertNotice({
                             month: sentenceCase(
                                 monthLongName(alert.month, locale),
                             ),
-                            account: alert.accountName,
+                            account: accountLabel(alert.accountName),
                         })}
                     </AlertTitle>
                     <AlertDescription className="text-sm text-pretty text-destructive">

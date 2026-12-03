@@ -175,6 +175,15 @@ class ForecastItem extends Model
      */
     public function displayName(): string
     {
-        return $this->name !== '' ? $this->name : __('Unnamed line');
+        return self::labelFor((string) $this->name);
+    }
+
+    /**
+     * A stored line name as the page shows it, for a name read without its
+     * line (the causes a forecast alert keeps).
+     */
+    public static function labelFor(string $name): string
+    {
+        return $name !== '' ? $name : __('Unnamed line');
     }
 }

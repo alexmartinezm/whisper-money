@@ -3,6 +3,7 @@
 namespace App\Services\Forecast;
 
 use App\Enums\ForecastFrequency;
+use App\Models\ForecastItem;
 use App\Services\Forecast\Data\ForecastPlan;
 use App\Services\Forecast\Data\Occurrence;
 
@@ -37,5 +38,20 @@ class ForecastAlertCauses
             ->map(fn (Occurrence $occurrence): array => ['name' => (string) $items->get($occurrence->itemId)?->name, 'amount' => -$occurrence->amount])
             ->values()
             ->all();
+    }
+
+    /**
+     * The causes as a page shows them (sync adaptation). A line confirmed
+     * from charges whose description is still encrypted on the device is
+     * stored with no name, never the ciphertext; it reads with a label,
+     * given here, on the request, in the reader's language, rather than
+     * stored in the language of the hourly run.
+     *
+     * @param  list<array{name: string, amount: int}>  $causes
+     * @return list<array{name: string, amount: int}>
+     */
+    public static function labelled(array $causes): array
+    {
+        return array_map(fn (array $cause): array => ['name' => ForecastItem::labelFor($cause['name']), 'amount' => $cause['amount']], $causes);
     }
 }

@@ -99,7 +99,7 @@ class ForecastPresenter
                 'past' => $this->pastMonths->forAccount($user, $spaceId, $account, $today, self::PAST_MONTHS),
                 'alert' => [
                     ...$alert,
-                    'causes' => $this->causes->for($context->plan, $account->id, $alert['month']),
+                    'causes' => ForecastAlertCauses::labelled($this->causes->for($context->plan, $account->id, $alert['month'])),
                     'transfer' => $this->transfers->suggest($account, $visible, $included, $context->projected, $context->thresholds, $today),
                 ],
                 'kpis' => $this->kpis($visible, $context->projectionAccount($account->id)->openingBalance),

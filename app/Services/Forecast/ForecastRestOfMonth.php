@@ -127,14 +127,15 @@ class ForecastRestOfMonth
      */
     private function lines(ForecastPlan $plan, array $pending, array $selected): array
     {
-        $names = $plan->items->pluck('name', 'id');
+        $items = $plan->items->keyBy('id');
         $lines = [];
 
         foreach ($pending as $occurrence) {
             $amount = self::effectOn($occurrence, $selected);
 
             if ($amount !== 0) {
-                $lines[] = ['name' => (string) $names->get($occurrence->itemId), 'date' => $occurrence->date, 'amount' => $amount];
+                // A line with no readable name reads with a label (sync adaptation).
+                $lines[] = ['name' => (string) $items->get($occurrence->itemId)?->displayName(), 'date' => $occurrence->date, 'amount' => $amount];
             }
         }
 
