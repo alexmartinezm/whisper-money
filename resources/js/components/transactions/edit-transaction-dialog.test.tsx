@@ -991,6 +991,49 @@ describe('EditTransactionDialog', () => {
         expect(payload).not.toHaveProperty('amount');
     });
 
+    it('keeps an archived label the transaction already carries when editing', async () => {
+        const transaction = {
+            ...manualTransaction,
+            id: 'tx-labelled',
+            label_ids: ['label-1', 'label-2'],
+        } as DecryptedTransaction;
+
+        render(
+            <EditTransactionDialog
+                transaction={transaction}
+                categories={[]}
+                accounts={[checkingAccount]}
+                banks={[]}
+                labels={
+                    [
+                        { id: 'label-1', name: 'Home', archived_at: null },
+                        {
+                            id: 'label-2',
+                            name: 'Old flat',
+                            archived_at: '2026-02-01T00:00:00Z',
+                        },
+                    ] as Label[]
+                }
+                open
+                onOpenChange={vi.fn()}
+                onSuccess={vi.fn()}
+                mode="edit"
+            />,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+        await waitFor(() =>
+            expect(transactionSyncService.update).toHaveBeenCalledOnce(),
+        );
+
+        // Only a copy leaves archived labels behind: an edit that dropped
+        // them would take the label off for good.
+        expect(
+            vi.mocked(transactionSyncService.update).mock.calls[0][1],
+        ).toMatchObject({ label_ids: ['label-1', 'label-2'] });
+    });
+
     it('uses the authoritative update response for the visible transaction state', async () => {
         const onSuccess = vi.fn();
         vi.mocked(transactionSyncService.update).mockResolvedValueOnce({
