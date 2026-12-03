@@ -1,4 +1,5 @@
 import { AmountDisplay } from '@/components/ui/amount-display';
+import { EmptyState, EmptyStateDescription } from '@/components/ui/empty-state';
 import { Progress } from '@/components/ui/progress';
 import type {
     BudgetStatus,
@@ -200,12 +201,15 @@ export function BudgetOverviewCard({ budgetSummary, currencyCode }: Props) {
                     />
                 </div>
             ) : (
-                <div
+                <EmptyState
+                    size="inline"
                     data-testid="budget-overview-monthly-empty"
-                    className="rounded-xl bg-muted/50 p-4 text-sm text-muted-foreground sm:p-5"
+                    className="rounded-xl bg-muted/50 p-4 sm:p-5"
                 >
-                    {__('No active monthly budgets')}
-                </div>
+                    <EmptyStateDescription>
+                        {__('No active monthly budgets')}
+                    </EmptyStateDescription>
+                </EmptyState>
             )}
 
             {(quarterlySummary || yearlySummary) && (

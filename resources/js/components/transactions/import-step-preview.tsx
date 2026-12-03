@@ -9,6 +9,7 @@ import {
     CollapsibleContent,
     CollapsibleTrigger,
 } from '@/components/ui/collapsible';
+import { EmptyState, EmptyStateDescription } from '@/components/ui/empty-state';
 import {
     Table,
     TableBody,
@@ -183,9 +184,13 @@ export function ImportStepPreview({
                             <TableRow>
                                 <TableCell
                                     colSpan={hasBalances ? 6 : 5}
-                                    className="text-center text-muted-foreground"
+                                    className="p-0 whitespace-normal"
                                 >
-                                    No valid transactions found
+                                    <EmptyState size="inline">
+                                        <EmptyStateDescription>
+                                            No valid transactions found
+                                        </EmptyStateDescription>
+                                    </EmptyState>
                                 </TableCell>
                             </TableRow>
                         ) : (

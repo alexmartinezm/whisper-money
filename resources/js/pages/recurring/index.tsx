@@ -11,6 +11,12 @@ import { RecurringSeriesRow } from '@/components/recurring/recurring-series-row'
 import { RecurringSummaryCards } from '@/components/recurring/recurring-summary-cards';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import {
+    EmptyState,
+    EmptyStateDescription,
+    EmptyStateHeader,
+    EmptyStateTitle,
+} from '@/components/ui/empty-state';
 import { Spinner } from '@/components/ui/spinner';
 import AppSidebarLayout from '@/layouts/app/app-sidebar-layout';
 import { getCsrfToken } from '@/lib/csrf';
@@ -182,18 +188,18 @@ export default function RecurringIndex({
                 </div>
 
                 {series.length === 0 ? (
-                    <Card>
-                        <CardContent className="flex flex-col items-center gap-2 p-10 text-center">
-                            <p className="font-medium">
+                    <EmptyState className="p-10">
+                        <EmptyStateHeader>
+                            <EmptyStateTitle>
                                 {__('No recurring charges yet')}
-                            </p>
-                            <p className="max-w-md text-sm text-muted-foreground">
+                            </EmptyStateTitle>
+                            <EmptyStateDescription>
                                 {__(
                                     'A charge needs to appear at least three times on a steady cadence before it shows up here.',
                                 )}
-                            </p>
-                        </CardContent>
-                    </Card>
+                            </EmptyStateDescription>
+                        </EmptyStateHeader>
+                    </EmptyState>
                 ) : (
                     <>
                         <RecurringSummaryCards summary={summary} />

@@ -9,6 +9,11 @@ import { AmountDisplay } from '@/components/ui/amount-display';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import {
+    EmptyState,
+    EmptyStateContent,
+    EmptyStateDescription,
+} from '@/components/ui/empty-state';
 import { useFormatAmount } from '@/hooks/use-format-amount';
 import AppSidebarLayout from '@/layouts/app/app-sidebar-layout';
 import { type BreadcrumbItem } from '@/types';
@@ -139,18 +144,18 @@ export default function MonthlySummaryPage({
                 </div>
 
                 {summary === null ? (
-                    <Card>
-                        <CardContent className="flex flex-col items-start gap-4 p-6">
-                            <p className="text-sm text-muted-foreground">
-                                {__(
-                                    'This month has not been analysed yet. Nothing is computed until you ask.',
-                                )}
-                            </p>
+                    <EmptyState>
+                        <EmptyStateDescription>
+                            {__(
+                                'This month has not been analysed yet. Nothing is computed until you ask.',
+                            )}
+                        </EmptyStateDescription>
+                        <EmptyStateContent>
                             <Button onClick={generate} disabled={working}>
                                 {__('Analyse this month')}
                             </Button>
-                        </CardContent>
-                    </Card>
+                        </EmptyStateContent>
+                    </EmptyState>
                 ) : (
                     <MonthReport
                         summary={summary}
