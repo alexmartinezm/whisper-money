@@ -4,7 +4,6 @@ namespace App\Http\Middleware;
 
 use App\Enums\AccountType;
 use App\Enums\BankingProvider;
-use App\Features\BrokerImports;
 use App\Features\CustomDashboards;
 use App\Features\RecurringTransactions;
 use App\Features\TransactionSplitting;
@@ -348,7 +347,6 @@ class HandleInertiaRequests extends Middleware
                 'fullImport' => false,
                 'fullImportSettings' => false,
                 'customDashboards' => false,
-                'brokerImports' => false,
             ];
         }
 
@@ -357,7 +355,6 @@ class HandleInertiaRequests extends Middleware
             TransactionSplitting::class,
             RecurringTransactions::class,
             CustomDashboards::class,
-            BrokerImports::class,
         ]);
 
         return [
@@ -372,7 +369,6 @@ class HandleInertiaRequests extends Middleware
             'fullImport' => $user->canUseFullImport(),
             'fullImportSettings' => request()->is('settings', 'settings/*') && $user->canSeeFullImportSettings(),
             'customDashboards' => $features[CustomDashboards::class] !== false,
-            'brokerImports' => $features[BrokerImports::class] !== false,
         ];
     }
 

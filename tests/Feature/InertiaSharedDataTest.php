@@ -1,7 +1,6 @@
 <?php
 
 use App\Enums\BankingConnectionStatus;
-use App\Features\BrokerImports;
 use App\Features\CustomDashboards;
 use App\Features\TransactionSplitting;
 use App\Jobs\PurgeResidualEncryptionArtifactsJob;
@@ -110,7 +109,6 @@ test('shared feature flags do not include coinbase flag', function () {
         'fullImport' => false,
         'fullImportSettings' => false,
         'customDashboards' => false,
-        'brokerImports' => false,
     ]);
 });
 
@@ -390,24 +388,12 @@ test('guests never get AI import mapping', function () {
     $response->assertInertia(fn (Assert $page) => $page->where('aiImportMappingEnabled', false));
 });
 
-test('shared feature flags reflect the broker imports flag per user', function (bool $active) {
+test('shared feature flags no longer carry the broker imports flag', function () {
     $user = User::factory()->onboarded()->create();
-
-    if ($active) {
-        Feature::for($user)->activate(BrokerImports::class);
-    }
 
     actingAs($user)->withoutVite()->get(route('dashboard'))
         ->assertInertia(fn (Assert $page) => $page
-            ->where('features.brokerImports', $active)
-        );
-})->with(['active' => true, 'inactive' => false]);
-
-test('guests never get the broker imports flag, even with the null scope active', function () {
-    Feature::for(null)->activate(BrokerImports::class);
-
-    $this->withoutVite()->get(route('home'))
-        ->assertInertia(fn (Assert $page) => $page
-            ->where('features.brokerImports', false)
+            ->has('features.cashflow')
+            ->missing('features.brokerImports')
         );
 });

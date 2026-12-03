@@ -62,6 +62,13 @@ vi.mock('@/lib/file-parser', async (importOriginal) => ({
     })),
 }));
 
+// Every picked file is first checked for MyInvestor's orders list, through the
+// same reader; that check has its own tests (import-balances-drawer-broker),
+// and here it would take the parsed file each test queues for the mapping.
+vi.mock('@/lib/broker-imports/myinvestor-orders', () => ({
+    isMyInvestorOrdersFile: vi.fn(async () => false),
+}));
+
 vi.mock('@/lib/ai-import-mapping', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/lib/ai-import-mapping')>()),
     fetchColumnSuggestions,

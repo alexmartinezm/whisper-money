@@ -15,11 +15,12 @@ it('can open import transactions drawer', function () {
 
     $page->assertSee('Transactions')
         ->click('button[aria-label="Import transactions"]')
-        ->assertSee('No accounts found')
+        ->assertSee("Upload the file and we'll create it")
+        ->assertDontSee('No accounts found')
         ->assertNoJavascriptErrors();
 });
 
-it('shows no accounts message when none exist', function () {
+it('offers to import without an account when none exist', function () {
     $user = User::factory()->onboarded()->create();
     Category::factory()->create(['user_id' => $user->id]);
 
@@ -29,7 +30,8 @@ it('shows no accounts message when none exist', function () {
 
     $page->assertSee('Transactions')
         ->click('button[aria-label="Import transactions"]')
-        ->assertSee('No accounts found')
+        ->assertSee("Upload the file and we'll create it")
+        ->assertDontSee('No accounts found')
         ->assertNoJavascriptErrors();
 });
 
@@ -43,8 +45,9 @@ it('can select account for import', function () {
 
     $page->assertSee('Transactions')
         ->click('button[aria-label="Import transactions"]')
-        // Test that drawer opens and shows appropriate message
-        ->assertSee('No accounts found')
+        // Test that drawer opens and offers the way on without an account
+        ->assertSee("Upload the file and we'll create it")
+        ->assertDontSee('No accounts found')
         ->assertNoJavascriptErrors();
 });
 
@@ -58,8 +61,9 @@ it('can upload a CSV file for import', function () {
 
     $page->assertSee('Transactions')
         ->click('button[aria-label="Import transactions"]')
-        // Test that drawer opens properly (shows no accounts state)
-        ->assertSee('No accounts found')
+        // Test that drawer opens properly (offers the way on without an account)
+        ->assertSee("Upload the file and we'll create it")
+        ->assertDontSee('No accounts found')
         ->assertNoJavascriptErrors();
 });
 
@@ -73,8 +77,9 @@ it('can complete full import flow', function () {
 
     $page->assertSee('Transactions')
         ->click('button[aria-label="Import transactions"]')
-        // Test that import drawer opens (shows no accounts state)
-        ->assertSee('No accounts found')
+        // Test that import drawer opens (offers the way on without an account)
+        ->assertSee("Upload the file and we'll create it")
+        ->assertDontSee('No accounts found')
         ->assertNoJavascriptErrors();
 });
 
@@ -89,7 +94,8 @@ it('shows column mapping step after file upload', function () {
     $page->assertSee('Transactions')
         ->click('button[aria-label="Import transactions"]')
         // Test that import drawer opens
-        ->assertSee('No accounts found')
+        ->assertSee("Upload the file and we'll create it")
+        ->assertDontSee('No accounts found')
         ->assertNoJavascriptErrors();
 });
 
@@ -104,7 +110,8 @@ it('can navigate back through import steps', function () {
     $page->assertSee('Transactions')
         ->click('button[aria-label="Import transactions"]')
         // Test that import drawer opens
-        ->assertSee('No accounts found')
+        ->assertSee("Upload the file and we'll create it")
+        ->assertDontSee('No accounts found')
         ->assertNoJavascriptErrors();
 });
 
@@ -119,6 +126,7 @@ it('applies automation rules when importing transactions', function () {
     $page->assertSee('Transactions')
         ->click('button[aria-label="Import transactions"]')
         // Test that import drawer opens
-        ->assertSee('No accounts found')
+        ->assertSee("Upload the file and we'll create it")
+        ->assertDontSee('No accounts found')
         ->assertNoJavascriptErrors();
 });

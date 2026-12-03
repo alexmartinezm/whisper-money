@@ -134,8 +134,7 @@ export function ImportTransactionsDrawer({
     onImportComplete,
     autoSelectSingleAccount = false,
 }: ImportTransactionsDrawerProps) {
-    const { locale, features } = usePage<SharedData>().props;
-    const brokerImportsEnabled = features?.brokerImports === true;
+    const { locale } = usePage<SharedData>().props;
     const [isImporting, setIsImporting] = useState(false);
     // A file that only writes balances has no rows to count through.
     const [isSavingBalances, setIsSavingBalances] = useState(false);
@@ -148,8 +147,7 @@ export function ImportTransactionsDrawer({
     const [selectedAccount, setSelectedAccount] = useState<Account | null>(
         null,
     );
-    // A recognised broker file, imported through its own step. Only ever set
-    // with the broker imports flag on.
+    // A recognised broker file, imported through its own step.
     const [broker, setBroker] = useState<BrokerImport | null>(null);
     // MyInvestor's orders list was picked: it cannot be imported, so the
     // upload step says which file to download instead.
@@ -426,7 +424,7 @@ export function ImportTransactionsDrawer({
             return;
         }
 
-        if (brokerImportsEnabled && (await handleBrokerFile(file))) {
+        if (await handleBrokerFile(file)) {
             return;
         }
 
@@ -906,11 +904,7 @@ export function ImportTransactionsDrawer({
                         }}
                         autoSelectSingleAccount={autoSelectSingleAccount}
                         onAutoSelect={handleSingleAccountAutoSelect}
-                        onImportWithoutAccount={
-                            brokerImportsEnabled
-                                ? handleImportWithoutAccount
-                                : undefined
-                        }
+                        onImportWithoutAccount={handleImportWithoutAccount}
                     />
                 );
 
