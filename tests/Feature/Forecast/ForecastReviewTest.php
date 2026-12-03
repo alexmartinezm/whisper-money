@@ -16,6 +16,7 @@ use App\Models\ForecastMatch;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\Forecast\ForecastCalendar;
+use App\Services\Forecast\ForecastDailySpend;
 use App\Services\Forecast\ForecastMatcher;
 use App\Services\Forecast\ForecastPlanBuilder;
 use App\Services\Forecast\ForecastReviewPresenter;
@@ -538,4 +539,47 @@ describe('data encrypted on the device (sync adaptation)', function () {
         expect($row['name'])->toBe('Unnamed line')
             ->and(json_encode($props['forecast']))->not->toContain('cipher');
     });
+});
+
+/*
+ * The review's dates are the owner's (sync adaptation): a payment typed in
+ * for the month in progress starts today, and the day-to-day spend speaks of
+ * next month, both on the owner's clock, at a moment when it is another day
+ * and another month in UTC.
+ */
+describe('the owner\'s today (sync adaptation)', function () {
+    it('starts a payment typed in on the owner\'s today', function (string $timezone, string $now, string $currentMonthStart, string $passedMonthStart) {
+        $this->user->update(['timezone' => $timezone]);
+        $this->travelTo($now);
+
+        postReview($this->user, ['manual' => [
+            ['name' => 'This month', 'amount' => -10000, 'month' => (int) substr($currentMonthStart, 5, 2), 'accountId' => $this->checking->id, 'frequency' => 'once'],
+            ['name' => 'UTC month', 'amount' => -10000, 'month' => (int) substr($passedMonthStart, 5, 2), 'accountId' => $this->checking->id, 'frequency' => 'yearly'],
+        ]])->assertSessionHasNoErrors();
+
+        $lines = ForecastItem::query()->get()->keyBy('name');
+
+        expect($lines['This month']->anchor_date->toDateString())->toBe($currentMonthStart)
+            ->and($lines['UTC month']->anchor_date->toDateString())->toBe($passedMonthStart);
+    })->with([
+        // 30 Nov in UTC, 1 Dec in Auckland: November is gone, so it comes next year.
+        'ahead of UTC' => ['Pacific/Auckland', '2026-11-30 12:00:00', '2026-12-01', '2027-11-01'],
+        // 1 Dec in UTC, still 30 Nov in Los Angeles: December has not come yet.
+        'behind UTC' => ['America/Los_Angeles', '2026-12-01 05:00:00', '2026-11-30', '2026-12-01'],
+    ]);
+
+    it('works out the review on the owner\'s today', function (string $timezone, string $now, string $today) {
+        $this->user->update(['timezone' => $timezone]);
+        $this->travelTo($now);
+        $this->mock(ForecastDailySpend::class)
+            ->shouldReceive('for')
+            ->once()
+            ->withArgs(fn (User $user, string $spaceId, string $given): bool => $given === $today)
+            ->andReturn(['currencyCode' => 'EUR', 'budgets' => [], 'median' => null, 'unusableBudgets' => []]);
+
+        expect(reviewData($this->user->fresh())['dailySpend']['currencyCode'])->toBe('EUR');
+    })->with([
+        'ahead of UTC' => ['Pacific/Auckland', '2026-11-30 12:00:00', '2026-12-01'],
+        'behind UTC' => ['America/Los_Angeles', '2026-12-01 05:00:00', '2026-11-30'],
+    ]);
 });
