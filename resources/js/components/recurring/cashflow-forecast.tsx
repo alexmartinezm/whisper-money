@@ -159,10 +159,7 @@ export function CashflowForecastCard({ forecast }: Props) {
 
                     {dip && (
                         <div
-                            // In dark mode `--destructive` is the darker of the
-                            // pair, so red text on a red tint loses contrast;
-                            // the foreground token is the lighter one there.
-                            className="flex items-start gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive dark:bg-destructive/20 dark:text-destructive-foreground"
+                            className="flex items-start gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive"
                             role="alert"
                         >
                             <TriangleAlert className="mt-0.5 size-4 shrink-0" />

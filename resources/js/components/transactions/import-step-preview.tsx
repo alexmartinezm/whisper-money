@@ -123,7 +123,7 @@ export function ImportStepPreview({
                     <p className="text-sm text-muted-foreground">
                         {__('Selected')}
                     </p>
-                    <p className="text-2xl font-bold text-green-600 dark:text-green-400">
+                    <p className="text-2xl font-bold text-success">
                         {stats.selectedCount}
                     </p>
                 </div>
@@ -131,15 +131,15 @@ export function ImportStepPreview({
                     <p className="text-sm text-muted-foreground">
                         {__('Duplicates')}
                     </p>
-                    <p className="text-2xl font-bold text-amber-600 dark:text-amber-400">
+                    <p className="text-2xl font-bold text-warning">
                         {stats.duplicateCount}
                     </p>
                 </div>
             </div>
 
             {stats.selectableCount === 0 && stats.duplicateCount > 0 && (
-                <div className="rounded-lg border border-amber-500/20 bg-amber-500/10 p-4">
-                    <p className="text-sm text-amber-700 dark:text-amber-300">
+                <div className="rounded-lg border border-warning/20 bg-warning/10 p-4">
+                    <p className="text-sm text-warning">
                         {__(
                             'All transactions appear to be duplicates. No new transactions will be imported.',
                         )}
@@ -228,7 +228,7 @@ export function ImportStepPreview({
                                         ) : (
                                             <Badge
                                                 variant="secondary"
-                                                className="bg-green-50 text-green-600 dark:bg-green-900 dark:text-green-600"
+                                                className="bg-success/10 text-success"
                                             >
                                                 {__('New')}
                                             </Badge>

@@ -137,7 +137,7 @@ export default function UnlockMessageDialog({
                             />
 
                             {isDemoAccount && demoEncryptionKey && (
-                                <p className="text-sm text-red-600 dark:text-red-400">
+                                <p className="text-sm text-warning">
                                     <span>
                                         {__('Demo encryption password:')}
                                     </span>

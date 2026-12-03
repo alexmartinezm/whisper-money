@@ -79,7 +79,7 @@ export function TransactionRemoveLabelsDialog({
                     <AlertDialogAction
                         onClick={dialog.onConfirm}
                         disabled={!dialog.canConfirm}
-                        className="bg-red-600 hover:bg-red-700"
+                        variant="destructive"
                         data-testid="confirm-remove-all-labels"
                     >
                         {__('Remove all labels')}
