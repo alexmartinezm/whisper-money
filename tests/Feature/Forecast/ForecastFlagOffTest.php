@@ -18,11 +18,13 @@ use App\Models\ForecastItem;
 use App\Models\ForecastItemOverride;
 use App\Models\ForecastItemVersion;
 use App\Models\ForecastMatch;
+use App\Models\ForecastRecurringDrop;
 use App\Models\ForecastSnapshot;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\Forecast\ForecastAudience;
 use App\Services\Forecast\ForecastCalendar;
+use App\Services\Forecast\RecurringCharges;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Events\CallQueuedListener;
 use Illuminate\Support\Collection;
@@ -121,6 +123,7 @@ function forecastFlagOffWrites(): array
         'matches' => ForecastMatch::query()->count(),
         'alerts' => ForecastAlert::query()->orderBy('id')->get(['id', 'snoozed_until', 'resolved_at'])->toArray(),
         'dismissals' => ForecastDismissal::query()->count(),
+        'drops' => ForecastRecurringDrop::query()->orderBy('id')->get(['id', 'reduction'])->toArray(),
     ];
 }
 
@@ -425,6 +428,10 @@ describe('every forecast route', function () {
             'forecast.items.drift',
             'forecast.items.store',
             'forecast.items.update',
+            'forecast.recurring-charges.drops.destroy',
+            'forecast.recurring-charges.drops.store',
+            'forecast.recurring-charges.keeps.destroy',
+            'forecast.recurring-charges.keeps.store',
             'forecast.review.store',
             'forecast.spikes.store',
             'forecast.start-over',
@@ -440,7 +447,18 @@ describe('every forecast route', function () {
         $charge = Transaction::withoutEvents(fn () => forecastCharge($account, '2026-11-01', -90000, 'ALQUILER', attributes: ['space_id' => $account->space_id]));
         // An open alert, as one left from when the flag was on would be.
         $alert = ForecastAlert::factory()->create(['user_id' => $user->id, 'account_id' => $account->id, 'month' => '2027-04-01']);
-        $bindings = ['item' => ForecastItem::query()->sole(), 'transaction' => $charge, 'account' => $account, 'alert' => $alert];
+        // A gym paid every month, for the "What you pay every month" card to
+        // drop and keep, and a drop of another charge to undo.
+        foreach (['2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11'] as $month) {
+            Transaction::withoutEvents(fn () => forecastCharge($account, "{$month}-02", -4500, 'GYM', attributes: ['space_id' => $account->space_id, 'creditor_name' => 'Basic Fit']));
+        }
+        $gym = collect(app(RecurringCharges::class)->for($user, $account->space_id))->firstOrFail(fn ($charge): bool => $charge->name === 'Basic Fit');
+        $drop = ForecastRecurringDrop::factory()->create([
+            'user_id' => $user->id,
+            'space_id' => $account->space_id,
+            'forecast_estimate_adjustment_id' => ForecastEstimateAdjustment::factory()->create(['user_id' => $user->id, 'space_id' => $account->space_id, 'account_id' => $account->id]),
+        ]);
+        $bindings = ['item' => ForecastItem::query()->sole(), 'transaction' => $charge, 'account' => $account, 'alert' => $alert, 'drop' => $drop];
         // One body every write takes: each would store something with the flag on.
         $body = [
             'type' => 'expense', 'name' => 'Gifts', 'account_id' => $account->id, 'amount' => 100, 'date' => '2026-12-15',
@@ -448,6 +466,8 @@ describe('every forecast route', function () {
             // The side of an "Other spending" estimate, which has no category.
             'kind' => 'expense',
             'answer' => 'one_off', 'minimum_balance' => 1,
+            // The charge the card drops and keeps.
+            'key' => $gym->key,
             // The review's answers: a yearly payment typed in.
             'lines' => [], 'dismissed' => [],
             'manual' => [['name' => 'IBI', 'amount' => -48000, 'month' => 4, 'accountId' => $account->id, 'frequency' => 'yearly']],

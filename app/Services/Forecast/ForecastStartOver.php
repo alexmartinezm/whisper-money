@@ -12,6 +12,7 @@ use App\Models\ForecastItem;
 use App\Models\ForecastItemOverride;
 use App\Models\ForecastItemVersion;
 use App\Models\ForecastMatch;
+use App\Models\ForecastRecurringDrop;
 use App\Models\ForecastSnapshot;
 use App\Models\Transaction;
 use App\Models\User;
@@ -25,7 +26,9 @@ use Illuminate\Support\Facades\DB;
  * another member of a shared space, or the user's other spaces, keep theirs.
  *
  * This fork has no bell for forecast alerts, so there is no notification
- * row to take away with them (sync adaptation).
+ * row to take away with them (sync adaptation). The charges the user is
+ * dropping go by name, not only through their adjustment's cascade, so the
+ * list stays the whole of what starting over deletes (sync adaptation).
  */
 class ForecastStartOver
 {
@@ -43,7 +46,7 @@ class ForecastStartOver
                 ->whereIn('account_id', Account::withTrashed()->select('id')->where('user_id', $user->id)->where('space_id', $spaceId))
                 ->delete();
 
-            foreach ([ForecastEstimateAdjustment::class, ForecastDismissal::class, ForecastSnapshot::class, ForecastAlert::class] as $model) {
+            foreach ([ForecastRecurringDrop::class, ForecastEstimateAdjustment::class, ForecastDismissal::class, ForecastSnapshot::class, ForecastAlert::class] as $model) {
                 $model::query()->where('user_id', $user->id)->forSpace($spaceId)->delete();
             }
         });

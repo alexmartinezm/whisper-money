@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\AccountType;
+use App\Enums\ForecastSuggestionKind;
 use App\Features\Forecast;
 use App\Models\Account;
 use App\Models\AccountBalance;
@@ -14,10 +15,13 @@ use App\Models\ForecastItem;
 use App\Models\ForecastItemOverride;
 use App\Models\ForecastItemVersion;
 use App\Models\ForecastMatch;
+use App\Models\ForecastRecurringDrop;
 use App\Models\ForecastSnapshot;
 use App\Models\Space;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\Forecast\Data\RecurringCharge;
+use App\Services\Forecast\RecurringCharges;
 use Illuminate\Support\Str;
 use Laravel\Pennant\Feature;
 
@@ -92,6 +96,8 @@ function forecastAuthzWrites(): array
         'settings' => ForecastAccountSetting::query()->count(),
         'exclusions' => ForecastExcludedTransaction::query()->count(),
         'alerts' => ForecastAlert::query()->orderBy('id')->get(['id', 'snoozed_until', 'resolved_at'])->toArray(),
+        'drops' => ForecastRecurringDrop::query()->orderBy('id')->get(['id', 'reduction'])->toArray(),
+        'kept' => ForecastDismissal::query()->where('kind', ForecastSuggestionKind::Kept)->orderBy('id')->pluck('id')->all(),
     ];
 }
 
@@ -314,7 +320,8 @@ it('snoozes the user\'s own alert with the same request', function () {
 /**
  * Gives one source a row in each forecast table its rows above leave empty:
  * a version and an override of its line, a one-off exclusion of its charge,
- * an estimate, a dismissed suggestion, a frozen month and account settings.
+ * an estimate, a charge dropped from it, a dismissed suggestion, a frozen
+ * month and account settings.
  *
  * @param  array{account: Account, line: ForecastItem, transaction: Transaction}  $rows
  */
@@ -326,7 +333,8 @@ function forecastAuthzFillEveryTable(array $rows): void
     ForecastItemVersion::factory()->create(['forecast_item_id' => $rows['line']->id]);
     ForecastItemOverride::factory()->create(['forecast_item_id' => $rows['line']->id]);
     ForecastExcludedTransaction::factory()->create(['transaction_id' => $rows['transaction']->id]);
-    ForecastEstimateAdjustment::factory()->create([...$owned, 'account_id' => $account->id]);
+    $adjustment = ForecastEstimateAdjustment::factory()->create([...$owned, 'account_id' => $account->id]);
+    ForecastRecurringDrop::factory()->create([...$owned, 'forecast_estimate_adjustment_id' => $adjustment->id]);
     ForecastDismissal::factory()->create($owned);
     ForecastSnapshot::factory()->create($owned);
     ForecastAccountSetting::factory()->create(['account_id' => $account->id, 'minimum_balance' => 10_000]);
@@ -353,6 +361,7 @@ function forecastAuthzForecastOf(array $rows): array
         'exclusions' => ForecastExcludedTransaction::query()
             ->whereIn('transaction_id', Transaction::query()->select('id')->where('user_id', $userId)->where('space_id', $spaceId))->count(),
         'adjustments' => $owned(ForecastEstimateAdjustment::class),
+        'drops' => $owned(ForecastRecurringDrop::class),
         'dismissals' => $owned(ForecastDismissal::class),
         'snapshots' => $owned(ForecastSnapshot::class),
         'settings' => ForecastAccountSetting::query()
@@ -373,4 +382,115 @@ it('starts over only the user\'s own forecast in the active space, and keeps som
 
     expect(forecastAuthzForecastOf($this->rows[$whose]))->toBe($theirs)
         ->and(forecastAuthzForecastOf($this->rows['mine']))->each->toBe(0);
+})->with('foreign rows');
+
+/*
+ * The "What you pay every month" card names a charge by its key in the body,
+ * and a drop to undo by id in the URL (sync adaptation). A key is looked up
+ * among the charges the user pays in their active space, on the accounts the
+ * forecast includes, so one of someone else's, of another space or of an
+ * account set aside reads as missing.
+ */
+
+/**
+ * Books a gym the source pays every month on its checking account, and
+ * returns that charge's key, as the source's own card names it.
+ *
+ * @param  array{account: Account, category: Category}  $rows
+ */
+function forecastAuthzCharge(array $rows): string
+{
+    $account = $rows['account'];
+
+    foreach (['2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11'] as $month) {
+        Transaction::withoutEvents(fn () => forecastCharge($account, "{$month}-02", -4500, 'GYM', $rows['category'], ['space_id' => $account->space_id, 'creditor_name' => 'Basic Fit']));
+    }
+
+    $charges = app(RecurringCharges::class)->for(User::query()->findOrFail($account->user_id), $account->space_id);
+
+    return collect($charges)->firstOrFail(fn (RecurringCharge $charge): bool => $charge->name === 'Basic Fit')->key;
+}
+
+dataset('charge endpoints', [
+    'drop it (POST forecast/recurring-charges/drops)' => 'forecast.recurring-charges.drops.store',
+    'keep it (POST forecast/recurring-charges/keeps)' => 'forecast.recurring-charges.keeps.store',
+]);
+
+it('refuses to drop or keep a charge of someone else, or of another space, and writes nothing', function (string $route, string $whose) {
+    $key = forecastAuthzCharge($this->rows[$whose]);
+    $before = forecastAuthzWrites();
+
+    $this->actingAs($this->user)->post(route($route), ['key' => $key])->assertNotFound();
+
+    expect(forecastAuthzWrites())->toBe($before);
+})->with('charge endpoints')->with('foreign rows');
+
+it('drops or keeps a charge of the user\'s own with the same request', function (string $route) {
+    $key = forecastAuthzCharge($this->rows['mine']);
+    $before = forecastAuthzWrites();
+
+    $this->actingAs($this->user)->post(route($route), ['key' => $key])->assertRedirect()->assertSessionHasNoErrors();
+
+    expect(forecastAuthzWrites())->not->toBe($before);
+})->with('charge endpoints');
+
+it('reads a charge on an account of the user\'s own that is archived or left out of the forecast as missing', function (string $route, string $state) {
+    $key = forecastAuthzCharge($this->rows['mine']);
+    forecastAuthzSetAside($this->rows['mine']['account'], $state);
+    $before = forecastAuthzWrites();
+
+    $this->actingAs($this->user)->post(route($route), ['key' => $key])->assertNotFound();
+
+    expect(forecastAuthzWrites())->toBe($before);
+})->with('charge endpoints')->with('set-aside accounts');
+
+/**
+ * A drop of the source's, lowering an estimate of its checking account.
+ *
+ * @param  array{account: Account}  $rows
+ */
+function forecastAuthzDrop(array $rows): ForecastRecurringDrop
+{
+    $account = $rows['account'];
+    $owned = ['user_id' => $account->user_id, 'space_id' => $account->space_id];
+    $adjustment = ForecastEstimateAdjustment::factory()->create([...$owned, 'account_id' => $account->id, 'starts_on' => '2026-12-01', 'ends_on' => null, 'amount' => 1000]);
+
+    return ForecastRecurringDrop::factory()->create([...$owned, 'forecast_estimate_adjustment_id' => $adjustment->id, 'reduction' => 4500, 'adjustment_amount' => 1000, 'created_adjustment' => false]);
+}
+
+it('refuses to undo a drop of someone else, or of another space, and writes nothing', function (string $whose) {
+    $drop = forecastAuthzDrop($this->rows[$whose]);
+    $before = [forecastAuthzWrites(), $drop->adjustment->fresh()->amount];
+
+    $this->actingAs($this->user)->delete(route('forecast.recurring-charges.drops.destroy', $drop))->assertNotFound();
+
+    expect([forecastAuthzWrites(), $drop->adjustment->fresh()->amount])->toBe($before);
+})->with('foreign rows');
+
+it('undoes a drop of the user\'s own with the same request', function () {
+    $drop = forecastAuthzDrop($this->rows['mine']);
+
+    $this->actingAs($this->user)->delete(route('forecast.recurring-charges.drops.destroy', $drop))->assertRedirect();
+
+    expect(ForecastRecurringDrop::query()->whereKey($drop->id)->exists())->toBeFalse()
+        ->and($drop->adjustment->fresh()->amount)->toBe(5500);
+});
+
+/*
+ * Letting go of a kept charge works by the key alone, so a kept charge that
+ * stopped repeating can still go: it only ever deletes the user's own, in
+ * their active space, whoever else kept a charge under the same key.
+ */
+it('lets go of the user\'s own kept charge only, never another\'s under the same key', function (string $whose) {
+    $key = RecurringCharge::keyOf($this->rows[$whose]['account']->id, 'basic fit');
+    $kept = fn (array $rows): ForecastDismissal => ForecastDismissal::factory()->create([
+        'user_id' => $rows['account']->user_id, 'space_id' => $rows['account']->space_id, 'fingerprint' => $key, 'kind' => ForecastSuggestionKind::Kept,
+    ]);
+    $theirs = $kept($this->rows[$whose]);
+    $mine = $kept($this->rows['mine']);
+
+    $this->actingAs($this->user)->delete(route('forecast.recurring-charges.keeps.destroy'), ['key' => $key])->assertRedirect();
+
+    expect(ForecastDismissal::query()->pluck('id')->all())->toBe([$theirs->id])
+        ->and($mine->fresh())->toBeNull();
 })->with('foreign rows');

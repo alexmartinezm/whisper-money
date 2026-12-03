@@ -14,6 +14,7 @@ use App\Models\ForecastItem;
 use App\Models\ForecastItemOverride;
 use App\Models\ForecastItemVersion;
 use App\Models\ForecastMatch;
+use App\Models\ForecastRecurringDrop;
 use App\Models\ForecastSnapshot;
 use App\Models\RecurringSeries;
 use App\Models\Space;
@@ -51,7 +52,8 @@ function seedForecastRows(User $user, string $spaceId): ForecastAlert
     ForecastExcludedTransaction::factory()->create([
         'transaction_id' => Transaction::factory()->create(['user_id' => $user->id, 'account_id' => $account->id])->id,
     ]);
-    ForecastEstimateAdjustment::factory()->create(['user_id' => $user->id, 'space_id' => $spaceId, 'account_id' => $account->id]);
+    $adjustment = ForecastEstimateAdjustment::factory()->create(['user_id' => $user->id, 'space_id' => $spaceId, 'account_id' => $account->id]);
+    ForecastRecurringDrop::factory()->create(['user_id' => $user->id, 'space_id' => $spaceId, 'forecast_estimate_adjustment_id' => $adjustment->id]);
     ForecastDismissal::factory()->create(['user_id' => $user->id, 'space_id' => $spaceId]);
     ForecastSnapshot::factory()->create(['user_id' => $user->id, 'space_id' => $spaceId]);
     ForecastAccountSetting::factory()->create(['account_id' => $account->id, 'minimum_balance' => 10_000]);
@@ -78,6 +80,7 @@ function forecastRowCounts(User $user, string $spaceId): array
         'matches' => ForecastMatch::query()->whereIn('forecast_item_id', $items)->count(),
         'excluded' => ForecastExcludedTransaction::query()->whereIn('transaction_id', $transactions)->count(),
         'adjustments' => ForecastEstimateAdjustment::query()->where('user_id', $user->id)->where('space_id', $spaceId)->count(),
+        'drops' => ForecastRecurringDrop::query()->where('user_id', $user->id)->where('space_id', $spaceId)->count(),
         'dismissals' => ForecastDismissal::query()->where('user_id', $user->id)->where('space_id', $spaceId)->count(),
         'snapshots' => ForecastSnapshot::query()->where('user_id', $user->id)->where('space_id', $spaceId)->count(),
         'settings' => ForecastAccountSetting::query()->whereIn('account_id', $accounts)->count(),
@@ -90,7 +93,7 @@ function forecastRowCounts(User $user, string $spaceId): array
  */
 function fullForecast(): array
 {
-    return ['items' => 3, 'versions' => 2, 'overrides' => 1, 'matches' => 1, 'excluded' => 1, 'adjustments' => 1, 'dismissals' => 1, 'snapshots' => 1, 'settings' => 1, 'alerts' => 1];
+    return ['items' => 3, 'versions' => 2, 'overrides' => 1, 'matches' => 1, 'excluded' => 1, 'adjustments' => 1, 'drops' => 1, 'dismissals' => 1, 'snapshots' => 1, 'settings' => 1, 'alerts' => 1];
 }
 
 it('deletes every forecast row of the user in the space they are in', function () {
