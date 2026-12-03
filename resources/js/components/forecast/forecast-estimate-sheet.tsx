@@ -144,8 +144,14 @@ export function ForecastEstimateSheet({
                     },
                 ]}
             />
-            {errors.month && (
-                <p className="text-sm text-destructive">{errors.month}</p>
+            {/* The sheet has no field for the account or the category, so their errors show here, like the month's. */}
+            {(['account_id', 'category_id', 'month'] as const).map(
+                (field) =>
+                    errors[field] && (
+                        <p key={field} className="text-sm text-destructive">
+                            {errors[field]}
+                        </p>
+                    ),
             )}
 
             <Note>
