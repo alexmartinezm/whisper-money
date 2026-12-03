@@ -1,6 +1,6 @@
 ---
 paths:
-  - 'docker/supervisor/**'
+  - '{docker-compose.production.yml,tests/Feature/SupervisorShutdownOrderTest.php,docker/supervisor/**}'
 ---
 
 # Supervisor

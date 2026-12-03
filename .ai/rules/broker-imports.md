@@ -1,6 +1,6 @@
 ---
 paths:
-  - 'resources/js/lib/broker-imports/**'
+  - 'resources/js/lib/{broker-imports/**,transaction-import.ts}'
 ---
 
 # Broker Imports

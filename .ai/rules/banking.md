@@ -1,7 +1,7 @@
 ---
 paths:
   - 'app/Services/Banking/*Client.php'
-  - app/Services/Banking/EnableBankingProvider.php
+  - 'app/Services/Banking/{EnableBankingProvider.php,Concerns/TranslatesTransportFailures.php}'
 ---
 
 # Banking

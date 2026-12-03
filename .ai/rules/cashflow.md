@@ -1,6 +1,6 @@
 ---
 paths:
-  - 'resources/js/**/cashflow/**'
+  - '{app/Http/Controllers/CashflowController.php,resources/js/**/cashflow/**}'
 ---
 
 # Cashflow
