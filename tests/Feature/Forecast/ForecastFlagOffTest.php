@@ -81,6 +81,42 @@ function forecastFlagRowsFor(User $user): int
         ->count();
 }
 
+/**
+ * The forecast's routes: named forecast.*, or under /forecast, so one left
+ * without a name does not slip past the checks below.
+ *
+ * @return Collection<int, Illuminate\Routing\Route>
+ */
+function forecastFlagOffRoutes(): Collection
+{
+    return collect(Route::getRoutes()->getRoutes())
+        ->filter(fn (Illuminate\Routing\Route $route): bool => str_starts_with((string) $route->getName(), 'forecast.')
+            || $route->uri() === 'forecast'
+            || str_starts_with($route->uri(), 'forecast/'))
+        ->values();
+}
+
+/**
+ * Every forecast row a write could leave behind.
+ *
+ * @return array<string, mixed>
+ */
+function forecastFlagOffWrites(): array
+{
+    return [
+        'items' => ForecastItem::query()->orderBy('id')->get(['id', 'anchor_date', 'frequency', 'ends_on', 'archived_at'])->toArray(),
+        'versions' => ForecastItemVersion::query()->count(),
+        'overrides' => ForecastItemOverride::query()->count(),
+        'adjustments' => ForecastEstimateAdjustment::query()->count(),
+        'settings' => ForecastAccountSetting::query()->count(),
+        'exclusions' => ForecastExcludedTransaction::query()->count(),
+        'snapshots' => ForecastSnapshot::query()->count(),
+        'matches' => ForecastMatch::query()->count(),
+        'alerts' => ForecastAlert::query()->count(),
+        'dismissals' => ForecastDismissal::query()->count(),
+    ];
+}
+
 beforeEach(function () {
     config(['full_import.enabled' => true]);
     $this->travelTo('2026-11-10 12:00:00');
@@ -314,37 +350,6 @@ describe('the forecast page', function () {
 });
 
 describe('every forecast route', function () {
-    /**
-     * @return Collection<int, Illuminate\Routing\Route>
-     */
-    function forecastFlagOffRoutes(): Collection
-    {
-        return collect(Route::getRoutes()->getRoutes())
-            ->filter(fn (Illuminate\Routing\Route $route): bool => str_starts_with((string) $route->getName(), 'forecast.'))
-            ->values();
-    }
-
-    /**
-     * Every forecast row a write could leave behind.
-     *
-     * @return array<string, mixed>
-     */
-    function forecastFlagOffWrites(): array
-    {
-        return [
-            'items' => ForecastItem::query()->orderBy('id')->get(['id', 'anchor_date', 'frequency', 'ends_on', 'archived_at'])->toArray(),
-            'versions' => ForecastItemVersion::query()->count(),
-            'overrides' => ForecastItemOverride::query()->count(),
-            'adjustments' => ForecastEstimateAdjustment::query()->count(),
-            'settings' => ForecastAccountSetting::query()->count(),
-            'exclusions' => ForecastExcludedTransaction::query()->count(),
-            'snapshots' => ForecastSnapshot::query()->count(),
-            'matches' => ForecastMatch::query()->count(),
-            'alerts' => ForecastAlert::query()->count(),
-            'dismissals' => ForecastDismissal::query()->count(),
-        ];
-    }
-
     it('is behind the flag, so a new one without it fails here', function () {
         expect(forecastFlagOffRoutes()->map->getName()->sort()->values()->all())->toBe([
             'forecast.accounts.update',

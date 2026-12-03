@@ -194,6 +194,17 @@ it('refuses an account of someone else, or of another space, in the body, and wr
     expect(forecastAuthzWrites())->toBe($before);
 })->with('body accounts')->with('foreign rows');
 
+it('refuses an account of the user\'s own that is archived or left out of the forecast, in the body, and writes nothing', function (Closure $request, string $state) {
+    $account = Account::factory()->create(['user_id' => $this->user->id, 'space_id' => $this->user->activeSpace()->id, 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
+    forecastAuthzSetAside($account, $state);
+    [$route, $data, $field] = $request($this->rows['mine'], $account);
+    $before = forecastAuthzWrites();
+
+    $this->actingAs($this->user)->post(route($route), $data)->assertSessionHasErrors($field);
+
+    expect(forecastAuthzWrites())->toBe($before);
+})->with('body accounts')->with('set-aside accounts');
+
 it('takes the same body with the user\'s own account', function (Closure $request) {
     [$route, $data] = $request($this->rows['mine'], $this->rows['mine']['account']);
     $before = forecastAuthzWrites();
@@ -237,6 +248,20 @@ it('refuses a deleted category of the user\'s own', function (Closure $request) 
 
     expect(forecastAuthzWrites())->toBe($before);
 })->with('body categories');
+
+it('reads an archived line of the user\'s own as missing, and writes nothing', function (Closure $endpoint) {
+    $this->rows['mine']['line']->forceFill(['archived_at' => now()])->save();
+    [$method, $url, $data] = $endpoint($this->rows['mine']);
+    $before = forecastAuthzWrites();
+
+    $this->actingAs($this->user)->{$method}($url, $data)->assertNotFound();
+
+    expect(forecastAuthzWrites())->toBe($before);
+})->with([
+    'change it' => [fn (array $rows) => ['patch', route('forecast.items.update', $rows['line']), ['scope' => 'from_here', 'occurrence_date' => '2027-01-05', 'amount' => 1, 'day' => 20]]],
+    'stop forecasting it' => [fn (array $rows) => ['delete', route('forecast.items.destroy', $rows['line']), []]],
+    'accept its drift' => [fn (array $rows) => ['post', route('forecast.items.drift', $rows['line']), []]],
+]);
 
 it('reads a spike on an account of the user\'s own that is archived or left out of the forecast as missing, and writes nothing', function (string $state, string $answer) {
     $account = $this->rows['mine']['account'];
