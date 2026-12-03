@@ -198,6 +198,7 @@ describe('forecast:refresh', function () {
 
         expect(ForecastSnapshot::query()->count())->toBe(0)
             ->and(ForecastMatch::query()->count())->toBe(0)
+            ->and(ForecastAlert::query()->count())->toBe(0)
             ->and(DB::table('features')->count())->toBe(0);
     });
 
@@ -214,6 +215,8 @@ describe('forecast:refresh', function () {
 
         expect(ForecastSnapshot::query()->pluck('user_id')->all())->toBe([$flagged->id])
             ->and(ForecastMatch::query()->pluck('transaction_id')->all())->toBe([$flaggedPayment->id])
+            // The rent leaves both accounts short: only the flagged user's alerts are stored.
+            ->and(ForecastAlert::query()->distinct()->pluck('user_id')->all())->toBe([$flagged->id])
             ->and(forecastFlagRowsFor($other))->toBe(0);
     });
 });

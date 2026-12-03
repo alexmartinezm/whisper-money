@@ -7,7 +7,7 @@ use App\Services\Forecast\ForecastAlertService;
 
 /**
  * Brings the user's forecast alerts up to date every hour, so a problem new
- * data brings shows up, and is told about, within the hour.
+ * data brings shows up within the hour.
  */
 class EvaluateForecastAlerts implements ForecastRefreshStep
 {

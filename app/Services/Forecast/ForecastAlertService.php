@@ -12,37 +12,32 @@ use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection;
 
 /**
- * Keeps a user's stored forecast alerts in step with their forecast, and tells
- * them about the new ones.
+ * Keeps a user's stored forecast alerts in step with their forecast. It
+ * stores and resolves them only: this fork sends no email and has no bell,
+ * so nothing is told about here and `notified_at` stays null. The alerts are
+ * read inside the app.
  *
  * Each space's forecast is projected and evaluated; a problem found for the
  * first time is stored with `first_seen_at`, one already stored follows its
  * level, and one no longer found is resolved. A problem that comes back after
- * being resolved for a week starts over as a new alert, so it is told about
- * again; one that comes back sooner reopens as it was.
+ * being resolved for a week starts over as a new alert; one that comes back
+ * sooner reopens as it was.
  * Running it again with nothing changed changes nothing.
  *
- * Only what the user can see on the forecast page counts: the month in
- * progress and the twelve after it with Pro, and without it the month in
- * progress and the next one.
+ * Only what the forecast page can show counts: the month in progress and the
+ * twelve after it, for every user (there is no free-plan state).
  */
 class ForecastAlertService
 {
     /**
-     * The months a user without Pro sees on the forecast page: the month in
-     * progress and the next.
+     * The month in progress and the twelve after it, as the page shows them.
      */
-    private const FREE_MONTHS = 2;
-
-    /**
-     * The month in progress and the twelve after it, as the page shows Pro.
-     */
-    private const PRO_MONTHS = 13;
+    private const MONTHS = 13;
 
     /**
      * A problem that comes back within this many days of going away is the
      * same problem flickering (a payment a few days late, a sync that lags):
-     * it reopens without being told about again.
+     * it reopens as it was instead of starting over.
      */
     private const REOPEN_GRACE_DAYS = 7;
 
@@ -80,21 +75,15 @@ class ForecastAlertService
             ->update(['resolved_at' => now()]);
     }
 
-    private static function monthsFor(User $user): int
-    {
-        return $user->hasProPlan() ? self::PRO_MONTHS : self::FREE_MONTHS;
-    }
-
     /**
      * @return array<string, array{space_id: string, finding: ForecastAlertFinding}> By finding key.
      */
     private function findings(User $user): array
     {
-        $months = self::monthsFor($user);
         $findings = [];
 
         foreach ($this->accounts->spaceIds($user) as $spaceId) {
-            $projection = $this->projector->project($this->plans->build($user, $spaceId, horizonMonths: $months)->input);
+            $projection = $this->projector->project($this->plans->build($user, $spaceId, horizonMonths: self::MONTHS)->input);
 
             foreach ($this->evaluate($projection['accounts']) as $finding) {
                 $findings[$finding->key()] = ['space_id' => $spaceId, 'finding' => $finding];
