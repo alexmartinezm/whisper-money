@@ -338,19 +338,24 @@ describe('RecurringChargesPanel', () => {
     });
 
     it('labels a charge and an account whose names are still encrypted on the device (sync adaptation)', () => {
-        renderPanel(data([charge({ key: 'gym', name: '', accountName: '' })]));
+        renderPanel(
+            data([
+                charge({
+                    key: 'gym',
+                    name: '',
+                    accountName: '',
+                    kind: null,
+                    kindSource: null,
+                }),
+            ]),
+        );
 
         const row = rows()[0];
 
         expect(within(row).getByText('Unnamed line')).toBeTruthy();
         expect(row.textContent).toContain('Monthly · Encrypted account ·');
         expect(
-            within(row).getByRole('button', {
-                name: 'I’m dropping Unnamed line',
-            }),
-        ).toBeTruthy();
-        expect(
-            within(row).getByRole('button', { name: 'Keep Unnamed line' }),
+            within(row).getByRole('group', { name: 'What is Unnamed line?' }),
         ).toBeTruthy();
     });
 

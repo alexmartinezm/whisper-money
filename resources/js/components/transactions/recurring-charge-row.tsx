@@ -204,7 +204,7 @@ function ClassifyCharge({
         <div
             className="flex items-center gap-2 px-6 pb-3 text-[13px]"
             role="group"
-            aria-label={__('What is :name?', { name: charge.name })}
+            aria-label={__('What is :name?', { name: lineLabel(charge.name) })}
             data-test="recurring-classify"
         >
             <span className="text-muted-foreground">{__('What is it?')}</span>
