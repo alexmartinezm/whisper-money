@@ -51,13 +51,14 @@ class AccountBalanceRecorder
     }
 
     /**
-     * Write the snapshot for the day of $date (today when null), replacing the
-     * one already there. A null $investedAmount leaves the stored one alone.
+     * Write the snapshot for the day of $date (the owner's today when null),
+     * replacing the one already there. A null $investedAmount leaves the
+     * stored one alone.
      */
     public function record(Account $account, int $balance, ?string $date, ?int $investedAmount): AccountBalance
     {
         return AccountBalance::updateOrCreate(
-            ['account_id' => $account->id, 'balance_date' => $date === null ? now()->toDateString() : Carbon::parse($date)->toDateString()],
+            ['account_id' => $account->id, 'balance_date' => $date === null ? $account->ownerToday()->toDateString() : Carbon::parse($date)->toDateString()],
             [
                 'balance' => $balance,
                 // The caller's own figure, so the rebuild of derived balances

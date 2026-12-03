@@ -7,6 +7,7 @@ use App\Contracts\BankingProviderInterface;
 use App\Enums\BankingConnectionStatus;
 use App\Enums\BankingProvider;
 use App\Enums\BankingSyncTrigger;
+use App\Exceptions\Banking\TransientBankingProviderException;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\OpenBanking\Concerns\CreatesAccountsFromPending;
 use App\Http\Controllers\OpenBanking\Concerns\HandlesSubscriptionGate;
@@ -53,12 +54,16 @@ class AuthorizationController extends Controller
         $redirectUrl = config('services.enablebanking.redirect_url');
         $stateToken = Str::random(40);
 
-        $result = $provider->startAuthorization(
-            $validated['aspsp_name'],
-            $validated['country'],
-            $redirectUrl,
-            $stateToken,
-        );
+        try {
+            $result = $provider->startAuthorization(
+                $validated['aspsp_name'],
+                $validated['country'],
+                $redirectUrl,
+                $stateToken,
+            );
+        } catch (TransientBankingProviderException $e) {
+            return response()->json(['message' => $e->userMessage()], 503);
+        }
 
         $connection = $user->bankingConnections()->create([
             'provider' => BankingProvider::EnableBanking,
@@ -89,7 +94,11 @@ class AuthorizationController extends Controller
             return $this->subscribeJsonResponse();
         }
 
-        $result = $this->startReauthorization($connection, $provider);
+        try {
+            $result = $this->startReauthorization($connection, $provider);
+        } catch (TransientBankingProviderException $e) {
+            return response()->json(['error' => $e->userMessage()], 503);
+        }
 
         if (isset($result['error'])) {
             return response()->json(['error' => $result['error']], 422);
@@ -114,7 +123,11 @@ class AuthorizationController extends Controller
             return $this->subscribeRedirectResponse();
         }
 
-        $result = $this->startReauthorization($connection, $provider);
+        try {
+            $result = $this->startReauthorization($connection, $provider);
+        } catch (TransientBankingProviderException $e) {
+            $result = ['error' => $e->userMessage()];
+        }
 
         if (isset($result['error'])) {
             return redirect()->route('settings.connections.index')
