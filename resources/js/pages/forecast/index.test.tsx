@@ -406,10 +406,13 @@ describe('the forecast page', () => {
             }),
         );
 
-        const tabs = screen.getByRole('navigation', { name: 'Account' });
         expect(
-            within(tabs).getByRole('link', { name: 'Encrypted account' }),
-        ).toBeInTheDocument();
+            document.querySelector('[data-test="forecast-account-filter"]'),
+        ).toHaveTextContent('Encrypted account');
+        openAccountMenu();
+        expect(
+            document.querySelector('[data-test="forecast-tab-checking"]'),
+        ).toHaveTextContent('Encrypted account');
         expect(
             document.querySelector('[data-test="forecast-alert-ok"]'),
         ).toHaveTextContent('Your Encrypted account holds up');
@@ -927,6 +930,7 @@ describe('editing the forecast', () => {
         });
         renderPage(data, editingInput());
 
+        openAccountMenu();
         fireEvent.click(
             document.querySelector('[data-test="forecast-choose-accounts"]')!,
         );

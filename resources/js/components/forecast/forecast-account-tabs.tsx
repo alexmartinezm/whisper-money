@@ -76,7 +76,7 @@ export function ForecastAccountTabs({
     const option = (account: ForecastAccountTab) => (
         <AccountOption
             key={account.id}
-            name={account.name}
+            name={accountLabel(account.name)}
             hint={hint(account)}
             selected={account.id === selectedId}
             hasAlert={account.hasAlert}
@@ -95,7 +95,9 @@ export function ForecastAccountTabs({
                 >
                     <CreditCardIcon className="text-muted-foreground" />
                     <span className="min-w-0 flex-1 truncate text-left font-medium">
-                        {selected?.name ?? __('All accounts')}
+                        {selected
+                            ? accountLabel(selected.name)
+                            : __('All accounts')}
                     </span>
                     {selected?.hasAlert && <AlertDot />}
                     {!selected && alertCount > 0 && (
