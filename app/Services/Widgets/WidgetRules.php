@@ -21,8 +21,9 @@ final class WidgetRules
      * 3: wm.open, RegExp, state, interactive primitives, lazy data.
      * 4: chart keys and ids are plain names; chart colors follow the paint
      * grammar; rows keep only paint and data names of element attributes.
+     * 5: origin is a data name a row keeps.
      */
-    public const int VERSION = 4;
+    public const int VERSION = 5;
 
     /**
      * What a widget that no longer passes the rules is served instead of its
