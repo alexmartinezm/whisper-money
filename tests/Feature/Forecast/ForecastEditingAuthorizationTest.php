@@ -181,6 +181,7 @@ dataset('body accounts', [
     'the source account of a transfer (POST forecast/items)' => [fn (array $mine, Account $theirs) => ['forecast.items.store', ['type' => 'transfer', 'account_id' => $theirs->id, 'destination_account_id' => $mine['savings']->id, 'amount' => 100, 'date' => '2026-12-15', 'frequency' => 'once'], 'account_id']],
     'the other side of a transfer (POST forecast/items)' => [fn (array $mine, Account $theirs) => ['forecast.items.store', ['type' => 'transfer', 'account_id' => $mine['savings']->id, 'destination_account_id' => $theirs->id, 'amount' => 100, 'date' => '2026-12-15', 'frequency' => 'once'], 'destination_account_id']],
     'the account of an estimate (POST forecast/estimates)' => [fn (array $mine, Account $theirs) => ['forecast.estimates.store', ['account_id' => $theirs->id, 'category_id' => $mine['category']->id, 'month' => '2026-12', 'amount' => 100, 'scope' => 'from_here'], 'account_id']],
+    'the account of an "Other income" estimate (POST forecast/estimates)' => [fn (array $mine, Account $theirs) => ['forecast.estimates.store', ['account_id' => $theirs->id, 'category_id' => null, 'kind' => 'income', 'month' => '2026-12', 'amount' => 100, 'scope' => 'from_here'], 'account_id']],
 ]);
 
 /*

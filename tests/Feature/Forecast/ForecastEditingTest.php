@@ -799,7 +799,7 @@ describe('the owner\'s today (sync adaptation)', function () {
         $this->actingAs($this->user)->post(route('forecast.items.store'), newExpense($this->checking, ['name' => 'Yesterday', 'date' => $yesterday]))->assertSessionHasErrors('date');
         $this->actingAs($this->user)->post(route('forecast.items.store'), newExpense($this->checking, ['name' => 'Today', 'date' => $today]))->assertSessionHasNoErrors();
 
-        $estimate = ['account_id' => $this->checking->id, 'amount' => 100, 'scope' => 'month'];
+        $estimate = ['account_id' => $this->checking->id, 'kind' => 'expense', 'amount' => 100, 'scope' => 'month'];
         $this->actingAs($this->user)->post(route('forecast.estimates.store'), [...$estimate, 'month' => $closedMonth])->assertSessionHasErrors('month');
         $this->actingAs($this->user)->post(route('forecast.estimates.store'), [...$estimate, 'month' => $month])->assertSessionHasNoErrors();
 

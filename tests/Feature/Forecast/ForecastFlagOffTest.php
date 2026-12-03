@@ -445,6 +445,8 @@ describe('every forecast route', function () {
         $body = [
             'type' => 'expense', 'name' => 'Gifts', 'account_id' => $account->id, 'amount' => 100, 'date' => '2026-12-15',
             'frequency' => 'once', 'month' => '2026-12', 'scope' => 'from_here', 'occurrence_date' => '2026-12-01',
+            // The side of an "Other spending" estimate, which has no category.
+            'kind' => 'expense',
             'answer' => 'one_off', 'minimum_balance' => 1,
             // The review's answers: a yearly payment typed in.
             'lines' => [], 'dismissed' => [],
