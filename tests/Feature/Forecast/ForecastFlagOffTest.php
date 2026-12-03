@@ -307,6 +307,25 @@ describe('the weekly count of new suggestions in forecast:refresh', function () 
     });
 });
 
+/*
+ * forecast:backtest is an operator's tool, run by hand for one named user
+ * and never scheduled: it shows nothing to any user, so it does not ask the
+ * flag, and it only reads (sync adaptation).
+ */
+describe('forecast:backtest', function () {
+    it('reads the flag for nobody and writes nothing, whoever it is run for', function () {
+        [$user] = forecastFlagOffOwner();
+        $before = forecastFlagOffWrites();
+
+        $this->artisan('forecast:backtest', ['user' => $user->email, '--cutoffs' => 1])
+            ->expectsOutputToContain('Eligible users: 0')
+            ->assertSuccessful();
+
+        expect(forecastFlagOffWrites())->toBe($before)
+            ->and(DB::table('features')->count())->toBe(0);
+    });
+});
+
 describe('the shared props', function () {
     it('share the flag as off and keep the import entry to Settings pages', function () {
         $user = User::factory()->create(['onboarded_at' => now()->subDays(3), 'locale' => 'en']);
