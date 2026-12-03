@@ -40,6 +40,15 @@ const ALLOWED: readonly string[] = [
     'components/design-system/showcase.tsx',
     // One row per request in a list.
     'components/integration-requests/integration-requests-board.tsx',
+    // Fork: the picked file, a row with its name and a remove button, in the
+    // fork's own CSV and balance upload steps (upstream allowlists the same
+    // row in its shared components/import-step-upload.tsx).
+    'components/transactions/import-step-upload.tsx',
+    'components/accounts/import-balances/import-balance-step-upload.tsx',
+    // Fork: a Collapsible disclosure ("Latest transactions in this account")
+    // on the sidebar tint, whose trigger is the toggle, like step-file's
+    // `<details>`.
+    'components/transactions/import-step-preview.tsx',
     // A `<details>` disclosure, whose summary is the toggle.
     'components/full-import/step-file.tsx',
     // One row per dashboard and per widget error in a dialog list.
