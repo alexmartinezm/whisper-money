@@ -2,17 +2,24 @@
 
 use App\Enums\ForecastConfidence;
 use App\Enums\ForecastFrequency;
+use App\Features\Forecast;
+use App\Jobs\MatchTransactionsToForecast;
 use App\Models\Account;
+use App\Models\ForecastItem;
+use App\Models\ForecastMatch;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\Forecast\Data\CategoryEstimate;
 use App\Services\Forecast\Data\ForecastCandidate;
 use App\Services\Forecast\ForecastHistory;
+use App\Services\Forecast\ForecastMatcher;
 use App\Services\Forecast\ForecastPlanBuilder;
 use App\Services\Forecast\ForecastSuggestions;
+use App\Services\Forecast\Refresh\RematchRecentTransactions;
 use App\Services\Forecast\SpikeDetector;
 use App\Services\Forecast\TransferPairer;
 use App\Services\TransactionSplitter;
+use Laravel\Pennant\Feature;
 
 /*
  * A split replaces a transaction with its parts (rows carrying
@@ -134,4 +141,86 @@ it('pairs transfer legs from the parts of a split, never from its original', fun
         $pairs['2026-09-02'][0]->id, $pairs['2026-09-02'][1]->id,
     ])
         ->and($legs[$pairs['2026-09-02'][0]->id]->counterpartAccountId)->toBe($card->id);
+});
+
+/**
+ * Every pairing the forecast holds, as `transaction id => occurrence date`.
+ *
+ * @return array<string, string>
+ */
+function forecastPairings(): array
+{
+    return ForecastMatch::query()->get()
+        ->mapWithKeys(fn (ForecastMatch $match): array => [$match->transaction_id => $match->occurrence_date->toDateString()])
+        ->all();
+}
+
+it('moves a match from a split original to the part that pays the occurrence, and pays it once', function () {
+    $this->travelTo('2026-11-10 12:00:00');
+    Feature::for($this->user)->activate(Forecast::class);
+    ForecastItem::factory()->amount(-90000)->create([
+        'user_id' => $this->user->id,
+        'account_id' => $this->account->id,
+        'anchor_date' => '2026-01-01',
+        'date_window_days' => 3,
+        'amount_tolerance' => 10000,
+    ]);
+    // Rent and the building's fees in one transfer: within the line's
+    // tolerance, so the listener pairs it as it is booked.
+    $original = forecastCharge($this->account, '2026-11-01', -100000, 'ALQUILER Y COMUNIDAD', $this->home);
+    expect(forecastPairings())->toBe([$original->id => '2026-11-01']);
+
+    [$rent, $fees] = ($this->split)($original, [
+        ['amount' => -90000, 'category_id' => $this->home->id],
+        ['amount' => -10000, 'category_id' => $this->home->id],
+    ]);
+
+    // Splitting soft-deletes the original, which fires the event that drops
+    // its pairing: the occurrence is free again.
+    expect(ForecastMatch::query()->where('transaction_id', $original->id)->exists())->toBeFalse();
+
+    // Every way matching runs again, whatever the listener did with the
+    // parts. The trashed original first, handed straight to the matcher and
+    // to the bulk job while the occurrence may still be free, then the
+    // hourly rematch.
+    ForecastMatch::query()->delete();
+    $trashed = Transaction::withTrashed()->findOrFail($original->id);
+    expect(app(ForecastMatcher::class)->match($trashed))->toBeNull();
+    MatchTransactionsToForecast::dispatchSync([$original->id]);
+    expect(forecastPairings())->toBe([]);
+
+    MatchTransactionsToForecast::dispatchSync([$original->id, $rent->id, $fees->id]);
+    app(RematchRecentTransactions::class)->run($this->user->fresh());
+
+    expect(forecastPairings())->toBe([$rent->id => '2026-11-01']);
+});
+
+it('gives the occurrence back to the original when a split is merged, and pays it once', function () {
+    $this->travelTo('2026-11-10 12:00:00');
+    Feature::for($this->user)->activate(Forecast::class);
+    ForecastItem::factory()->amount(-90000)->create([
+        'user_id' => $this->user->id,
+        'account_id' => $this->account->id,
+        'anchor_date' => '2026-01-01',
+        'date_window_days' => 3,
+        'amount_tolerance' => 10000,
+    ]);
+    $original = forecastCharge($this->account, '2026-11-01', -100000, 'ALQUILER Y COMUNIDAD', $this->home);
+    [$rent] = ($this->split)($original, [
+        ['amount' => -90000, 'category_id' => $this->home->id],
+        ['amount' => -10000, 'category_id' => $this->home->id],
+    ]);
+    app(RematchRecentTransactions::class)->run($this->user->fresh());
+    expect(forecastPairings())->toBe([$rent->id => '2026-11-01']);
+
+    app(TransactionSplitter::class)->merge($rent);
+
+    // Deleting the parts drops the rent part's pairing. The original comes
+    // back quietly, without the event that would match it, so the hourly
+    // rematch is what pairs it again.
+    expect(forecastPairings())->toBe([]);
+
+    app(RematchRecentTransactions::class)->run($this->user->fresh());
+
+    expect(forecastPairings())->toBe([$original->id => '2026-11-01']);
 });
