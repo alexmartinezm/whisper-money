@@ -87,8 +87,11 @@ class SavingsGoalWriteRules
 
     /**
      * Why $account cannot feed a new monthly goal's auto-tag rule, or null
-     * when it can. Only a savings account: on any other type an incoming
-     * transfer would count against the goal rather than towards it.
+     * when it can. Not one whose name is still encrypted on the device: the
+     * rule matches the name in the clear, so it would store ciphertext, never
+     * match, and show it to whoever lists the rules. Only a savings account:
+     * on any other type an incoming transfer would count against the goal
+     * rather than towards it.
      *
      * @param  string  $pickHint  appended when the account is not a savings one, telling the caller where to find one
      * @param  string  $linkHint  appended when another goal already uses it, telling the caller how to link contributions by hand
@@ -96,6 +99,10 @@ class SavingsGoalWriteRules
      */
     public function autoTagAccountRefusal(Account $account, string $pickHint, string $linkHint, ?User $reader = null): ?string
     {
+        if ($account->name_iv !== null) {
+            return "Account {$account->id} has its name encrypted on your device, so a rule cannot match it. Pick another savings account, or leave auto_tag_account_id out and {$linkHint}";
+        }
+
         if ($account->type !== AccountType::Savings) {
             return "Account {$account->id} is not a savings account. {$pickHint}";
         }
