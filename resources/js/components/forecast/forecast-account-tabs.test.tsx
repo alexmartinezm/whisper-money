@@ -232,7 +232,7 @@ describe('"Available money" in the filter', () => {
     });
 });
 
-describe('"My accounts" with a name still encrypted on the device (sync adaptation)', () => {
+describe('"Available money" with a name still encrypted on the device (sync adaptation)', () => {
     const encrypted = ACCOUNTS.map((item) =>
         item.id === 'daily' || item.id === 'index'
             ? { ...item, name: '' }
@@ -249,7 +249,7 @@ describe('"My accounts" with a name still encrypted on the device (sync adaptati
         );
 
         expect(trigger()).toHaveTextContent(
-            'My accounts · Payroll, Encrypted account, Savings box',
+            'Available money · Payroll, Encrypted account, Savings box',
         );
 
         openMenu();
