@@ -1,10 +1,21 @@
+import {
+    installBackClosesOverlays,
+    resetBackClosesForTests,
+    useBackCloses,
+} from '@/hooks/use-back-closes';
 import { transactionSyncService } from '@/services/transaction-sync';
 import { type DecryptedTransaction } from '@/types/transaction';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+    act,
+    fireEvent,
+    render,
+    screen,
+    waitFor,
+} from '@testing-library/react';
 import { AxiosError, type AxiosResponse } from 'axios';
 import { type ComponentProps } from 'react';
 import { toast } from 'sonner';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SplitTransactionDialog } from './split-transaction-dialog';
 
 vi.mock('@/hooks/use-locale', () => ({ useLocale: () => 'en-US' }));
@@ -245,5 +256,66 @@ describe('SplitTransactionDialog', () => {
 
         expect(screen.getByText('••••••••••')).toBeTruthy();
         expect(screen.queryByText(/q8Zr3vX0cipher/)).toBeNull();
+    });
+});
+
+describe('SplitTransactionDialog and the browser back', () => {
+    /** Stands in for Inertia's popstate handler, which leaves the page. */
+    const pageListener = vi.fn();
+
+    beforeEach(async () => {
+        vi.clearAllMocks();
+        // The dialogs the other tests left open give their entries back on
+        // unmount: let those pops land before starting from a clean history.
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        resetBackClosesForTests();
+        // As app.tsx does: before the page's (Inertia's) listener.
+        installBackClosesOverlays();
+        window.history.replaceState({ page: 'transactions' }, '', '/start');
+        window.addEventListener('popstate', pageListener);
+    });
+
+    afterEach(() => {
+        window.removeEventListener('popstate', pageListener);
+        resetBackClosesForTests();
+    });
+
+    /**
+     * As TransactionRowDialogs opens it: "Split into parts" closes the edit
+     * dialog, which holds a back entry of its own, and opens this one in the
+     * same batch.
+     */
+    function EditThenSplit({
+        splitting,
+        onOpenChange,
+    }: {
+        splitting: boolean;
+        onOpenChange: (open: boolean) => void;
+    }) {
+        useBackCloses(!splitting, vi.fn());
+
+        return (
+            <SplitTransactionDialog
+                {...props({ open: splitting, onOpenChange })}
+            />
+        );
+    }
+
+    it('closes the split opened from the edit dialog, without leaving the page', async () => {
+        const onOpenChange = vi.fn();
+        const { rerender } = render(
+            <EditThenSplit splitting={false} onOpenChange={onOpenChange} />,
+        );
+
+        rerender(<EditThenSplit splitting onOpenChange={onOpenChange} />);
+        // The edit dialog's entry goes first, then the split's comes in.
+        await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+        typeAmount(0, '30');
+
+        act(() => window.history.back());
+
+        await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+        expect(pageListener).not.toHaveBeenCalled();
+        expect(window.location.pathname).toBe('/start');
     });
 });

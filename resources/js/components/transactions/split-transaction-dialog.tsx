@@ -12,6 +12,7 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import { useBackCloses } from '@/hooks/use-back-closes';
 import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
 import {
@@ -63,6 +64,9 @@ export function SplitTransactionDialog({
 }: SplitTransactionDialogProps) {
     const locale = useLocale();
     const { formatAmount } = useFormatAmount();
+    // Opened from the edit dialog, which back closes: back closes this one
+    // too, instead of leaving the page with the parts typed in it.
+    useBackCloses(open, () => onOpenChange(false));
     const [drafts, setDrafts] = useState<SplitDraft[]>([]);
     const [isSubmitting, setIsSubmitting] = useState(false);
 
