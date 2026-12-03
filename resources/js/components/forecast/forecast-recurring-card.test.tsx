@@ -319,4 +319,25 @@ describe('ForecastRecurringCard', () => {
         expect(rows()).toHaveLength(1);
         expect(byTest('recurring-loading')).toBeNull();
     });
+
+    it('labels a charge and an account whose names are still encrypted on the device (sync adaptation)', () => {
+        render(
+            <ForecastRecurringCard
+                recurringCharges={data([
+                    charge({ key: 'gym', name: '', accountName: '' }),
+                ])}
+            />,
+        );
+
+        const row = within(rows()[0]);
+
+        expect(row.getByText('Unnamed line')).toBeTruthy();
+        expect(row.getByText(/Encrypted account/)).toBeTruthy();
+        expect(getByTest('recurring-drop').getAttribute('aria-label')).toBe(
+            'I’m dropping Unnamed line',
+        );
+        expect(getByTest('recurring-keep').getAttribute('aria-label')).toBe(
+            'Keep Unnamed line',
+        );
+    });
 });

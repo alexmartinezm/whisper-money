@@ -25,7 +25,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useForecastSave } from '@/hooks/use-forecast-save';
 import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
-import { monthWithYear } from '@/lib/forecast/format';
+import { accountLabel, lineLabel, monthWithYear } from '@/lib/forecast/format';
 import {
     type ForecastRecurringCharge,
     type ForecastRecurringCharges,
@@ -107,7 +107,9 @@ function MarkedCharge({
                 className="h-auto px-0"
                 disabled={busy}
                 onClick={onUndo}
-                aria-label={__('Undo for :name', { name: charge.name })}
+                aria-label={__('Undo for :name', {
+                    name: lineLabel(charge.name),
+                })}
                 data-test={`${test}-undo`}
             >
                 {__('Undo')}
@@ -178,7 +180,7 @@ function ChargeActions({
                     disabled={busy}
                     onClick={() => run(drop(), key)}
                     aria-label={__('I’m dropping :name', {
-                        name: charge.name,
+                        name: lineLabel(charge.name),
                     })}
                     data-test="recurring-drop"
                 >
@@ -190,7 +192,9 @@ function ChargeActions({
                 size="sm"
                 disabled={busy}
                 onClick={() => run(keep(), key)}
-                aria-label={__('Keep :name', { name: charge.name })}
+                aria-label={__('Keep :name', {
+                    name: lineLabel(charge.name),
+                })}
                 data-test="recurring-keep"
             >
                 {__('Keep')}
@@ -212,7 +216,7 @@ function chargeDetails(
             : __('≈ :amount a month', {
                   amount: formatAmount(charge.monthly, charge.currencyCode),
               }),
-        charge.accountName,
+        charge.accountName === null ? null : accountLabel(charge.accountName),
         __('last charged on :date', {
             date: formatDate(charge.lastChargedOn, 'd MMM yyyy', locale),
         }),
@@ -243,7 +247,9 @@ function ChargeRow({
         >
             <div className="flex min-w-0 flex-col gap-0.5">
                 <div className="flex items-baseline gap-2">
-                    <span className="truncate font-medium">{charge.name}</span>
+                    <span className="truncate font-medium">
+                        {lineLabel(charge.name)}
+                    </span>
                     <AmountDisplay
                         amountInCents={-charge.amount}
                         currencyCode={charge.currencyCode}

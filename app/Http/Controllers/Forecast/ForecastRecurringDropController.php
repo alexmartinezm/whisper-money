@@ -12,8 +12,8 @@ use Illuminate\Http\RedirectResponse;
 /**
  * "I'm dropping it" on a recurring charge, and its Undo: from next month on
  * its category's spend estimate goes down by what it costs a month (see
- * RecurringChargeDrops). Next month is within the months a user without Pro
- * sees, so everyone can drop a charge.
+ * RecurringChargeDrops). Everyone can drop a charge: this fork has no plans
+ * (sync adaptation).
  */
 class ForecastRecurringDropController extends Controller
 {

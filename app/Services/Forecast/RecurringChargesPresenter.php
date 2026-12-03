@@ -15,6 +15,10 @@ use App\Services\Forecast\Data\RecurringCharge;
  * (from which month, and how much that took off the forecast, which is
  * less than the charge when its category had less left) or keeping it,
  * and what they all cost a month, per currency. Dropped and kept charges stay listed.
+ *
+ * An account name still encrypted on the owner's device goes out empty, and
+ * so does a charge name read from encrypted descriptions alone: the client
+ * labels both (sync adaptation: Account::readableName(), never ciphertext).
  */
 class RecurringChargesPresenter
 {
@@ -29,7 +33,8 @@ class RecurringChargesPresenter
     public function present(User $user, string $spaceId): array
     {
         $charges = $this->charges->for($user, $spaceId);
-        $accounts = Account::query()->whereKey(array_unique(array_map(fn (RecurringCharge $charge): string => $charge->accountId, $charges)))->pluck('name', 'id');
+        $accounts = Account::query()->whereKey(array_unique(array_map(fn (RecurringCharge $charge): string => $charge->accountId, $charges)))->get(['id', 'name', 'name_iv'])
+            ->mapWithKeys(fn (Account $account): array => [$account->id => $account->readableName()]);
         $expenseCategoryIds = $this->drops->expenseCategoryIds($user);
         $drops = ForecastRecurringDrop::query()->where('user_id', $user->id)->forSpace($spaceId)->with('adjustment')->get()->keyBy('charge_key');
         $kept = ForecastDismissal::query()->where('user_id', $user->id)->forSpace($spaceId)->where('kind', ForecastSuggestionKind::Kept)->pluck('fingerprint')->flip();
