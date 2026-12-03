@@ -22,7 +22,9 @@ trait PresentsForecast
 
         return [
             'id' => $account->id,
-            'name' => $account->name,
+            // A name still encrypted on the user's device reads '', never
+            // the ciphertext, as on the page (sync adaptation).
+            'name' => $account->readableName(),
             'type' => $account->type->value,
             'currency' => $account->currency_code,
             'alert_threshold' => $forecast['threshold'],
