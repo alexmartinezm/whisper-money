@@ -22,7 +22,7 @@ function widgetRuleSources(): array
 }
 
 /** sha256 of the rule sources, as widgetRuleSourcesHash() computes it. */
-const WIDGET_RULE_SOURCES_HASH = '03ab3f9e7ff96b8f02ef2c14e612216d0a5110ee75cd53c3a733008352d8335a';
+const WIDGET_RULE_SOURCES_HASH = '120143986fc6388baf486f2b5f66c2dc23b33db0db0d551177385b1bb29ee24d';
 
 function widgetRuleSourcesHash(): string
 {

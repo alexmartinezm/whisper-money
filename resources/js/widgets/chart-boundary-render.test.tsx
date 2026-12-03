@@ -1112,6 +1112,58 @@ const COLORS = ['var(--color-chart-1)', 'var(--color-chart-2)', 'var(--color-cha
 const LEGITIMATE_CHARTS: [string, string, (container: HTMLElement) => void][] =
     [
         [
+            'a pie and bars grouped by the type and the origin of API rows',
+            `import { Bar, BarChart, Legend, Pie, PieChart, XAxis } from 'recharts';
+const buckets = [
+    { type: 'expense', currency: 'EUR', sum: 4200, count: 12, min: 100, max: 900 },
+    { type: 'income', currency: 'EUR', sum: 5100, count: 2, min: 2000, max: 3100 },
+];
+const rules = [
+    { id: 'rule-1', title: 'Rent', origin: 'user', priority: 2 },
+    { id: 'rule-2', title: 'Salary', origin: 'ai', priority: 1 },
+];
+export default function W() {
+    return (
+        <div>
+            <PieChart width={400} height={300}>
+                <Pie data={buckets} dataKey="sum" nameKey="type" isAnimationActive={false} />
+                <Legend />
+            </PieChart>
+            <BarChart width={400} height={300} data={buckets}>
+                <XAxis dataKey="type" />
+                <Bar dataKey="max" isAnimationActive={false} />
+            </BarChart>
+            <BarChart width={400} height={300} data={rules}>
+                <XAxis dataKey="origin" />
+                <Bar dataKey="priority" isAnimationActive={false} />
+            </BarChart>
+        </div>
+    );
+}`,
+            (container) => {
+                expect(
+                    container.querySelectorAll('.recharts-pie-sector'),
+                ).toHaveLength(2);
+                expect(
+                    [
+                        ...container.querySelectorAll(
+                            '.recharts-legend-item-text',
+                        ),
+                    ].map((item) => item.textContent),
+                ).toEqual(['expense', 'income']);
+                expect(xTicks(container)).toEqual([
+                    'expense',
+                    'income',
+                    'user',
+                    'ai',
+                ]);
+                expect(
+                    container.querySelectorAll('.recharts-bar-rectangle'),
+                ).toHaveLength(4);
+                expect(container.querySelector('[id^="rule-"]')).toBeNull();
+            },
+        ],
+        [
             'bars with axes, a tooltip and a legend that format',
             `import { Bar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'recharts';
 ${MONTHS}

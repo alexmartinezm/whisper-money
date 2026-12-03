@@ -368,6 +368,7 @@ export const ROW_DATA_NAMES: ReadonlySet<string> = new Set([
     'order',
     'key',
     'target',
+    'origin',
 ]);
 
 /**

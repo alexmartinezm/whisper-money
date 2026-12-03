@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sanitizeChartData } from '../sanitize-chart-data';
+import { apiResourceKeys } from '../testing/api-resource-keys';
 import {
     rechartsAttributeNames,
     rechartsEventNames,
@@ -24,6 +25,57 @@ const PAINT_NAMES = Object.keys(ROW_PAINT_NAMES);
 function cleanRow(fields: Record<string, unknown>): Record<string, unknown> {
     return sanitizeChartData([fields])![0] as Record<string, unknown>;
 }
+
+/**
+ * Fields of API rows that a chart row leaves out on purpose. An `id` taken
+ * from data names an element of the page, so a widget carries it under a
+ * name of its own (`rowId`).
+ */
+const API_FIELDS_LEFT_OUT = ['id'];
+
+describe('the rows the API answers with', () => {
+    const resources = apiResourceKeys();
+    const keys = [...new Set([...resources.values()].flat())];
+
+    it('reads the keys of every API resource', () => {
+        expect(resources.size).toBeGreaterThan(20);
+        expect(resources.get('AccountResource')).toContain('type');
+        expect(resources.get('AggregateBucketResource')).toEqual(
+            expect.arrayContaining(['month', 'type', 'sum', 'min', 'max']),
+        );
+    });
+
+    it('keeps in a chart row every field of an API row but the ones left out on purpose', () => {
+        expect(keys.filter(isFieldLeftOutOfCharts).sort()).toEqual(
+            API_FIELDS_LEFT_OUT,
+        );
+    });
+
+    it('keeps the fields of an API row that share a name with an element attribute as plain values', () => {
+        expect(
+            cleanRow({
+                id: 'a1',
+                type: 'checking',
+                name: 'Casa',
+                color: 'amber',
+                origin: 'user',
+                from: '2026-01-01',
+                to: '2026-01-31',
+                min: 1,
+                max: null,
+            }),
+        ).toEqual({
+            type: 'checking',
+            name: 'Casa',
+            color: 'amber',
+            origin: 'user',
+            from: '2026-01-01',
+            to: '2026-01-31',
+            min: 1,
+            max: null,
+        });
+    });
+});
 
 describe('chart attribute names', () => {
     it('reads the lists Recharts filters element props by', () => {
