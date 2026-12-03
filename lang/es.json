@@ -3759,5 +3759,7 @@
     "Split into parts": "Dividir en partes",
     "Divide :amount across categories": "Reparte :amount entre categorías",
     "Part of a split transaction": "Parte de una transacción dividida",
-    "Update the description, category and notes for this part of the split.": "Actualiza la descripción, la categoría y las notas de esta parte de la división."
+    "Update the description, category and notes for this part of the split.": "Actualiza la descripción, la categoría y las notas de esta parte de la división.",
+    "The label “:name” is archived, so it cannot be added. Unarchive it first to use it again.": "La etiqueta «:name» está archivada y no se puede añadir. Desarchívala para volver a usarla.",
+    "There is an archived label called “:name”. Unarchive it instead of reusing its name.": "Ya tienes una etiqueta archivada llamada «:name». Desarchívala en lugar de reutilizar su nombre."
 }

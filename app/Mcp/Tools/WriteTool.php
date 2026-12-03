@@ -3,6 +3,7 @@
 namespace App\Mcp\Tools;
 
 use App\Mcp\Tools\Concerns\PresentsAutomationRules;
+use App\Mcp\Tools\Concerns\PresentsLabels;
 use App\Models\Account;
 use App\Models\AutomationRule;
 use App\Models\Budget;
@@ -35,7 +36,7 @@ use Laravel\Mcp\ResponseFactory;
  */
 abstract class WriteTool extends McpTool
 {
-    use PresentsAutomationRules;
+    use PresentsAutomationRules, PresentsLabels;
 
     /**
      * Every write tool declares `openWorldHint: true`. OpenAI's reference would
@@ -178,9 +179,7 @@ abstract class WriteTool extends McpTool
      */
     protected function refuseTakenLabelName(Space $space, string $name, ?string $ignoreId = null): void
     {
-        if (app(LabelWriter::class)->nameTaken($space, $name, $ignoreId)) {
-            throw ValidationException::withMessages(['name' => LabelWriter::NameTakenMessage]);
-        }
+        app(LabelWriter::class)->refuseTakenName($space, $name, $ignoreId);
     }
 
     /**
@@ -264,18 +263,6 @@ abstract class WriteTool extends McpTool
             'type' => $category->type->value,
             'cashflow_direction' => $category->cashflow_direction->value,
             'parent_id' => $category->parent_id,
-        ];
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    protected function presentLabel(Label $label): array
-    {
-        return [
-            'id' => $label->id,
-            'name' => $label->name,
-            'color' => $label->color,
         ];
     }
 }

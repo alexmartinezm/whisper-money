@@ -235,9 +235,9 @@
     "update_label": {
       "annotations": { "readOnlyHint": false, "openWorldHint": true, "destructiveHint": false },
       "justifications": {
-        "read_only_justification": "Writes: it renames or recolours an existing label in the user's own workspace.",
+        "read_only_justification": "Writes: it renames, recolours, archives or unarchives an existing label in the user's own workspace.",
         "open_world_justification": "Declared open-world because it changes data in the user's Whisper Money account, a service outside ChatGPT. It is limited to that one private account: it never reaches the public internet, a bank or any third party.",
-        "destructive_justification": "Reversible: only the label's name and colour change, its transactions stay attached, and the values can be edited back."
+        "destructive_justification": "Reversible: only the label's name, colour or archived state change, its transactions, rules and budgets stay attached, archived or not, and the values can be edited back (an archived label is unarchived the same way)."
       }
     },
     "delete_label": {

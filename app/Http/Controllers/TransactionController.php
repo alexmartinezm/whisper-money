@@ -385,7 +385,6 @@ class TransactionController extends Controller
     {
         $user = $request->user();
         $transactionIds = $request->input('transaction_ids');
-        $filters = $request->input('filters');
 
         $updateData = $this->bulkUpdateData($request);
         $labelChange = $this->bulkLabelChange($request);
@@ -399,12 +398,11 @@ class TransactionController extends Controller
         $result = DB::transaction(function () use (
             $user,
             $transactionIds,
-            $filters,
             $request,
             $updateData,
             $labelChange,
         ): array {
-            $lockedTransactions = $this->lockBulkTargets($user, $transactionIds, $filters);
+            $lockedTransactions = $this->lockBulkTargets($request);
 
             if ($transactionIds && $lockedTransactions->count() !== count($transactionIds)) {
                 abort(403, 'Some transactions were not found or do not belong to you.');
@@ -483,24 +481,14 @@ class TransactionController extends Controller
     }
 
     /**
-     * The rows the edit applies to, locked in id order so concurrent bulk edits
-     * queue instead of deadlocking.
+     * The rows the edit applies to ({@see BulkUpdateTransactionsRequest::selection()}),
+     * locked in id order so concurrent bulk edits queue instead of deadlocking.
      *
-     * @param  array<int, string>|null  $transactionIds
-     * @param  array<string, mixed>|null  $filters
      * @return EloquentCollection<int, Transaction>
      */
-    private function lockBulkTargets(User $user, ?array $transactionIds, ?array $filters): EloquentCollection
+    private function lockBulkTargets(BulkUpdateTransactionsRequest $request): EloquentCollection
     {
-        $query = Transaction::query()->where('user_id', $user->id);
-
-        if ($transactionIds !== null && $transactionIds !== []) {
-            $query->whereIn('id', $transactionIds);
-        } elseif ($filters !== null) {
-            $query->applyFilters([...$filters, 'user_id' => $user->id]);
-        }
-
-        return $query
+        return $request->selection()
             ->orderBy('id')
             ->lockForUpdate()
             ->get();

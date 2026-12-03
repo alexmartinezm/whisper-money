@@ -29,7 +29,7 @@ class CreateBudget extends WriteTool
             'period_type' => $schema->string()->enum(array_column(BudgetPeriodType::cases(), 'value'))->description('Budget cadence.')->required(),
             'period_start_day' => $schema->integer()->description('Weekly/biweekly: weekday 0-6, 0 = Sunday; optional, defaults to Sunday. Monthly: day of the month 1-31. Quarterly/yearly: not used, as they follow the calendar (quarters start on 1 January, April, July and October); omit it or pass 1.'),
             'category_ids' => $schema->array()->items($schema->string())->description('Tracked category ids.'),
-            'label_ids' => $schema->array()->items($schema->string())->description('Tracked label ids.'),
+            'label_ids' => $schema->array()->items($schema->string())->description('Tracked label ids. Call list_labels to see valid ids; archived labels are refused.'),
             'rollover_type' => $schema->string()->enum(array_column(RolloverType::cases(), 'value'))->description('Carry remaining amount or reset.')->required(),
             'allocated_amount' => $schema->integer()->min(0)->description('Allocation in minor units.')->required(),
             'is_catch_all' => $schema->boolean()->description('Track all otherwise unclaimed expenses.'),

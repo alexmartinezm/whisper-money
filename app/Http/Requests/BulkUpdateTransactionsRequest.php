@@ -5,7 +5,11 @@ namespace App\Http\Requests;
 use App\Enums\CashflowBlock;
 use App\Enums\CategoryType;
 use App\Http\Requests\Concerns\ValidatesUserOwnedResources;
+use App\Models\LabelTransaction;
+use App\Models\Transaction;
+use App\Rules\AssignableLabel;
 use Illuminate\Contracts\Validation\Validator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -56,7 +60,7 @@ class BulkUpdateTransactionsRequest extends FormRequest
             'notes' => ['nullable', 'string'],
             'notes_iv' => ['nullable', 'string', 'size:16'],
             'label_ids' => ['nullable', 'array'],
-            'label_ids.*' => ['required', 'string', 'uuid', $this->userOwned('labels')],
+            'label_ids.*' => ['required', 'string', 'uuid', $this->userOwned('labels'), new AssignableLabel($this->labelsOnEverySelectedRow(...))],
             'remove_all_labels' => ['sometimes', 'accepted', 'prohibits:label_ids'],
         ];
     }
@@ -74,6 +78,54 @@ class BulkUpdateTransactionsRequest extends FormRequest
                 $validator->errors()->add('transaction_ids', 'A bulk edit must name its transactions or its filters.');
             }
         });
+    }
+
+    /**
+     * The rows the edit applies to: the explicit ids when the request carries
+     * any, otherwise everything matching the filters the user has on screen
+     * (an empty id list falls through to them). Always scoped to the caller.
+     *
+     * @return Builder<Transaction>
+     */
+    public function selection(): Builder
+    {
+        $userId = $this->user()->id;
+        $query = Transaction::query()->where('user_id', $userId);
+        $transactionIds = $this->input('transaction_ids');
+        $filters = $this->input('filters');
+
+        if (is_array($transactionIds) && $transactionIds !== []) {
+            return $query->whereIn('id', $transactionIds);
+        }
+
+        return is_array($filters) ? $query->applyFilters([...$filters, 'user_id' => $userId]) : $query;
+    }
+
+    /**
+     * The labels every selected row already carries. The edit adds its labels
+     * on top of each row's, so an archived label is only accepted when no row
+     * would gain it. A selection that failed its own rules selects nothing
+     * here: the request is refused for it anyway, and its filters may not
+     * even build a query.
+     *
+     * @return list<string>
+     */
+    private function labelsOnEverySelectedRow(): array
+    {
+        $selectionInvalid = collect($this->validator->errors()->keys())
+            ->contains(fn (string $key): bool => str_starts_with($key, 'transaction_ids') || str_starts_with($key, 'filters'));
+        $rowCount = $selectionInvalid ? 0 : $this->selection()->count();
+
+        if ($rowCount === 0) {
+            return [];
+        }
+
+        return LabelTransaction::query()
+            ->whereIn('transaction_id', $this->selection()->select('id'))
+            ->groupBy('label_id')
+            ->havingRaw('count(distinct transaction_id) = ?', [$rowCount])
+            ->pluck('label_id')
+            ->all();
     }
 
     public function messages(): array
