@@ -53,4 +53,16 @@ final class Money
 
         return preg_replace('/\s/u', "\u{202F}", $formatted) ?? $formatted;
     }
+
+    /**
+     * A major-unit amount as the integer the database stores, e.g. 3.99 EUR to
+     * 399.
+     *
+     * Upstream's version (#889) scales by each currency's own decimals; this
+     * fork stores every currency in hundredths, so the factor is always 100.
+     */
+    public static function toMinor(float $majorUnits, string $currency): int
+    {
+        return (int) round($majorUnits * 100);
+    }
 }
