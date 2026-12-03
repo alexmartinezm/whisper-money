@@ -11,7 +11,7 @@ the few decisions that were never written down. It is not a redesign.
   `resources/js/components/ui` (the primitives). User widgets only get the
   classes safelisted in `widgets.css` (`warning` is not there yet). When this document and the
   code disagree, the code wins and this document gets fixed.
-- **Live previews**: `/design-system` (on a running instance)
+- **Live previews**: `/design-system` (on a running instance, signed in)
   renders the real components with light/dark, privacy mode and chart-theme
   toggles. It holds no rules; this document does.
 - **Out of scope**: the marketing and legal pages (`welcome`, `terms`,

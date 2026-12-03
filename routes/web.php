@@ -121,14 +121,15 @@ Route::get('terms', function () {
 
 /**
  * The live design system: previews of the real components, for whoever builds
- * a screen. Public so it opens without an account, but kept out of search
- * engines and the sitemap, and linked only from the README.
+ * a screen. Upstream serves it to anyone; this instance is private, so it asks
+ * for a signed-in user. It shows sample data only, stays out of search engines
+ * and the sitemap, and is linked only from the README.
  */
 Route::get('design-system', function (Request $request): SymfonyResponse {
     return Inertia::render('design-system')
         ->toResponse($request)
         ->header('X-Robots-Tag', 'noindex, nofollow');
-})->name('design-system');
+})->middleware('auth')->name('design-system');
 
 Route::get('roadmap', [RoadmapController::class, 'index'])->name('roadmap');
 
