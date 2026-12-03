@@ -181,6 +181,8 @@ describe('deriveAccountMetrics', () => {
                     acc: {
                         id: 'acc',
                         name: 'Account',
+                        name_iv: null,
+                        encrypted: false,
                         type,
                         currency_code: 'EUR',
                         bank,

@@ -46,6 +46,8 @@ function evolution(loanBalance: number | null): NetWorthEvolutionData {
             home: {
                 id: 'home',
                 name: 'Piso',
+                name_iv: null,
+                encrypted: false,
                 type: 'real_estate',
                 currency_code: 'EUR',
                 bank,
@@ -57,6 +59,8 @@ function evolution(loanBalance: number | null): NetWorthEvolutionData {
             loan: {
                 id: 'loan',
                 name: 'Hipoteca piso',
+                name_iv: null,
+                encrypted: false,
                 type: 'loan',
                 currency_code: 'EUR',
                 bank,
