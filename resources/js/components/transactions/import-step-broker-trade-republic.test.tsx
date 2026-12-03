@@ -126,6 +126,33 @@ describe('ImportStepBrokerTradeRepublic', () => {
 
         expect(screen.queryByText(/Sure the Trade Republic cash/)).toBeNull();
     });
+
+    it('does not offer an investment account connected to a provider for the portfolio', async () => {
+        const manual = testAccount({
+            id: 'etfs',
+            name: 'My ETFs',
+            type: 'investment',
+        });
+        const connected = testAccount({
+            id: 'synced-broker',
+            name: 'Synced broker',
+            type: 'investment',
+            banking_connection_id: 'connection-1',
+        });
+        renderStep(await sampleImport(), vi.fn(), [
+            checking,
+            manual,
+            connected,
+        ]);
+
+        fireEvent.keyDown(screen.getAllByRole('combobox')[1], { key: 'Enter' });
+        const options = screen
+            .getAllByRole('option')
+            .map((option) => option.textContent);
+
+        expect(options).toContain('My ETFs · Investment');
+        expect(options.join()).not.toContain('Synced broker');
+    });
 });
 
 describe('ImportStepBrokerTradeRepublic with a connected cash account', () => {

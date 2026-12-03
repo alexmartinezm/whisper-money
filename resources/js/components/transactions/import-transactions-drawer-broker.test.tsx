@@ -753,6 +753,42 @@ describe('ImportTransactionsDrawer with broker imports on', () => {
             expect(checkDuplicates).not.toHaveBeenCalled();
         });
 
+        it('neither picks nor offers an investment account connected to a provider for the securities', async () => {
+            await reachMyInvestorStep(
+                'myinvestor-salida.xls',
+                'MyInvestor securities operations',
+                'MyInvestor portfolio',
+                [
+                    testAccount({
+                        id: 'mi-synced',
+                        name: 'Synced funds',
+                        type: 'investment',
+                        bank: {
+                            id: 'bank-mi',
+                            user_id: null,
+                            name: 'MyInvestor',
+                            logo: null,
+                        },
+                        banking_connection_id: 'connection-1',
+                    }),
+                ],
+            );
+            const picker = screen.getByRole('combobox');
+
+            expect(picker.textContent).toBe(
+                'Create “MyInvestor · Portfolio” · Investment',
+            );
+
+            fireEvent.keyDown(picker, { key: 'Enter' });
+
+            expect(
+                screen
+                    .getAllByRole('option')
+                    .map((option) => option.textContent)
+                    .join(),
+            ).not.toContain('Synced funds');
+        });
+
         describe("the orders list, which isn't the securities export", () => {
             const warning = /This is MyInvestor's orders list/;
 

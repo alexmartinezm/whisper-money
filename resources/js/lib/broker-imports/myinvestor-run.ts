@@ -110,17 +110,22 @@ export async function runMyInvestorSecuritiesImport(
         (created) => options.onAccountCreated?.('portfolio', created),
     );
 
-    const balancesWritten = await writeBalanceSeries('myinvestor_securities', [
-        {
-            role: 'portfolio',
-            account,
-            balances: myInvestorPortfolioPayload(
-                file,
-                plan.currentValue,
-                today,
-            ),
-        },
-    ]);
+    // The plan never picks an account whose balance is not the app's, such
+    // as one connected to a bank (see portfolioAccountOptions). Should one get
+    // through, nothing is sent and the user hears the balances are missing.
+    const balancesWritten =
+        ownsBalanceUpdates(account) &&
+        (await writeBalanceSeries('myinvestor_securities', [
+            {
+                role: 'portfolio',
+                account,
+                balances: myInvestorPortfolioPayload(
+                    file,
+                    plan.currentValue,
+                    today,
+                ),
+            },
+        ]));
 
     return {
         outcome: noTransactions(),

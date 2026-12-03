@@ -62,7 +62,12 @@ export function cashAccountOptions(
 
 /**
  * The accounts the portfolio can go to: those that keep what was invested,
- * in the file's currency.
+ * in the file's currency, and are not connected to a bank or a provider.
+ * The portfolio is written as a balance for every day since the first trade,
+ * worth what had been invested; on a connected account that would replace
+ * the history the provider reported, which its sync then never restores.
+ * This list is the only way an existing account gets into a portfolio plan:
+ * the pickers, the default plans and the remembered accounts all go by it.
  */
 export function portfolioAccountOptions(
     accounts: Account[],
@@ -72,6 +77,7 @@ export function portfolioAccountOptions(
         (account) =>
             !account.archived_at &&
             supportsInvestedAmount(account) &&
+            !isBankConnected(account) &&
             account.currency_code === currencyCode,
     );
 }

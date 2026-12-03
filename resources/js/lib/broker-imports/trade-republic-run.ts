@@ -83,16 +83,21 @@ function resolveAccount(
 /**
  * Writes the daily balances of both accounts; false when a request failed.
  * The cash account's are left out when its balance is not the app's to
- * write, as on an account connected to the bank.
+ * write, as on an account connected to the bank. The portfolio's never go to
+ * such an account either: the plan cannot pick one (see
+ * `portfolioAccountOptions`), and should one get through, its series is not
+ * sent and counts as not written, so the user hears the balances are missing.
  */
-function writeBalances(
+async function writeBalances(
     cashAccount: Account,
     portfolioAccount: Account | null,
     options: TradeRepublicRunOptions,
 ): Promise<boolean> {
     const { file, plan, today } = options.broker;
+    const portfolioWritable =
+        portfolioAccount !== null && ownsBalanceUpdates(portfolioAccount);
 
-    return writeBalanceSeries('trade_republic', [
+    const written = await writeBalanceSeries('trade_republic', [
         ...(ownsBalanceUpdates(cashAccount)
             ? [
                   {
@@ -106,7 +111,7 @@ function writeBalances(
                   },
               ]
             : []),
-        ...(portfolioAccount
+        ...(portfolioAccount && portfolioWritable
             ? [
                   {
                       role: 'portfolio' as const,
@@ -120,6 +125,8 @@ function writeBalances(
               ]
             : []),
     ]);
+
+    return written && (portfolioAccount === null || portfolioWritable);
 }
 
 /**

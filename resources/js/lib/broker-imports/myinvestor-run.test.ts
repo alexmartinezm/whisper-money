@@ -226,6 +226,31 @@ describe('MyInvestor runs', () => {
         expect(postedTo('/settings/accounts')).toEqual([]);
     });
 
+    it('sends no balances to a connected portfolio account, and says they are missing', async () => {
+        const connectedPortfolio = {
+            ...connected,
+            type: 'investment' as const,
+        };
+        const broker = await securitiesImport(160000);
+
+        const { balancesFailed } = await runMyInvestorSecuritiesImport(
+            {
+                ...broker,
+                plan: {
+                    ...broker.plan,
+                    portfolio: {
+                        kind: 'existing',
+                        accountId: connectedPortfolio.id,
+                    },
+                },
+            },
+            { ...RUN_OPTIONS, accounts: [connectedPortfolio], rows: [] },
+        );
+
+        expect(post).not.toHaveBeenCalled();
+        expect(balancesFailed).toBe(true);
+    });
+
     it('imports nothing into a cash account connected to the bank', async () => {
         const broker = await cashImport();
 

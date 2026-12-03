@@ -57,6 +57,25 @@ function readTradeRepublic(
     );
 }
 
+/** A MyInvestor securities file, remembered as imported into the renamed portfolio. */
+function readMyInvestorSecurities(accounts: Account[]) {
+    return readBrokerImport(
+        fixtureFile('myinvestor-salida.xls'),
+        accounts,
+        null,
+        async () => [
+            {
+                accountId: renamedPortfolio.id,
+                config: {
+                    broker: 'myinvestor_securities',
+                    lastImportedAt: '2026-02-01T10:00:00.000Z',
+                },
+            },
+        ],
+        TODAY,
+    );
+}
+
 describe('readBrokerImport with what was remembered', () => {
     it('looks exactly as a first import when nothing was remembered', async () => {
         const broker = await readTradeRepublic(
@@ -182,25 +201,37 @@ describe('readBrokerImport with what was remembered', () => {
     });
 
     it('remembers the MyInvestor portfolio on the portfolio account itself', async () => {
-        const broker = await readBrokerImport(
-            fixtureFile('myinvestor-salida.xls'),
-            [renamedPortfolio],
-            null,
-            async () => [
-                {
-                    accountId: renamedPortfolio.id,
-                    config: {
-                        broker: 'myinvestor_securities',
-                        lastImportedAt: '2026-02-01T10:00:00.000Z',
-                    },
-                },
-            ],
-            TODAY,
-        );
+        const broker = await readMyInvestorSecurities([renamedPortfolio]);
 
         expect(
             broker?.kind === 'myinvestor_securities' && broker.plan.portfolio,
         ).toEqual({ kind: 'existing', accountId: renamedPortfolio.id });
+    });
+
+    it('drops a remembered portfolio that is now connected, planning a new one', async () => {
+        const broker = await readTradeRepublic(
+            [
+                renamedCash,
+                { ...renamedPortfolio, banking_connection_id: 'connection-1' },
+            ],
+            [trLink()],
+        );
+
+        expect(broker?.kind === 'trade_republic' && broker.plan).toMatchObject({
+            cash: { kind: 'existing', accountId: renamedCash.id },
+            portfolio: { kind: 'create' },
+        });
+    });
+
+    it('ignores a MyInvestor portfolio link kept on an account now connected', async () => {
+        const broker = await readMyInvestorSecurities([
+            { ...renamedPortfolio, banking_connection_id: 'connection-1' },
+        ]);
+
+        expect(broker?.memory).toBeUndefined();
+        expect(
+            broker?.kind === 'myinvestor_securities' && broker.plan.portfolio,
+        ).toEqual({ kind: 'create' });
     });
 
     it('does not ask for what was remembered for a file of no broker', async () => {

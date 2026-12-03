@@ -75,6 +75,13 @@ function postedTo(fragment: string): unknown[] {
         .map(([, body]) => body);
 }
 
+/** The URLs the daily balances went to, in order. */
+function postedBalanceUrls(): string[] {
+    return post.mock.calls
+        .map(([url]) => String(url))
+        .filter((url) => url.includes('/balances'));
+}
+
 /** Imports the file's newest row into the checking account. */
 function importFirstRowIntoChecking(broker: TradeRepublicImport) {
     return runTradeRepublicImport({
@@ -204,9 +211,7 @@ describe('runTradeRepublicImport', () => {
             account_id: checking.id,
         });
 
-        const balanceUrls = post.mock.calls
-            .map(([url]) => String(url))
-            .filter((url) => url.includes('/balances'));
+        const balanceUrls = postedBalanceUrls();
 
         expect(balanceUrls).toHaveLength(1);
         expect(balanceUrls[0]).toContain(checking.id);
@@ -276,12 +281,39 @@ describe('runTradeRepublicImport', () => {
             },
         ]);
 
-        const balanceUrls = post.mock.calls
-            .map(([url]) => String(url))
-            .filter((url) => url.includes('/balances'));
+        const balanceUrls = postedBalanceUrls();
 
         expect(balanceUrls).toHaveLength(1);
         expect(balanceUrls[0]).toContain('new-1');
+    });
+
+    it('sends no balances to a connected portfolio account, and says they are missing', async () => {
+        const connectedPortfolio: Account = {
+            ...connectedTradeRepublic,
+            id: 'tr-portfolio-connected',
+            type: 'investment',
+        };
+        const broker = await sampleImport({
+            cash: { kind: 'existing', accountId: checking.id },
+            portfolio: { kind: 'existing', accountId: connectedPortfolio.id },
+        });
+
+        const { outcome, balancesFailed } = await runTradeRepublicImport({
+            broker,
+            rows: tradeRepublicPreviewRows(broker.file, 0, TODAY).slice(0, 1),
+            accounts: [checking, connectedPortfolio],
+            categories: [],
+            banks: [],
+            automationRules: [],
+        });
+
+        expect(outcome.successCount).toBe(1);
+        expect(balancesFailed).toBe(true);
+
+        const balanceUrls = postedBalanceUrls();
+
+        expect(balanceUrls).toHaveLength(1);
+        expect(balanceUrls[0]).toContain(checking.id);
     });
 
     it("still writes the portfolio's balances when the cash account's are refused", async () => {
@@ -305,9 +337,7 @@ describe('runTradeRepublicImport', () => {
         expect(outcome.successCount).toBe(1);
         expect(balancesFailed).toBe(true);
 
-        const balanceUrls = post.mock.calls
-            .map(([url]) => String(url))
-            .filter((url) => url.includes('/balances'));
+        const balanceUrls = postedBalanceUrls();
 
         expect(balanceUrls).toHaveLength(2);
         expect(balanceUrls[1]).toContain('new-1');

@@ -107,6 +107,23 @@ describe('defaultTradeRepublicPlan', () => {
             accountId: 'tr-portfolio',
         });
     });
+
+    it('plans a new portfolio account when the only Trade Republic one is connected', async () => {
+        const plan = defaultTradeRepublicPlan(
+            await readSample(),
+            [
+                anAccount({
+                    id: 'tr-portfolio-connected',
+                    type: 'investment',
+                    bank: tradeRepublic,
+                    banking_connection_id: 'connection-1',
+                }),
+            ],
+            null,
+        );
+
+        expect(plan.portfolio).toEqual({ kind: 'create' });
+    });
 });
 
 describe('defaultTradeRepublicPlan with accounts in another currency', () => {

@@ -49,6 +49,17 @@ describe('the accounts a broker file can go to', () => {
         expect(portfolioAccountOptions(all, 'EUR')).toEqual([eurosInvested]);
     });
 
+    it('never offers an account connected to a bank or a provider for the portfolio', () => {
+        const connectedInvested = account('connected-invested', {
+            type: 'investment',
+            banking_connection_id: 'connection-1',
+        });
+
+        expect(
+            portfolioAccountOptions([eurosInvested, connectedInvested], 'EUR'),
+        ).toEqual([eurosInvested]);
+    });
+
     it('offers no account at all to a euro file when every one is in dollars', () => {
         expect(cashAccountOptions([dollars, dollarsInvested], 'EUR')).toEqual(
             [],

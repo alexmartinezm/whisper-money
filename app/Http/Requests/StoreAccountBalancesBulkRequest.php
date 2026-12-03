@@ -13,8 +13,10 @@ use Illuminate\Foundation\Http\FormRequest;
  *
  * Refuses a credit card, which has no balance. A connected account is taken,
  * as the web single-balance endpoint takes it: the "Import balances" drawer is
- * offered on one to fill in its history. The broker import leaves connected
- * accounts out on its own.
+ * offered on one to fill in its history. The broker import keeps connected
+ * accounts out in the browser, not here: it never offers one for the
+ * portfolio (portfolioAccountOptions), and writes no balances to a connected
+ * cash account, nor to any account whose balance is not the app's.
  */
 class StoreAccountBalancesBulkRequest extends FormRequest
 {

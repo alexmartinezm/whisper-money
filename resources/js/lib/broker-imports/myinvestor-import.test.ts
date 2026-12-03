@@ -258,4 +258,18 @@ describe('MyInvestor securities import', () => {
             defaultMyInvestorSecuritiesPlan(file, [dollars]).portfolio,
         ).toEqual({ kind: 'create' });
     });
+
+    it('makes a new investment account when the only one is connected', async () => {
+        const file = await securitiesFile();
+        const connected = account({
+            id: 'mi-portfolio-connected',
+            type: 'investment',
+            bank: myInvestorBank,
+            banking_connection_id: 'connection-1',
+        });
+
+        expect(
+            defaultMyInvestorSecuritiesPlan(file, [connected]).portfolio,
+        ).toEqual({ kind: 'create' });
+    });
 });
