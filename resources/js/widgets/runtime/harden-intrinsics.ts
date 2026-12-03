@@ -8,10 +8,13 @@
  * - The global bindings (`globalThis.Math`, `globalThis.Date`…) become
  *   non-writable and non-configurable: `Math = {…}` cannot replace them.
  * - `Math`, `JSON` and `Intl`, and the constructors `Array`, `Object`,
- *   `Number`, `String`, `Boolean`, `Date`, `Map` and `Set`, are frozen, with
- *   every function they hold as an own property (the function objects, not
- *   what they return); for `Intl`, each constructor is frozen with its own
- *   statics too (`Intl.NumberFormat.supportedLocalesOf`).
+ *   `Number`, `String`, `Boolean`, `Date`, `Map`, `Set` and `RegExp`, are
+ *   frozen, with every function they hold as an own property (the function
+ *   objects, not what they return); for `Intl`, each constructor is frozen
+ *   with its own statics too (`Intl.NumberFormat.supportedLocalesOf`).
+ *   `RegExp`'s legacy statics (`input`, `$1`, `lastMatch`…) are accessors:
+ *   freezing makes them non-configurable, and the engine keeps updating them
+ *   for host code (a widget may only call `RegExp`, never read from it).
  * - The methods every value shares are frozen as function objects: each
  *   function held by `Object.prototype`, `Array.prototype`,
  *   `Function.prototype`… and the iterator and Intl prototypes (accessors'
@@ -36,7 +39,10 @@
  * browser will not freeze is skipped rather than breaking registration.
  */
 
-/** Globals whose members a widget may read (see validator/allowlist.ts). */
+/**
+ * Globals a widget may name (see validator/allowlist.ts): it reads members of
+ * most of them, and may only call `RegExp`.
+ */
 const SHARED_OBJECTS = [
     'Math',
     'JSON',
@@ -49,6 +55,7 @@ const SHARED_OBJECTS = [
     'Date',
     'Map',
     'Set',
+    'RegExp',
 ] as const;
 
 /** Globals a widget may name whose binding a write would replace. */

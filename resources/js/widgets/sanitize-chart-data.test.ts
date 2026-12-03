@@ -1,0 +1,192 @@
+import { describe, expect, it, vi } from 'vitest';
+import { sanitizeChartData } from './sanitize-chart-data';
+
+const leak = (): void => {};
+
+describe('sanitizeChartData', () => {
+    it('answers nothing for a value that is no array', () => {
+        expect(sanitizeChartData(undefined)).toBeUndefined();
+        expect(sanitizeChartData({ length: 1, 0: { a: 1 } })).toBeUndefined();
+        expect(sanitizeChartData('rows')).toBeUndefined();
+    });
+
+    it('keeps plain rows, nested lists and dates, as copies', () => {
+        const when = new Date('2026-10-11T00:00:00Z');
+        const rows = [{ name: 'a', total: 1, parts: [1, 2], when, none: null }];
+        const clean = sanitizeChartData(rows);
+
+        expect(clean).toEqual([
+            { name: 'a', total: 1, parts: [1, 2], when, none: null },
+        ]);
+        expect(clean).not.toBe(rows);
+        expect(clean![0]).not.toBe(rows[0]);
+        expect((clean![0] as { when: Date }).when).not.toBe(when);
+    });
+
+    it('drops handlers, functions, loading attributes and external urls', () => {
+        const clean = sanitizeChartData([
+            {
+                total: 1,
+                onClick: leak,
+                onMouseEnter: 'x',
+                formatter: leak,
+                style: { filter: 'none' },
+                href: 'https://evil.test/',
+                ref: {},
+                children: 'x',
+                dangerouslySetInnerHTML: { __html: 'x' },
+                fill: 'url(https://evil.test/x.svg#a)',
+                stroke: 'url(#grad)',
+                nested: { onClick: leak, mask: 'url(//evil.test/m)', ok: 1 },
+            },
+        ]);
+
+        expect(clean).toEqual([
+            { total: 1, stroke: 'url(#grad)', nested: { ok: 1 } },
+        ]);
+    });
+
+    it('drops class instances and anything past the depth it walks', () => {
+        class Row {
+            total = 1;
+        }
+
+        let deep: unknown = { leaf: 1 };
+
+        for (let level = 0; level < 10; level++) {
+            deep = { deep };
+        }
+
+        expect(sanitizeChartData([new Row(), new Map(), { a: 1 }])).toEqual([
+            undefined,
+            undefined,
+            { a: 1 },
+        ]);
+        expect(JSON.stringify(sanitizeChartData([deep]))).not.toContain('leaf');
+    });
+
+    it('never calls a method the widget put on its list', () => {
+        const raw = [{ total: 1, onMouseEnter: leak }];
+        const rows = [{ total: 1 }] as unknown as unknown[] &
+            Record<string, unknown>;
+        const called = vi.fn(() => raw);
+
+        for (const name of [
+            'map',
+            'forEach',
+            'filter',
+            'flatMap',
+            'every',
+            'some',
+            'reduce',
+            'slice',
+            'concat',
+            'entries',
+            'values',
+            'keys',
+            'toJSON',
+            'toString',
+            'valueOf',
+        ]) {
+            rows[name] = called;
+        }
+
+        rows[Symbol.iterator as unknown as string] = called;
+
+        const nested = [1, 2] as unknown as Record<string, unknown>;
+
+        nested.map = called;
+
+        expect(sanitizeChartData([rows[0], { nested }])).toEqual([
+            { total: 1 },
+            { nested: [1, 2] },
+        ]);
+        expect(sanitizeChartData(rows)).toEqual([{ total: 1 }]);
+        expect(called).not.toHaveBeenCalled();
+    });
+
+    it('never runs a getter, on a row or on the list', () => {
+        const getter = vi.fn(() => leak);
+        const row = Object.defineProperty({ total: 1 }, 'label', {
+            get: getter,
+            enumerable: true,
+        });
+        const rows: unknown[] = [row, { total: 2 }];
+
+        Object.defineProperty(rows, 1, { get: getter, enumerable: true });
+
+        expect(sanitizeChartData(rows)).toEqual([{ total: 1 }, undefined]);
+        expect(getter).not.toHaveBeenCalled();
+    });
+
+    it('reads a date with the real getTime, whatever the widget put on it', () => {
+        const when = new Date('2026-10-11T00:00:00Z');
+        const called = vi.fn(() => ({ valueOf: leak }));
+
+        Object.assign(when, {
+            getTime: called,
+            valueOf: called,
+            toString: called,
+            toJSON: called,
+        });
+
+        const fake = Object.create(Date.prototype) as Date;
+        const clean = sanitizeChartData([{ when, fake }]) as [
+            { when: Date; fake?: unknown },
+        ];
+
+        expect(Object.getPrototypeOf(clean[0].when)).toBe(Date.prototype);
+        expect(Object.keys(clean[0].when)).toEqual([]);
+        expect(Date.prototype.getTime.call(clean[0].when)).toBe(
+            Date.UTC(2026, 9, 11),
+        );
+        expect(clean[0]).not.toHaveProperty('fake');
+        expect(called).not.toHaveBeenCalled();
+    });
+
+    it('answers frozen rows, so a dataKey function cannot add a handler', () => {
+        const clean = sanitizeChartData([
+            { total: 1, parts: [{ value: 1 }] },
+        ]) as [{ total: number; parts: [{ value: number }] }];
+
+        expect(Object.isFrozen(clean)).toBe(true);
+        expect(Object.isFrozen(clean[0])).toBe(true);
+        expect(Object.isFrozen(clean[0].parts)).toBe(true);
+        expect(Object.isFrozen(clean[0].parts[0])).toBe(true);
+        expect(() => {
+            (clean[0] as Record<string, unknown>).onMouseEnter = leak;
+        }).toThrow(TypeError);
+    });
+
+    it('does not walk a sparse list or a row with too many keys', () => {
+        const sparse: unknown[] = [];
+
+        sparse.length = 4_000_000_000;
+
+        const wide = Object.fromEntries(
+            Array.from({ length: 501 }, (_, index) => [`k${index}`, index]),
+        );
+
+        expect(sanitizeChartData(sparse)).toEqual([]);
+        expect(sanitizeChartData([wide, { sparse }, [undefined, 1]])).toEqual([
+            undefined,
+            {},
+            [undefined, 1],
+        ]);
+    });
+
+    it('keeps an own __proto__ key as data, not as the prototype', () => {
+        const row = JSON.parse('{"__proto__": {"onClick": 1, "a": 1}}');
+        const clean = sanitizeChartData([row]) as [Record<string, unknown>];
+
+        expect(Object.getPrototypeOf(clean[0])).toBe(Object.prototype);
+        expect(Object.hasOwn(clean[0], '__proto__')).toBe(true);
+        expect(clean[0].onClick).toBeUndefined();
+    });
+
+    it('answers the same copy for the same list', () => {
+        const rows = [{ total: 1 }];
+
+        expect(sanitizeChartData(rows)).toBe(sanitizeChartData(rows));
+    });
+});

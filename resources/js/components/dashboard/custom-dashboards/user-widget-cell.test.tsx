@@ -36,6 +36,7 @@ const DEFINITION: UserWidgetDefinition = {
     revision: 2,
     js: 'export default 1',
     manifest: { size: { width: '1/2', height: 'm' } },
+    state: {},
     last_error: null,
     last_error_at: null,
     revisions: [],
@@ -83,6 +84,23 @@ describe('<UserWidgetCell>', () => {
         expect(screen.getByTestId('user-widget')).toBeTruthy();
         expect(drawn.props?.data).toEqual({ rows: { data: [] } });
         expect(drawn.props?.size).toEqual(PLACEMENT.size);
+    });
+
+    it('lets the widget open pages only while the dashboard is not edited', () => {
+        renderCell();
+        expect(drawn.props?.canNavigate).toBe(true);
+    });
+
+    it('keeps the widget from opening pages while the dashboard is edited', () => {
+        renderCell({ isEditing: true });
+        expect(drawn.props?.canNavigate).toBe(false);
+    });
+
+    it("hands the widget the host's dialogs for its wm.open()", () => {
+        const openDialog = vi.fn();
+
+        renderCell({ openDialog });
+        expect(drawn.props?.openDialog).toBe(openDialog);
     });
 
     it('shows a skeleton while the data or the page decide', () => {

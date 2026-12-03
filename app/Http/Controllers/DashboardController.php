@@ -163,7 +163,7 @@ class DashboardController extends Controller
      * rules: one that no longer passes is served as an inert module, with
      * the reasons as its last error ({@see WidgetDefinitionService::recheck()}).
      *
-     * @return array<string, array{id: string, name: string, revision: int, js: string, manifest: array<string, mixed>, last_error: array<string, mixed>|null, last_error_at: string|null, revisions: list<array{number: int, created_via: string, restored_from: int|null, created_at: string|null}>}>
+     * @return array<string, array{id: string, name: string, revision: int, js: string, manifest: array<string, mixed>, state: object, last_error: array<string, mixed>|null, last_error_at: string|null, revisions: list<array{number: int, created_via: string, restored_from: int|null, created_at: string|null}>}>
      */
     private function presentUserWidgets(Dashboard $dashboard): array
     {
@@ -178,6 +178,7 @@ class DashboardController extends Controller
                 'revision' => $widget->revision,
                 'js' => $widget->compiled_js,
                 'manifest' => $widget->manifest,
+                'state' => (object) $widget->stateValues(),
                 'last_error' => $widget->last_error,
                 'last_error_at' => $widget->last_error_at?->toIso8601String(),
                 'revisions' => $widget->revisions->map(fn (WidgetRevision $revision): array => [

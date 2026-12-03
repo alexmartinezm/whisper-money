@@ -1,17 +1,16 @@
 import { isGetForbiddenKey } from '../validator/sdk-spec';
+import { ownDataValue, REFUSED } from './widget-input';
 
 /**
  * `obj[key]` for a key computed at runtime, the only way a widget may read
  * one: the validator rejects `x[key]`. It reads own properties only, so no key
  * reaches a prototype (`constructor`, `__proto__`, `toString`), and it refuses
  * the forbidden names (and React's `__react…` keys) outright, even as own
- * properties of a data row.
+ * properties of a data row. An own getter reads as `undefined` too: only a
+ * stored value is answered.
  * Anything it will not read comes back `undefined`, never an error, so a
  * widget that probes a missing field keeps rendering.
  */
-/** Taken when the SDK loads, before any widget runs. */
-const { hasOwn } = Object;
-
 export function get(object: unknown, key: unknown): unknown {
     if (typeof object !== 'object' || object === null) {
         return undefined;
@@ -23,9 +22,11 @@ export function get(object: unknown, key: unknown): unknown {
 
     const name = String(key);
 
-    if (isGetForbiddenKey(name) || !hasOwn(object, name)) {
+    if (isGetForbiddenKey(name)) {
         return undefined;
     }
 
-    return (object as Record<string, unknown>)[name];
+    const value = ownDataValue(object, name);
+
+    return value === REFUSED ? undefined : value;
 }

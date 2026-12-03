@@ -7,7 +7,7 @@ import {
     unwrap,
 } from './ast-helpers';
 import { describeUnknownClass } from './class-names';
-import type { PropKind } from './component-props';
+import { INPUT_TYPES, type PropKind } from './component-props';
 import type { ValidationContext } from './validation-context';
 
 /** A JSX attribute's value; `true` for a bare attribute (`<Line dot />`). */
@@ -40,7 +40,13 @@ export function checkPropValue(
     node: ts.Node,
 ): void {
     if (value === true) {
-        if (kind === 'className' || kind === 'style' || kind === 'handler') {
+        if (
+            kind === 'className' ||
+            kind === 'style' ||
+            kind === 'handler' ||
+            kind === 'callback' ||
+            kind === 'inputType'
+        ) {
             context.report(
                 node,
                 'jsx-attribute',
@@ -74,6 +80,12 @@ export function checkPropValue(
             return;
         case 'handler':
             checkHandler(context, label, value);
+            break;
+        case 'callback':
+            checkCallback(context, label, value);
+            break;
+        case 'inputType':
+            checkInputType(context, label, value);
             break;
         case 'color':
             checkNoExternalUrl(context, value);
@@ -256,6 +268,64 @@ function checkHandler(
             `\`${label}\` must be a function without parameters declared in this file, e.g. onClick={() => setOpen(true)}. Handlers never receive the event.`,
         );
     }
+}
+
+/**
+ * An SDK callback (`onValueChange`, `onCheckedChange`, `onCommit`…): the
+ * SDK calls it with one value, so it takes at most one parameter, and that
+ * one a plain name: a destructuring, a default or a rest parameter would be
+ * a way to ask for more than the value. A `useState` or `useWidgetState`
+ * setter is the common case and is a function React or the SDK owns.
+ * Anything else, an SDK function or a global included (`wm.open`,
+ * `Array.from`, `parseInt`), is refused: the SDK would call it.
+ */
+function checkCallback(
+    context: ValidationContext,
+    label: string,
+    value: ts.Expression,
+): void {
+    const fn = context.resolveFunction(value);
+    const isAccepted = fn
+        ? fn.parameters.length <= 1 &&
+          fn.parameters.every(
+              (parameter) =>
+                  ts.isIdentifier(parameter.name) &&
+                  parameter.name.text !== 'this' &&
+                  parameter.initializer === undefined &&
+                  parameter.dotDotDotToken === undefined,
+          )
+        : context.isStateSetter(value);
+
+    if (isAccepted) {
+        return;
+    }
+
+    const prop = label.split(' ')[0];
+
+    context.report(
+        value,
+        'handler',
+        `\`${label}\` must be a function declared in this file that takes the new value as one plain parameter: a useState or useWidgetState setter (${prop}={setValue}) or ${prop}={(value) => setValue(value)}. It receives a string or a boolean, never an event.`,
+    );
+}
+
+/** `type` of an SDK `<Input>`: a literal from INPUT_TYPES, never computed. */
+function checkInputType(
+    context: ValidationContext,
+    label: string,
+    value: ts.Expression,
+): void {
+    const node = unwrap(value);
+
+    if (ts.isStringLiteralLike(node) && INPUT_TYPES.has(node.text)) {
+        return;
+    }
+
+    context.report(
+        value,
+        'component-prop',
+        `\`${label}\` must be one of ${[...INPUT_TYPES].map((type) => `"${type}"`).join(', ')}, written as a literal.`,
+    );
 }
 
 function checkBoolean(

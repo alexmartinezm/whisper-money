@@ -4,6 +4,7 @@ import { type ReactNode } from 'react';
 import { Tooltip } from 'recharts';
 import { hasExternalUrl } from '../validator/allowlist';
 import { useWidgetEnv } from './context';
+import { primitiveText } from './widget-input';
 
 type Formatter = (value: unknown, name?: unknown) => unknown;
 
@@ -37,9 +38,7 @@ function formatWith(formatter: unknown, ...values: unknown[]): string {
             ? (formatter as Formatter)(...(values as [unknown, unknown]))
             : values[0];
 
-    return formatted === null || formatted === undefined
-        ? ''
-        : String(formatted);
+    return primitiveText(formatted);
 }
 
 /** A series color, unless it would load something. */

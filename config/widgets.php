@@ -29,6 +29,23 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Lazy widget data
+    |--------------------------------------------------------------------------
+    |
+    | How many lazy data calls (`lazy: true` in a manifest, read when the
+    | widget calls useLazyWidgetData().load()) one user's widgets may load a
+    | minute, all together. Each load is a resolution of its own, under its
+    | own `max_rows_per_resolution`, and every call it makes also counts
+    | towards the gateway's `calls_per_minute`.
+    |
+    */
+
+    'lazy' => [
+        'loads_per_minute' => (int) env('WIDGET_LAZY_LOADS_PER_MINUTE', 30),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Widget runtime errors
     |--------------------------------------------------------------------------
     |

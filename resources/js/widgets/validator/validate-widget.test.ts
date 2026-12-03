@@ -15,6 +15,19 @@ import { Wallet } from 'lucide-react';
 import { get, cn } from '@whisper-money/widget-sdk';
 `;
 
+const interactiveImports = `import { useState } from 'react';
+import { Input, Select, Switch, Tabs } from '@whisper-money/widget-sdk';
+`;
+
+/** Like widget(), with the SDK's interactive primitives imported. */
+function interactiveWidget(jsx: string, setup = ''): string {
+    return `${interactiveImports}
+export default function Widget({ x }) {
+    ${setup}
+    return (${jsx});
+}`;
+}
+
 /** A widget whose body is `jsx`, after `setup` statements. */
 function widget(jsx: string, setup = ''): string {
     return `${imports}
@@ -208,6 +221,48 @@ const EVASIONS: [name: string, source: string, code: string][] = [
         widget('<div onClick={h} />', 'function h() {}\nh = (e) => e.view;'),
         'reassign-function',
     ],
+    // SDK callbacks receive one value, never an event
+    [
+        'SDK callback taking a second argument',
+        interactiveWidget('<Input onValueChange={(value, e) => e.view} />'),
+        'handler',
+    ],
+    [
+        'SDK callback by reference with two parameters',
+        interactiveWidget(
+            '<Switch onCheckedChange={h} />',
+            'const h = (checked, e) => e.view;',
+        ),
+        'handler',
+    ],
+    [
+        'SDK callback from props',
+        interactiveWidget('<Select onValueChange={x.set} />'),
+        'handler',
+    ],
+    [
+        'SDK callback from a let',
+        interactiveWidget('<Tabs onValueChange={h} />', 'let h = (v) => v;'),
+        'handler',
+    ],
+    [
+        'SDK callback from an array pattern that is not useState',
+        interactiveWidget(
+            '<Switch checked onCheckedChange={setOpen} />',
+            'const [open, setOpen] = x;',
+        ),
+        'handler',
+    ],
+    [
+        'bare SDK callback',
+        interactiveWidget('<Input onCommit />'),
+        'jsx-attribute',
+    ],
+    [
+        'Select render prop',
+        interactiveWidget('<Select placeholder={() => <div />} />'),
+        'component-prop',
+    ],
     ['spread on a native element', widget('<div {...x} />'), 'jsx-spread'],
     [
         'component called as a function',
@@ -274,6 +329,16 @@ const EVASIONS: [name: string, source: string, code: string][] = [
         'forbidden-property',
     ],
     ['escaped global', widget('<div>{\\u0077indow.fetch}</div>'), 'global'],
+    [
+        'component in an object shorthand',
+        widget("<div>{String(get({ Bar }, 'Bar'))}</div>"),
+        'component-value',
+    ],
+    [
+        'global in an object shorthand',
+        widget("<div>{String(get({ window }, 'window'))}</div>"),
+        'global',
+    ],
     // Tags from a variable
     [
         'tag from a string variable',
@@ -469,6 +534,59 @@ const EVASIONS: [name: string, source: string, code: string][] = [
         `import { TransactionList } from '@whisper-money/widget-sdk';\nexport default function W() { return <TransactionList transactions={() => []} />; }`,
         'component-prop',
     ],
+    // RegExp is constructor-only: its legacy statics (input, $1, lastMatch…)
+    // hold the last string any code on the page matched
+    ['RegExp.input', widget('<div>{RegExp.input}</div>'), 'global'],
+    ['RegExp.$1', widget('<div>{RegExp.$1}</div>'), 'global'],
+    ['RegExp.lastMatch', widget('<div>{RegExp.lastMatch}</div>'), 'global'],
+    ["RegExp['$_']", widget("<div>{RegExp['$_']}</div>"), 'global'],
+    [
+        'RegExp as a value',
+        widget('<div>{String(R.input)}</div>', 'const R = RegExp;'),
+        'global',
+    ],
+    [
+        'RegExp as an argument',
+        widget('<div>{f(RegExp)}</div>', 'const f = (r) => r.leftContext;'),
+        'global',
+    ],
+    [
+        'RegExp cast to any',
+        widget('<div>{(RegExp as any).input}</div>'),
+        'global',
+    ],
+    ['RegExp in parentheses', widget('<div>{(RegExp).input}</div>'), 'global'],
+    [
+        'RegExp called through parentheses',
+        widget("<div>{String((RegExp)('x'))}</div>"),
+        'global',
+    ],
+    ['RegExp in an array', widget('<div>{[RegExp][0].input}</div>'), 'global'],
+    [
+        'RegExp destructured',
+        widget('<div>{input}</div>', 'const { input } = RegExp;'),
+        'global',
+    ],
+    [
+        'RegExp in an object shorthand',
+        widget("<div>{get({ RegExp }, 'RegExp')}</div>"),
+        'global',
+    ],
+    [
+        'RegExp.call',
+        widget("<div>{String(RegExp.call(null, 'x'))}</div>"),
+        'global',
+    ],
+    [
+        'new RegExp.input',
+        widget('<div>{String(new RegExp.input())}</div>'),
+        'global',
+    ],
+    [
+        'RegExp as a tagged template',
+        widget('<div>{String(RegExp`x`)}</div>'),
+        'global',
+    ],
 ];
 
 describe('validateWidget evasion battery', () => {
@@ -489,6 +607,15 @@ describe('validateWidget evasion battery', () => {
         expect(
             validateWidget(widget('<Bar onClick={() => 1} />'))[0].message,
         ).toContain('Allowed props: key, dataKey');
+    });
+
+    it('explains how to use RegExp', () => {
+        expect(
+            validateWidget(widget('<div>{RegExp.input}</div>'))[0].message,
+        ).toContain('new RegExp(pattern, flags)');
+        expect(
+            validateWidget(widget('<div>{window.name}</div>'))[0].message,
+        ).toContain('Regex literals');
     });
 
     it('rejects sources over the size limit before parsing them', () => {
@@ -585,6 +712,21 @@ describe('validateWidget valid widgets', () => {
             ),
         ],
         [
+            'SDK callbacks: a useState setter, one parameter, a local function',
+            interactiveWidget(
+                '<><Switch checked={open} onCheckedChange={setOpen} /><Tabs tabs={[{ value: "a", label: "A" }]} onValueChange={(tab) => setOpen(tab === "a")} /><Input onValueChange={change} onCommit={() => setOpen(false)} /></>',
+                'const [open, setOpen] = useState(false); const change = (value) => setOpen(value === "");',
+            ),
+        ],
+        [
+            'SDK callback given a useWidgetState setter',
+            `import { Switch, useWidgetState } from '@whisper-money/widget-sdk';
+export default function Widget() {
+    const [on, setOn] = useWidgetState('on');
+    return <Switch checked={on === true} onCheckedChange={setOn} />;
+}`,
+        ],
+        [
             'computed key through get()',
             widget('<div>{String(get(x, data.key))}</div>'),
         ],
@@ -634,6 +776,12 @@ describe('validateWidget valid widgets', () => {
             ),
         ],
         [
+            'regex literals and the RegExp constructor',
+            widget(
+                "<div>{String(/^foo/i.test(x.a))}{x.a.replace(/-/g, ' ')}{String(x.a.match(/\\d+/))}{String(new RegExp(x.term, 'i').test(x.a))}{String(RegExp('x').source)}{String(new RegExp)}{String(RegExp?.('x'))}</div>",
+            ),
+        ],
+        [
             'rotated axis ticks',
             widget(
                 '<BarChart data={x}><XAxis dataKey="m" tick={{ angle: -45, dx: -4, textAnchor: \'end\', fontSize: 11 }} /></BarChart>',
@@ -660,6 +808,21 @@ export default function W() {
                 emptyDescription={\`Nada desde \${tx.from}\`}
             />
         </div>
+    );
+}`,
+        ],
+        [
+            'wm.open from a button and a row',
+            `import { Button, useWidgetData, wm } from '@whisper-money/widget-sdk';
+export default function W() {
+    const { budgets, groceries } = useWidgetData();
+    return (
+        <ul>
+            {budgets.map((budget) => (
+                <li key={budget.id} onClick={() => wm.open({ budget: budget.id })}>{budget.name}</li>
+            ))}
+            <Button onClick={() => wm.open({ transactions: { categoryIds: [groceries.id], dateFrom: '2026-10-01', dateTo: '2026-10-31' } })}>Ver</Button>
+        </ul>
     );
 }`,
         ],

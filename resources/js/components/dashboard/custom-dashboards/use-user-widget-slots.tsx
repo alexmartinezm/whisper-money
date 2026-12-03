@@ -4,24 +4,39 @@ import {
     useUserWidgetsGate,
     type UserWidgetsGate,
 } from '@/widgets/runtime/use-user-widgets-gate';
+import { type OpenWidgetDialog } from '@/widgets/sdk/gesture';
 import { type RenderWidgetTransactionTable } from '@/widgets/sdk/transaction-table-host';
-import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
+import {
+    lazy,
+    Suspense,
+    useCallback,
+    useMemo,
+    useState,
+    type ReactNode,
+} from 'react';
 import { dashboardActions } from './dashboard-actions';
 import { type UserWidgetSlots } from './dashboard-grid';
 import { userWidgetSizeRules, type PlacedWidget } from './grid-layout';
+import { useLazyWidgetDataStore } from './use-lazy-widget-data-store';
 import { useUserWidgetData } from './use-user-widget-data';
 import { useWidgetErrorReporter } from './use-widget-error-reporter';
+import { useWidgetStateStore } from './use-widget-state-store';
 import { UserWidgetCell } from './user-widget-cell';
+import { type WidgetDialogAsk } from './widget-dialogs';
 
 // Its own chunk: the table, its dialogs and bulk actions load with the first
 // widget that lists transactions.
 const WidgetTransactionTable = lazy(() => import('./widget-transaction-table'));
+// Its own chunk too: the dialogs load the first time a widget opens one.
+const WidgetDialogs = lazy(() => import('./widget-dialogs'));
 
 /**
  * Everything the grid needs to draw the user widgets of the dashboard on
  * screen: whether they may run (safe mode), their data in one request, their
- * runtime errors stored with them, a cell for each, and the transactions
- * table a widget's `<TransactionList>` becomes.
+ * runtime errors stored with them, a cell for each, the transactions table
+ * a widget's `<TransactionList>` becomes, the lazy data a widget loads on
+ * demand, and the app's dialogs a widget's
+ * `wm.open()` opens over the dashboard (`dialogs`, drawn once for the page).
  */
 export function useUserWidgetSlots({
     dashboard,
@@ -38,6 +53,7 @@ export function useUserWidgetSlots({
 }): {
     gate: UserWidgetsGate;
     slots: UserWidgetSlots;
+    dialogs: ReactNode;
 } {
     const placementIds = useMemo(
         () => placed.flatMap((item) => (item.kind === 'user' ? [item.id] : [])),
@@ -52,11 +68,13 @@ export function useUserWidgetSlots({
         [data.userWidgets],
     );
     const [refreshToken, setRefreshToken] = useState(0);
+    // The lazy data is refreshed with the rest.
+    const dataOptions = useMemo(() => ({ refreshToken }), [refreshToken]);
     const widgetData = useUserWidgetData(
         dashboard.id,
         definitions,
         gate.mode === 'run',
-        { refreshToken },
+        dataOptions,
     );
     const refresh = useCallback(
         () => setRefreshToken((count) => count + 1),
@@ -91,7 +109,24 @@ export function useUserWidgetSlots({
                       />
                   </Suspense>
               );
+    const [dialogAsk, setDialogAsk] = useState<WidgetDialogAsk | null>(null);
+    const openDialog = useCallback<OpenWidgetDialog>(
+        (request) =>
+            setDialogAsk((previous) => ({
+                id: (previous?.id ?? 0) + 1,
+                request,
+            })),
+        [],
+    );
     const { errors, report } = useWidgetErrorReporter(!data.auth.isDemoAccount);
+    // Arranging the dashboard writes nothing, and the demo account never does.
+    const stateFor = useWidgetStateStore(
+        data.userWidgets,
+        !isEditing && !data.auth.isDemoAccount,
+    );
+    // Lazy data is a read like the rest: loaded while arranging the
+    // dashboard and on the demo account too.
+    const lazyDataFor = useLazyWidgetDataStore(data.userWidgets, dataOptions);
 
     const slots: UserWidgetSlots = {
         label: (item) => data.userWidgets?.[item.definitionId]?.name ?? '',
@@ -108,11 +143,15 @@ export function useUserWidgetSlots({
                 definition={data.userWidgets?.[item.definitionId]}
                 gate={gate}
                 data={widgetData}
+                state={stateFor(item.definitionId)}
+                lazyData={lazyDataFor(item.definitionId)}
                 caughtError={errors[item.definitionId]}
                 onError={report}
                 canRevert={canEdit}
                 isEditing={isEditing}
                 renderTransactionTable={transactionTableFor(item.id)}
+                // Arranging the dashboard opens nothing.
+                openDialog={isEditing ? undefined : openDialog}
                 onRemove={
                     canEdit
                         ? () =>
@@ -126,5 +165,11 @@ export function useUserWidgetSlots({
         ),
     };
 
-    return { gate, slots };
+    const dialogs = dialogAsk && (
+        <Suspense fallback={null}>
+            <WidgetDialogs ask={dialogAsk} />
+        </Suspense>
+    );
+
+    return { gate, slots, dialogs };
 }

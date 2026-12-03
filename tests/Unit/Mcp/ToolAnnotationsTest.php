@@ -50,7 +50,8 @@ $destructive = [
     'split_transaction',
     'merge_transaction_splits',
     // Deletes the placement, its size and position with it. update_widget is
-    // not here: every revision is kept and can be gone back to.
+    // not here: every revision is kept and can be gone back to. Neither is
+    // set_widget_state: writing a key again puts back any value it held.
     'remove_widget',
 ];
 
@@ -58,7 +59,7 @@ it('declares all three MCP hints on every tool', function () use ($readOnly, $de
     /** @var array<int, class-string<Tool>> $tools */
     $tools = (new ReflectionClass(WhisperMoneyServer::class))->getDefaultProperties()['tools'];
 
-    expect($tools)->toHaveCount(count($readOnly) + 31);
+    expect($tools)->toHaveCount(count($readOnly) + 32);
 
     foreach ($tools as $class) {
         $tool = app($class);

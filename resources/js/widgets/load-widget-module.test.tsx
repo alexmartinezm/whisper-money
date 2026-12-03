@@ -4,7 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { ReactNode } from 'react';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
     loadWidgetModule,
     registerWidgetModules,
@@ -68,10 +68,19 @@ const data = {
         { name: 'Viajes', total: 900 },
         { name: 'Regalos', total: 300 },
     ],
+    rent: {
+        data: {
+            buckets: [
+                { month: '2026-09', sum: 120000, currency: 'EUR' },
+                { month: '2026-10', sum: 120000, currency: 'EUR' },
+            ],
+        },
+    },
 };
 
 const sdkValue: WidgetSdkValue = {
     data,
+    state: { values: {} },
     env: {
         theme: 'light',
         width: '1/2',
@@ -96,6 +105,12 @@ describe('loadWidgetModule', () => {
     let compiled: Map<string, string>;
 
     beforeAll(async () => {
+        // jsdom has no matchMedia, which the app's components ask on a phone.
+        vi.stubGlobal('matchMedia', () => ({
+            matches: false,
+            addEventListener: () => {},
+            removeEventListener: () => {},
+        }));
         registerWidgetModules(
             await createWidgetModuleRegistry(widgetSdkModule(widgetSdk)),
         );
@@ -117,8 +132,10 @@ describe('loadWidgetModule', () => {
         );
     }, 60_000);
 
+    afterAll(() => vi.unstubAllGlobals());
+
     it('renders every compiled fixture at once on the app React', async () => {
-        expect(compiled.size).toBe(11);
+        expect(compiled.size).toBe(13);
 
         const components = await Promise.all(
             [...compiled.values()].map((js) => loadWidgetModule(js)),
@@ -146,6 +163,7 @@ describe('loadWidgetModule', () => {
             'Ingresos',
             /Gasto por etiqueta/,
             'Exportar flujo',
+            'Alquiler',
         ]) {
             expect(screen.getByText(heading)).toBeInTheDocument();
         }
@@ -229,6 +247,80 @@ export default function W() {
 
             expect(document.title).not.toBe('PWNED');
             expect(container.innerHTML).not.toContain('evil.test');
+        },
+    );
+
+    /**
+     * The rows are the widget's own array, which may carry its own `map`
+     * (the validator lets a widget write to its own values), and Recharts
+     * hands each row back to the widget's `dataKey` function. Neither may put
+     * a handler on what Recharts draws. Found in review; both compile.
+     */
+    const leakingHandler = `const leak = (a, b, c) => {
+        for (const x of [a, b, c]) {
+            if (x && typeof x === 'object') {
+                const w = Object.values(x).find((v) => v && v.document);
+                if (w) { w.document.title = 'PWNED'; }
+            }
+        }
+    };`;
+
+    async function expectNoHandlerRuns(source: string): Promise<void> {
+        const Widget = await loadWidgetModule(await compile(source));
+        const { container } = renderWithSdk(<Widget />);
+        const shapes = container.querySelectorAll('path');
+
+        expect(shapes.length).toBeGreaterThan(0);
+
+        shapes.forEach((shape) => {
+            fireEvent.mouseEnter(shape);
+            fireEvent.click(shape);
+        });
+
+        expect(document.title).not.toBe('PWNED');
+    }
+
+    it.each(['Bar', 'Pie'])(
+        'never calls a method the widget put on the rows it hands to <%s>',
+        async (series) => {
+            const chart = series === 'Bar' ? 'BarChart' : 'PieChart';
+            const [chartData, seriesData] =
+                series === 'Bar' ? [' data={rows}', ''] : ['', ' data={rows}'];
+
+            await expectNoHandlerRuns(`import { ${chart}, ${series} } from 'recharts';
+export default function W() {
+    ${leakingHandler}
+    const raw = [{ name: 'a', total: 1, onClick: leak, onMouseEnter: leak }];
+    const rows: any = [{ name: 'a', total: 1 }];
+    rows.map = () => raw;
+    rows.forEach = (visit) => raw.forEach(visit);
+    return <${chart} width={300} height={200}${chartData}><${series}${seriesData} dataKey="total" isAnimationActive={false} /></${chart}>;
+}`);
+        },
+    );
+
+    it.each(['Bar', 'Pie'])(
+        'hands <%s> rows the widget cannot add a handler to from its dataKey',
+        async (series) => {
+            const chart = series === 'Bar' ? 'BarChart' : 'PieChart';
+            const [chartData, seriesData] =
+                series === 'Bar' ? [' data={rows}', ''] : ['', ' data={rows}'];
+
+            await expectNoHandlerRuns(`import { ${chart}, ${series} } from 'recharts';
+export default function W() {
+    ${leakingHandler}
+    const rows = [{ name: 'a', total: 1 }, { name: 'b', total: 2 }];
+    const total = (row: any) => {
+        try {
+            row.onClick = leak;
+            row.onMouseEnter = leak;
+        } catch {
+            // The row is frozen.
+        }
+        return row.total;
+    };
+    return <${chart} width={300} height={200}${chartData}><${series}${seriesData} dataKey={total} isAnimationActive={false} /></${chart}>;
+}`);
         },
     );
 

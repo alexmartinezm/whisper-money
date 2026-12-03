@@ -3,6 +3,9 @@ import { type SharedData } from '@/types';
 import { type WidgetFrame } from '@/types/dashboard';
 import { usePage } from '@inertiajs/react';
 import { lazy, Suspense } from 'react';
+import { type OpenWidgetDialog } from '../sdk/gesture';
+import { type LazyWidgetDataHost } from '../sdk/lazy-data';
+import { type WidgetStateHost } from '../sdk/state';
 import { type RenderWidgetTransactionTable } from '../sdk/transaction-table-host';
 import { type WidgetRuntimeError } from './widget-error-boundary';
 
@@ -11,6 +14,16 @@ export interface UserWidgetProps {
     js: string;
     /** The data its manifest declared, already resolved by the gateway. */
     data: Readonly<Record<string, unknown>>;
+    /**
+     * The state its manifest declares, for `useWidgetState()`. Without it,
+     * or without its `write`, the widget only reads it.
+     */
+    state?: WidgetStateHost;
+    /**
+     * Reads the calls its manifest marks lazy, for `useLazyWidgetData()`.
+     * Without it every load fails.
+     */
+    lazyData?: LazyWidgetDataHost;
     size: WidgetSize;
     /** What the dashboard draws around it once it renders; a card by default. */
     frame?: WidgetFrame;
@@ -24,6 +37,17 @@ export interface UserWidgetProps {
      * the widget's own data reach it, and never from widget code.
      */
     renderTransactionTable?: RenderWidgetTransactionTable;
+    /**
+     * Lets the widget's `wm.open()` take the user to another page. Off by
+     * default: a dashboard being edited leaves it off.
+     */
+    canNavigate?: boolean;
+    /**
+     * Opens the app's new-transaction dialog or importer over the page for
+     * the widget's `wm.open()`. Absent where the host has none (the MCP
+     * preview); like navigation, it needs `canNavigate`.
+     */
+    openDialog?: OpenWidgetDialog;
     className?: string;
 }
 

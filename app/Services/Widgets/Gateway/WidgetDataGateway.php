@@ -55,7 +55,7 @@ class WidgetDataGateway
     /**
      * Every call of $data answered as the API would answer it.
      *
-     * @param  array<string, array{endpoint: string, params?: array<string, mixed>, paginate?: 'all'}>  $data  a validated manifest's `data`
+     * @param  array<string, array{endpoint: string, params?: array<string, mixed>, paginate?: 'all', lazy?: bool}>  $data  a validated manifest's `data`
      * @return array<string, array{status: int, body: array<mixed>}>
      */
     public function resolve(User $user, array $data, DashboardVariables $variables): array

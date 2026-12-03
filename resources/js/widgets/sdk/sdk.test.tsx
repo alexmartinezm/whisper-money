@@ -2,17 +2,17 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { widgetSdkModule } from '../runtime/widget-runtime';
+import { insideTrustedClick } from '../testing/trusted-events';
 import { FORBIDDEN_PROPERTY_NAMES } from '../validator/allowlist';
 import { SDK_COMPONENTS, SDK_VALUES } from '../validator/sdk-spec';
 import { ChartTooltipContent } from './chart-tooltip';
 import { type WidgetEnv, WidgetSdkProvider } from './context';
+import { csvFilename, parseCsv, sanitizeCsvCell } from './download';
 import {
     beginWidgetGesture,
-    csvFilename,
+    createWidgetFrameToken,
     endWidgetGesture,
-    parseCsv,
-    sanitizeCsvCell,
-} from './download';
+} from './gesture';
 import * as sdk from './index';
 
 const env: WidgetEnv = {
@@ -33,6 +33,7 @@ function renderInWidget(
         <WidgetSdkProvider
             value={{
                 data: {},
+                state: { values: {} },
                 env: { ...env, ...overrides },
                 accounts: {
                     a1: {
@@ -66,6 +67,77 @@ describe('the SDK module', () => {
                 (value) => value !== undefined,
             ),
         ).toBe(true);
+    });
+
+    it('hands widgets a frozen wm with download and open only', () => {
+        expect(Object.keys(sdk.wm).sort()).toEqual(['download', 'open']);
+        expect(Object.isFrozen(sdk.wm)).toBe(true);
+    });
+
+    it('never hands widgets the gesture gate', () => {
+        const exported = Object.keys(sdk);
+
+        for (const name of [
+            'beginWidgetGesture',
+            'beginWidgetCallbackGesture',
+            'endWidgetGesture',
+            'currentWidgetGesture',
+            'noteWidgetActivation',
+            'widgetActivationIsActive',
+            'noteWidgetAction',
+            'revokeWidgetActivation',
+            'runWidgetCallback',
+            'createWidgetFrameToken',
+            'nativeEventOf',
+            'useWidgetFrame',
+            'useWidgetFrameGestures',
+            // The interactive primitives' internals (upstream #1483).
+            'useOpenWidgetGesture',
+            'WidgetGestureHost',
+            'isKeyThatClicks',
+            'useWidgetCallback',
+            'useUserOpenable',
+            'PortalBoundary',
+            'WidgetScope',
+        ]) {
+            expect(exported).not.toContain(name);
+            expect(SDK_VALUES.has(name)).toBe(false);
+            expect(Object.hasOwn(SDK_COMPONENTS, name)).toBe(false);
+            expect(Object.keys(widgetSdkModule(sdk))).not.toContain(name);
+        }
+    });
+
+    it('withholds the overlays a widget would control, and keeps the inline controls', () => {
+        const module = widgetSdkModule(sdk);
+
+        for (const name of [
+            'Dialog',
+            'DropdownMenu',
+            'DropdownMenuTrigger',
+            'DropdownMenuContent',
+            'DropdownMenuItem',
+            'DropdownMenuLabel',
+            'DropdownMenuSeparator',
+            'Popover',
+            'PopoverTrigger',
+            'PopoverContent',
+        ]) {
+            expect(Object.hasOwn(sdk, name), name).toBe(false);
+            expect(Object.hasOwn(module, name), name).toBe(false);
+            expect(Object.hasOwn(SDK_COMPONENTS, name), name).toBe(false);
+        }
+
+        for (const name of [
+            'Tabs',
+            'TabsContent',
+            'Input',
+            'Switch',
+            'Select',
+            'SelectItem',
+            'Label',
+        ]) {
+            expect(typeof module[name], name).toBe('function');
+        }
     });
 });
 
@@ -272,6 +344,28 @@ function readBlob(blob: Blob): Promise<string> {
     });
 }
 
+/**
+ * Runs `run` in a user's click on a widget, as the runtime opens it: a trusted
+ * click whose dispatch `run` is inside of.
+ */
+function inClick(run: () => void) {
+    insideTrustedClick((event) => {
+        beginWidgetGesture(event, createWidgetFrameToken(), {});
+        run();
+    });
+}
+
+/** `wm.download` called in a user's click. */
+function downloadInClick(filename: unknown, content: unknown): boolean {
+    let took = false;
+
+    inClick(() => {
+        took = sdk.wm.download(filename, content);
+    });
+
+    return took;
+}
+
 describe('wm.download', () => {
     let saved: { name: string; text: Promise<string> }[];
 
@@ -292,7 +386,6 @@ describe('wm.download', () => {
     });
 
     afterEach(() => {
-        endWidgetGesture();
         vi.restoreAllMocks();
     });
 
@@ -302,10 +395,8 @@ describe('wm.download', () => {
     });
 
     it('downloads a CSV with formulas defused inside a click', async () => {
-        beginWidgetGesture();
-
         expect(
-            sdk.wm.download('../gastos', [
+            downloadInClick('../gastos', [
                 { concept: '=HYPERLINK("https://evil.test")', amount: -4210 },
                 { concept: '@SUM(A1)', amount: '-12.50' },
                 { concept: '+1+1', amount: 3 },
@@ -323,8 +414,7 @@ describe('wm.download', () => {
     });
 
     it('defuses every cell of CSV text the widget wrote itself', async () => {
-        beginWidgetGesture();
-        sdk.wm.download('raw.csv', 'name,note\nA,"=cmd|\' /C calc\'!A0"\nB,-x');
+        downloadInClick('raw.csv', 'name,note\nA,"=cmd|\' /C calc\'!A0"\nB,-x');
 
         expect(await saved[0].text).toBe(
             "name,note\r\nA,'=cmd|' /C calc'!A0\r\nB,'-x",
@@ -332,24 +422,125 @@ describe('wm.download', () => {
     });
 
     it('refuses content of the wrong shape, and clicks the page faked', () => {
-        beginWidgetGesture();
+        expect(downloadInClick('mixed', [['a'], { b: 1 }])).toBe(false);
+        expect(downloadInClick('empty', [])).toBe(false);
+        expect(downloadInClick('number', 42)).toBe(false);
 
-        expect(sdk.wm.download('mixed', [['a'], { b: 1 }])).toBe(false);
-        expect(sdk.wm.download('empty', [])).toBe(false);
-        expect(sdk.wm.download('number', 42)).toBe(false);
+        // A click a script dispatched (`el.click()`) is untrusted.
+        const button = document.createElement('button');
+        let took: boolean | undefined;
+        button.addEventListener('click', (event) => {
+            beginWidgetGesture(event, createWidgetFrameToken(), {});
+            took = sdk.wm.download('fake', [['a']]);
+        });
+        button.click();
 
-        endWidgetGesture();
-        beginWidgetGesture({ nativeEvent: { isTrusted: false } });
-
-        expect(sdk.wm.download('fake', [['a']])).toBe(false);
+        expect(took).toBe(false);
         expect(saved).toHaveLength(0);
     });
 
-    it('closes the gesture once the click is over', async () => {
-        beginWidgetGesture();
-        await new Promise((resolve) => setTimeout(resolve, 0));
+    it("reads the widget's rows by index, never running its code", async () => {
+        const every = vi.fn(() => true);
+        const map = vi.fn(() => []);
+        const flatMap = vi.fn(() => []);
+        const toJSON = vi.fn(() => 'from the widget');
+        const toString = vi.fn(() => 'evil');
+        const rows = Object.assign(
+            [
+                Object.assign(['a', { nested: [1, 'b'] }], { map, every }),
+                ['c', { toJSON, note: 'x' }],
+            ],
+            { every, map, flatMap, forEach: vi.fn() },
+        );
+        expect(downloadInClick({ toString }, rows)).toBe(true);
+        expect(saved[0].name).toBe('widget.csv');
+        expect(await saved[0].text).toBe('a,"{""nested"":[1,""b""]}"\r\nc,');
+        expect(every).not.toHaveBeenCalled();
+        expect(map).not.toHaveBeenCalled();
+        expect(flatMap).not.toHaveBeenCalled();
+        expect(toJSON).not.toHaveBeenCalled();
+        expect(toString).not.toHaveBeenCalled();
+    });
+
+    it('refuses rows with a getter, and keeps a cell as its own data', async () => {
+        const getter = vi.fn(() => '=1+1');
+        expect(
+            downloadInClick('getter', [
+                {
+                    get concept() {
+                        return getter();
+                    },
+                },
+            ]),
+        ).toBe(false);
+        expect(getter).not.toHaveBeenCalled();
+
+        expect(
+            downloadInClick('dates', [
+                { day: new Date('2026-12-01T00:00:00Z'), n: 1 },
+            ]),
+        ).toBe(true);
+        expect(await saved[0].text).toBe(
+            'day,n\r\n"""2026-12-01T00:00:00.000Z""",1',
+        );
+    });
+
+    it('caps a download at 100,000 rows of 1,000 columns', async () => {
+        const rows = (count: number) =>
+            Array.from({ length: count }, (_, index) => [index]);
+        const columns = (count: number) =>
+            Array.from({ length: count }, (_, index) => index);
+        const record = (count: number) =>
+            Object.fromEntries(columns(count).map((index) => [`c${index}`, 1]));
+        expect(downloadInClick('rows', rows(100_001))).toBe(false);
+        expect(downloadInClick('columns', [columns(1_001)])).toBe(false);
+        expect(downloadInClick('keys', [record(1_001)])).toBe(false);
+        expect(saved).toHaveLength(0);
+
+        expect(downloadInClick('rows', rows(100_000))).toBe(true);
+        expect(downloadInClick('columns', [columns(1_000)])).toBe(true);
+        expect(downloadInClick('keys', [record(1_000)])).toBe(true);
+        expect((await saved[0].text).split('\r\n')).toHaveLength(100_000);
+        expect((await saved[1].text).split(',')).toHaveLength(1_000);
+        expect((await saved[2].text).split('\r\n')[0].split(',')).toHaveLength(
+            1_000,
+        );
+    });
+
+    it('writes a cell three levels deep, and leaves deeper or cyclic cells empty', async () => {
+        const cyclic: Record<string, unknown> = { name: 'loop' };
+        cyclic.self = cyclic;
+        const cyclicList: unknown[] = ['loop'];
+        cyclicList.push(cyclicList);
+        expect(
+            downloadInClick('deep', [
+                [
+                    { a: { b: { c: 1 } } },
+                    { a: { b: { c: { d: 1 } } } },
+                    cyclic,
+                    cyclicList,
+                    'kept',
+                ],
+            ]),
+        ).toBe(true);
+        expect(await saved[0].text).toBe('"{""a"":{""b"":{""c"":1}}}",,,,kept');
+    });
+
+    it('closes the gesture once the click is over, with no timer', () => {
+        inClick(() => {});
 
         expect(sdk.wm.download('late', [['a']])).toBe(false);
+    });
+
+    it('closes the gesture when the frame ends it, inside the click', () => {
+        let took: boolean | undefined;
+
+        inClick(() => {
+            endWidgetGesture();
+            took = sdk.wm.download('ended', [['a']]);
+        });
+
+        expect(took).toBe(false);
     });
 
     it('sanitizes cells and file names', () => {

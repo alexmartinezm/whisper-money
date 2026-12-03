@@ -28,6 +28,8 @@ import {
 import { ensureWidgetRuntime } from '../runtime/widget-runtime';
 import { type WidgetAccount, WidgetSdkProvider } from '../sdk/context';
 import { setDefaultMoneyLocale } from '../sdk/format-money';
+import { type LazyWidgetDataHost } from '../sdk/lazy-data';
+import { useWidgetFrameGestures, WidgetGestureHost } from '../sdk/user-gesture';
 import { linkWidgetModuleInline } from './link-inline';
 
 /** What App\Services\Widgets\WidgetPreviewPayload builds. */
@@ -40,8 +42,22 @@ export interface WidgetPreviewPayload {
     frame: WidgetFrame;
     /** Each call's body, by the key the manifest gave it; null when too large. */
     data: Record<string, unknown> | null;
+    /**
+     * The body of each lazy call that answered, read with the manifest's own
+     * params; null when too large. Older payloads have none.
+     */
+    lazy_data?: Record<string, unknown> | null;
+    lazy_data_too_large?: boolean;
     data_too_large: boolean;
-    failures: { key: string; status: number; message: string }[];
+    /** The values of the state its manifest declares; the preview never writes them. */
+    state?: Record<string, unknown>;
+    /** The calls the API refused; a refused lazy call only fails its load(). */
+    failures: {
+        key: string;
+        status: number;
+        message: string;
+        lazy?: boolean;
+    }[];
     currency: string;
     locale: string;
     /** The user's chart palette, as the app sets it on `data-chart-color`. */
@@ -172,6 +188,48 @@ function useWidgetComponent(
 }
 
 /**
+ * `useLazyWidgetData()` in the preview, which reads nothing on demand: every
+ * load() answers what the payload was handed, the call read with the
+ * manifest's own params, whatever params it gets, frozen like the rest of the
+ * widget's data. So the agent can check what its detail view will show.
+ */
+export function previewLazyData(
+    payload: Pick<
+        WidgetPreviewPayload,
+        'lazy_data' | 'lazy_data_too_large' | 'failures'
+    >,
+): LazyWidgetDataHost {
+    const lazyData =
+        payload.lazy_data == null ? null : deepFreeze(payload.lazy_data);
+
+    return Object.freeze({
+        load: async (name: string) => {
+            const failure = payload.failures.find(
+                (failure) => failure.lazy === true && failure.key === name,
+            );
+
+            if (failure !== undefined) {
+                throw new Error(failure.message);
+            }
+
+            if (payload.lazy_data_too_large) {
+                throw new Error(
+                    'The lazy data is too large to preview here; the dashboard loads it.',
+                );
+            }
+
+            if (lazyData === null || !Object.hasOwn(lazyData, name)) {
+                throw new Error(
+                    `The manifest declares no lazy data call named "${name}".`,
+                );
+            }
+
+            return lazyData[name];
+        },
+    });
+}
+
+/**
  * One widget drawn as the dashboard draws it, with the same SDK, error
  * boundary and stylesheet, from the payload a widget tool returned.
  */
@@ -185,12 +243,23 @@ export function WidgetPreview({
     onError: (error: WidgetRuntimeError) => void;
 }) {
     const state = useWidgetComponent(payload.js, onError);
+    // A click lets the widget's own controls work here (a Select opens), and
+    // nothing more: the preview opens no gesture (null options), so wm.open,
+    // wm.download and state writes stay refused.
+    const gestures = useWidgetFrameGestures(null);
     // Privacy mode lives in the user's browser, not on the server: let them
     // check here that the widget hides its figures.
     const [privacyMode, setPrivacyMode] = useState(false);
-    const [failure] = payload.failures;
+    // A refused lazy call only fails its load(): the widget still draws.
+    const failure = payload.failures.find((failure) => failure.lazy !== true);
+    const lazyData = useMemo(() => previewLazyData(payload), [payload]);
     const { crashed, markCrashed } = useWidgetCrash(payload);
     const data = useMemo(() => deepFreeze(payload.data), [payload.data]);
+    // Read only: without `write`, useWidgetState's setter saves nothing here.
+    const widgetState = useMemo(
+        () => ({ values: deepFreeze(payload.state ?? {}) }),
+        [payload.state],
+    );
 
     useEffect(() => {
         setDefaultMoneyLocale(payload.locale);
@@ -243,6 +312,8 @@ export function WidgetPreview({
                 <WidgetSdkProvider
                     value={{
                         data,
+                        state: widgetState,
+                        lazyData,
                         accounts: payload.accounts,
                         categories: payload.categories ?? [],
                         labels: payload.labels ?? [],
@@ -257,7 +328,9 @@ export function WidgetPreview({
                         },
                     }}
                 >
-                    <state.Widget />
+                    <WidgetGestureHost frame={gestures.frame} options={null}>
+                        <state.Widget />
+                    </WidgetGestureHost>
                 </WidgetSdkProvider>
             </WidgetErrorBoundary>
         );
@@ -303,6 +376,7 @@ export function WidgetPreview({
                     height: HEIGHTS[payload.size.height],
                     maxWidth: MAX_WIDTHS[payload.size.width],
                 }}
+                {...gestures.handlers}
             >
                 {content}
             </div>

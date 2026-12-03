@@ -35,7 +35,8 @@ export function usePage(): PreviewPage {
 /**
  * App modules the preview bundles import `router` (lib/leave-page.ts listens
  * on it, from the app's entry point, which the preview never runs). There is
- * no app to visit here, so nothing on it does anything.
+ * no app to visit here, so nothing on it does anything. `wm.open()` never
+ * gets this far in the preview either: it opens no gesture that may navigate.
  */
 export const router = {
     visit(): void {},
