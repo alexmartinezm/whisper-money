@@ -1,4 +1,4 @@
-import { fixtureFile } from '@/lib/broker-imports/testing';
+import { fixtureFile, testAccount } from '@/lib/broker-imports/testing';
 import type { Account } from '@/types/account';
 import {
     fireEvent,
@@ -61,18 +61,11 @@ vi.mock('@inertiajs/react', () => ({
     }),
 }));
 
-const checking: Account = {
+const checking = testAccount({
     id: 'checking-1',
     name: 'Everyday',
-    name_iv: null,
-    encrypted: false,
     bank: { id: 'bank-bbva', user_id: null, name: 'BBVA', logo: null },
-    type: 'checking',
-    currency_code: 'EUR',
-    banking_connection_id: null,
-    external_account_id: null,
-    linked_at: null,
-};
+});
 
 function renderDrawer(accounts: Account[]) {
     render(

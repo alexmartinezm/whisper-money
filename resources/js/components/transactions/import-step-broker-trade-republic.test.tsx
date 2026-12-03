@@ -1,4 +1,4 @@
-import { fixtureGrid } from '@/lib/broker-imports/testing';
+import { fixtureGrid, testAccount } from '@/lib/broker-imports/testing';
 import { parseTradeRepublic } from '@/lib/broker-imports/trade-republic';
 import {
     defaultTradeRepublicPlan,
@@ -23,18 +23,11 @@ vi.mock('@inertiajs/react', () => ({
 
 const TODAY = '2026-03-02';
 
-const checking: Account = {
+const checking = testAccount({
     id: 'checking-1',
     name: 'Everyday',
-    name_iv: null,
-    encrypted: false,
     bank: { id: 'bank-bbva', user_id: null, name: 'BBVA', logo: null },
-    type: 'checking',
-    currency_code: 'EUR',
-    banking_connection_id: null,
-    external_account_id: null,
-    linked_at: null,
-};
+});
 
 async function sampleImport(
     plan: Partial<TradeRepublicPlan> = {},
