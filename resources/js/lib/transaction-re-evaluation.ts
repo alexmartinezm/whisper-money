@@ -63,7 +63,7 @@ async function pollReEvaluation(
         );
 
         if (data.status === 'done') {
-            toast.success(__('Re-evaluation complete!'), {
+            toast.success(__('Rules applied'), {
                 id: toastId,
                 description: __(':count transaction(s) updated.', {
                     count: data.updated,
@@ -80,7 +80,7 @@ async function pollReEvaluation(
         if (data.status === 'pending' && ++pendingTicks > maxPendingTicks) {
             // The shared queue is busy: the job is still queued and will run
             // later, so this is not a failure and retrying would duplicate it.
-            toast.info(__('Re-evaluation queued'), {
+            toast.info(__('Rules queued'), {
                 id: toastId,
                 description: __(
                     'Your transactions will be updated in the background shortly. Reload the page later to see the changes.',
@@ -92,7 +92,7 @@ async function pollReEvaluation(
 
         if (data.status === 'processing') {
             toast.loading(
-                __('Re-evaluating :processed of :total transactions...', {
+                __('Applying rules… :processed of :total transactions', {
                     processed: data.processed,
                     total: data.total,
                 }),
@@ -115,7 +115,7 @@ export async function reEvaluateTransactionRules(
         | { filters: Record<string, unknown> },
     options: ReEvaluationPollOptions = {},
 ): Promise<ReEvaluationOutcome> {
-    const toastId = toast.loading(__('Re-evaluating transactions...'));
+    const toastId = toast.loading(__('Applying rules…'));
 
     try {
         const { data } = await axios.post<{ job_id: string }>(
@@ -126,7 +126,7 @@ export async function reEvaluateTransactionRules(
         return await pollReEvaluation(data.job_id, toastId, options);
     } catch (error) {
         console.error('Failed to re-evaluate rules:', error);
-        toast.error(__('Failed to re-evaluate rules. Please try again.'), {
+        toast.error(__('Failed to apply rules. Please try again.'), {
             id: toastId,
         });
 

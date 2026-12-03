@@ -2,12 +2,17 @@ import { CASHFLOW_BLOCKS } from '@/lib/cashflow-block';
 import { type CashflowBlock } from '@/types/transaction';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { type ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import CashflowPage from './index';
 
 type PageProps = {
-    period?: string;
-    periodType?: 'month' | 'quarter' | 'year';
+    period?: string | null;
+    periodType?: 'month' | 'quarter' | 'year' | 'custom';
+    from?: string | null;
+    to?: string | null;
+    compare?: boolean;
+    category?: string | null;
+    today?: string;
 };
 
 const pageProps = vi.hoisted(() => ({
@@ -71,12 +76,15 @@ vi.mock('@/components/cashflow/breakdown-card', () => ({
     BreakdownCard: () => null,
 }));
 
-// Stands in for the period type switcher the page passes its setter to.
+// Stands in for the period type switcher the page passes its setter to, and
+// shows the today it is handed.
 vi.mock('@/components/cashflow/period-navigation', () => ({
     PeriodNavigation: ({
         onPeriodTypeChange,
+        today,
     }: {
         onPeriodTypeChange: (periodType: 'quarter' | 'year') => void;
+        today?: Date;
     }) => (
         <>
             <button onClick={() => onPeriodTypeChange('quarter')}>
@@ -85,6 +93,9 @@ vi.mock('@/components/cashflow/period-navigation', () => ({
             <button onClick={() => onPeriodTypeChange('year')}>
                 Year view
             </button>
+            <span data-testid="navigation-today">
+                {today ? today.toDateString() : 'none'}
+            </span>
         </>
     ),
     formatPeriodLabel: () => 'October 2026',
@@ -94,8 +105,37 @@ vi.mock('@/hooks/use-locale', () => ({
     useLocale: () => 'en',
 }));
 
-vi.mock('@/hooks/use-period-url-sync', () => ({
-    usePeriodUrlSync: () => undefined,
+vi.mock('@/contexts/privacy-mode-context', () => ({
+    usePrivacyMode: () => ({ isPrivacyModeEnabled: false }),
+}));
+
+vi.mock('@/hooks/use-cashflow-url-sync', () => ({
+    useCashflowUrlSync: () => undefined,
+}));
+
+vi.mock('@/hooks/use-cashflow-comparison', () => ({
+    useIsolatedCategory: () => ({
+        data: null,
+        isLoading: false,
+        hasError: false,
+    }),
+}));
+
+vi.mock('@/components/cashflow/cashflow-comparison', () => ({
+    CashflowComparison: ({
+        rangeLabel,
+        previousLabel,
+        answer,
+    }: {
+        rangeLabel: string;
+        previousLabel: string;
+        answer?: ReactNode;
+    }) => (
+        <div data-testid="comparison">
+            {rangeLabel} vs {previousLabel}
+            {answer}
+        </div>
+    ),
 }));
 
 vi.mock('@/hooks/use-cashflow-data', () => {
@@ -158,6 +198,71 @@ function expectBlockLinks(
 describe('CashflowPage', () => {
     beforeEach(() => {
         pageProps.current = {};
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it('opens on a custom range from the URL', () => {
+        pageProps.current = {
+            period: null,
+            periodType: 'custom',
+            from: '2026-09-01',
+            to: '2026-11-30',
+        };
+        render(<CashflowPage />);
+
+        expectBlockLinks(
+            ['fixed', 'variable', 'general'],
+            '2026-09-01',
+            '2026-11-30',
+        );
+        expect(screen.queryByTestId('comparison')).toBeNull();
+    });
+
+    it("opens on the owner's month when the URL names no period, not the browser's", () => {
+        // The browser's clock sits in another month and year than the owner's
+        // today, so falling back to it opens on the wrong period.
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date(2026, 11, 1, 12));
+        pageProps.current = { period: null, today: '2031-03-15' };
+        render(<CashflowPage />);
+
+        expectBlockLinks(
+            ['fixed', 'variable', 'general'],
+            '2031-03-01',
+            '2031-03-31',
+        );
+        // The arrows and the label decide the current period on the same day.
+        expect(screen.getByTestId('navigation-today').textContent).toBe(
+            new Date(2031, 2, 15).toDateString(),
+        );
+    });
+
+    it('compares with the same length right before, and toggles it off', () => {
+        pageProps.current = {
+            period: null,
+            periodType: 'custom',
+            from: '2026-09-01',
+            to: '2026-11-30',
+            compare: true,
+            category: 'restaurants',
+        };
+        render(<CashflowPage />);
+
+        expect(screen.getByTestId('comparison').textContent).toContain(
+            'Sep 1, 2026 – Nov 30, 2026 vs Jun 1, 2026 – Aug 31, 2026',
+        );
+        expect(screen.getByTestId('isolated-category-answer')).toBeTruthy();
+
+        fireEvent.click(
+            screen.getByRole('switch', {
+                name: 'Compare with previous period',
+            }),
+        );
+
+        expect(screen.queryByTestId('comparison')).toBeNull();
     });
 
     it('shows the free highlight but no income distribution', () => {

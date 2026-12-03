@@ -2347,8 +2347,8 @@ describe('the row actions in the edit dialog', () => {
         ).toEqual([
             'Duplicate',
             'Split',
-            'Re-evaluate rules',
-            'Automatize categorization',
+            'Apply rules',
+            'Create rule',
             'Delete',
         ]);
     });
@@ -2363,11 +2363,7 @@ describe('the row actions in the edit dialog', () => {
             (await screen.findAllByRole('menuitem')).map(
                 (item) => item.textContent,
             ),
-        ).toEqual([
-            'Re-evaluate rules',
-            'Automatize categorization',
-            'Merge the split back',
-        ]);
+        ).toEqual(['Apply rules', 'Create rule', 'Merge the split back']);
     });
 
     it('follows the row menu while splitting is off: no split', async () => {
@@ -2403,8 +2399,8 @@ describe('the row actions in the edit dialog', () => {
     it.each([
         ['Duplicate', 'onDuplicate'],
         ['Split', 'onSplit'],
-        ['Re-evaluate rules', 'onReEvaluateRules'],
-        ['Automatize categorization', 'onAutomate'],
+        ['Apply rules', 'onReEvaluateRules'],
+        ['Create rule', 'onAutomate'],
         ['Delete', 'onDelete'],
     ] as const)(
         'closes the dialog and calls the %s handler',

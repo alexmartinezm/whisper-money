@@ -464,6 +464,7 @@ export function TransactionTable({
                 automationRules={automationRules}
                 onDuplicated={source.reload}
                 onSplitChanged={handleSplitChanged}
+                onRuleApplied={source.refreshRows ?? source.reload}
             />
 
             <TransactionDeleteDialogs

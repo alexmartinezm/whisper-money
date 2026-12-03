@@ -195,6 +195,21 @@ class BalanceLookup
     }
 
     /**
+     * Whether anything is known about the account's balance on that day: a
+     * balance is recorded on or before it. Before the account's first balance
+     * `getBalanceAt()` reads zero, which nobody recorded, so a chart should
+     * draw nothing there.
+     *
+     * An account seeded before the range has a balance on file for every day
+     * of it. One with no balance at all is known on none: `getBalanceAt()`
+     * reads it as zero, but nothing says that is what it holds.
+     */
+    public function hasHistoryOn(string $accountId, Carbon $date): bool
+    {
+        return ($this->balancesByAccount[$accountId] ?? new DatedSeries)->valueOnOrBefore($date->toDateString()) !== null;
+    }
+
+    /**
      * Get the invested amount at a given date for an account (carry-forward semantics).
      * Returns null if no invested amount data is available on or before the given date.
      */

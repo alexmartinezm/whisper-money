@@ -166,7 +166,7 @@ export function TransactionActionsMenu({
                             disabled={isReEvaluating}
                         >
                             <WandSparkles className="mr-2 h-4 w-4" />
-                            {__('Update categories automatically')}
+                            {__('Apply rules to existing transactions')}
                         </DropdownMenuItem>
                     </DropdownMenuContent>
                 </DropdownMenu>
@@ -268,7 +268,7 @@ export function CategorizeButton({
     );
 }
 
-/** Runs every rule over every transaction again, "Update categories automatically". */
+/** Runs every rule over every transaction again, "Apply rules to existing transactions". */
 export function useReEvaluateRules(onComplete?: () => void): {
     reEvaluate: () => Promise<void>;
     isReEvaluating: boolean;

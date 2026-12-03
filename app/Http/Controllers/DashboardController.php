@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Models\WidgetDefinition;
 use App\Models\WidgetRevision;
 use App\Services\AccountMetricsService;
+use App\Services\BalanceLookup;
 use App\Services\CashflowSummaryService;
 use App\Services\CategorySpendingService;
 use App\Services\CreditCards\CreditCardStatementService;
@@ -44,8 +45,8 @@ class DashboardController extends Controller
         return Inertia::render('dashboard', [
             'showEncryptionPrompt' => session('show_encryption_prompt', false),
             ...$this->customDashboardProps($request),
-            // The window the top categories and top labels cards report on, so
-            // their links and drill-downs ask for the same days the server summed.
+            // The window the top labels card reports on, so its links and
+            // drill-downs ask for the same days the server summed.
             'spendingWindow' => fn (): array => $this->lastThirtyDays($request->user())->toDateStrings(),
             'netWorthEvolution' => Inertia::defer(fn () => $this->getNetWorthEvolution($request), 'dashboard'),
             'netWorthProjection' => Inertia::defer(fn () => $this->projectNetWorth->forUser($request->user()), 'dashboard'),
@@ -211,6 +212,9 @@ class DashboardController extends Controller
      * The last 12 months up to the user's own current month, not the server's
      * UTC one: at 21:00 on 31 October in Buenos Aires the server is already in
      * November, and the chart would end on a November that repeats October.
+     *
+     * Months before an account's first balance read null, so the chart leaves
+     * them empty instead of drawing a zero nobody recorded.
      */
     private function getNetWorthEvolution(Request $request): array
     {
@@ -222,11 +226,42 @@ class DashboardController extends Controller
         $accounts = Account::query()
             ->where('user_id', $user->id)
             ->with(['bank:id,name,logo', 'realEstateDetail:account_id,linked_loan_account_id'])
+            ->withMin('balances', 'balance_date')
             ->orderBy('position')
             ->orderBy('name')
             ->get();
 
-        return $this->accountMetricsService->getNetWorthEvolution($user->currency_code, $accounts, $start, $end, $today);
+        $evolution = $this->accountMetricsService->getNetWorthEvolution($user->currency_code, $accounts, $start, $end, $today, unknownAsNull: true);
+        $accountsById = $accounts->keyBy('id');
+        $evolution['accounts'] = collect($evolution['accounts'])
+            ->map(fn (array $config, string $id): array => [
+                ...$config,
+                'balance_since' => $this->dayOf($accountsById->get($id)?->balances_min_balance_date),
+                'tracked_since' => $this->trackedSince($accountsById->get($id)),
+            ]);
+
+        return $evolution;
+    }
+
+    /**
+     * The first day the account's balance is known for, so a card only
+     * compares against a month it has figures for. Balances are carried
+     * forward only ({@see BalanceLookup::hasHistoryOn()}), so that is the
+     * first recorded balance: movements older than it do not carry it back.
+     * Null when no balance was ever recorded: the card asks for one instead
+     * of showing 0.
+     */
+    private function trackedSince(?Account $account): ?string
+    {
+        return $this->dayOf($account?->balances_min_balance_date);
+    }
+
+    /**
+     * A `withMin()` date as `YYYY-MM-DD`, whatever the driver returned it as.
+     */
+    private function dayOf(mixed $value): ?string
+    {
+        return $value === null ? null : substr((string) $value, 0, 10);
     }
 
     /**
@@ -242,35 +277,32 @@ class DashboardController extends Controller
             ->all();
     }
 
+    /**
+     * Where the owner's current month went, on the same days and by the same
+     * rules as the cashflow card beside it, so its rows add up to that card's
+     * expense: the categories, then what has no category yet. Compared with
+     * the month before. `through` is the owner's today, for the card's
+     * "1 – 24 Nov" label.
+     *
+     * @return array{period: array{from: string, to: string, through: string}, total: int, categories: list<array<string, mixed>>, uncategorized: array{amount: int, count: int}}
+     */
     private function getTopCategories(Request $request): array
     {
         $user = $request->user();
-        $period = $this->lastThirtyDays($user);
-        $previousPeriod = $period->previous();
+        $today = $user->localToday();
+        $period = new PeriodComparator($today->copy()->startOfMonth(), $today->copy()->endOfMonth());
 
-        $currentSpending = $this->categorySpendingService->forPeriod($user->id, $period->from, $period->to);
-        $previousSpending = $this->categorySpendingService->forPeriod($user->id, $previousPeriod->from, $previousPeriod->to);
+        $spending = $this->categorySpendingService->comparedExpense($user, $period);
 
-        $totalAmount = $currentSpending->sum('amount');
-
-        return $currentSpending
-            ->sortByDesc('amount')
-            ->take(10)
-            ->map(function ($item) use ($previousSpending, $totalAmount) {
-                $previousAmount = $previousSpending->firstWhere('category_id', $item['category_id'])['amount'] ?? 0;
-
-                return [
-                    'category' => $item['category'],
-                    'category_id' => $item['category_id'],
-                    'amount' => $item['amount'],
-                    'previous_amount' => $previousAmount,
-                    'total_amount' => $totalAmount,
-                    'has_children' => $item['has_children'],
-                    'is_direct' => $item['is_direct'],
-                ];
-            })
-            ->values()
-            ->all();
+        return [
+            'period' => [...$period->toDateStrings(), 'through' => $today->toDateString()],
+            'total' => $spending['total'],
+            'categories' => $spending['categories'],
+            'uncategorized' => [
+                'amount' => $spending['uncategorized'],
+                'count' => $this->categorySpendingService->uncategorizedExpenseCount($user, $period),
+            ],
+        ];
     }
 
     private function getTopLabels(Request $request): array
@@ -297,7 +329,7 @@ class DashboardController extends Controller
 
     /**
      * The 30 days ending on the owner's today ({@see User::localToday()}), both
-     * ends included, for the top categories and top labels cards. Whole days:
+     * ends included, for the top labels card. Whole days:
      * `transaction_date` is a date, and the server's UTC date is a day off for
      * American users every evening and for Asian ones every morning.
      */

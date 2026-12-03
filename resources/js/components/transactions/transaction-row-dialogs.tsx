@@ -19,6 +19,8 @@ interface TransactionRowDialogsProps {
     onDuplicated: () => void;
     /** Brings the parts in once a split is made or merged back. */
     onSplitChanged: () => void;
+    /** Brings in what a rule just applied to existing transactions changed. */
+    onRuleApplied: () => void;
 }
 
 /**
@@ -34,6 +36,7 @@ export function TransactionRowDialogs({
     automationRules,
     onDuplicated,
     onSplitChanged,
+    onRuleApplied,
 }: TransactionRowDialogsProps) {
     // A ref, not state: the dialog reports the save and closes in the same
     // batch, so a state flag would still read false in the close handler.
@@ -121,7 +124,7 @@ export function TransactionRowDialogs({
                 onOpenChange={editing.setAutomateDialogOpen}
             />
 
-            <PostSaveApplyRulePrompt />
+            <PostSaveApplyRulePrompt onApplied={onRuleApplied} />
         </>
     );
 }

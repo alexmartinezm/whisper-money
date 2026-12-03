@@ -237,7 +237,7 @@ export default function AutomationRules() {
                             column.toggleSorting(column.getIsSorted() === 'asc')
                         }
                     >
-                        {__('Priority')}
+                        {__('Order')}
 
                         {column.getIsSorted() === 'desc' ? (
                             <ArrowDown className="ml-2 h-4 w-4" />

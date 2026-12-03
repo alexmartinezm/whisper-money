@@ -143,7 +143,7 @@ describe('Automation rules settings page', () => {
         ];
 
         render(<AutomationRulesPage />);
-        fireEvent.click(screen.getByRole('button', { name: 'Priority' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Order' }));
 
         expect(renderedTitles()).toEqual(['Last', 'Middle', 'First']);
     });

@@ -9,8 +9,9 @@ use Illuminate\Database\Eloquent\Builder;
 /**
  * What every transaction a filter set matches adds up to: how many there are,
  * their total and average in the reader's currency, whether they are all
- * expenses, all income or both, and the same filters month by month over the
- * six months the filter ends in.
+ * expenses, all income or both, the same filters month by month over the six
+ * months the filter ends in and, for a date range, the same figures over the
+ * period of the same length just before it.
  *
  * Every figure stands on {@see TransactionDayTotals}, so it agrees with the
  * day headers: `count` is the rows the list shows, `total` what they add up
@@ -22,8 +23,9 @@ use Illuminate\Database\Eloquent\Builder;
  *
  * Amounts in another currency go through
  * {@see ExchangeRateService::convertManyOrNull()}, as the day headers do: a
- * failing provider costs one bounded attempt for the total and one for the
- * trend, and the figures it leaves without a rate read null.
+ * failing provider costs one bounded attempt for the total, one for the
+ * trend and, with a date range, one for the previous period's total, and the
+ * figures it leaves without a rate read null.
  */
 class TransactionFilterSummary
 {
@@ -41,22 +43,20 @@ class TransactionFilterSummary
      * than a figure that skipped it.
      *
      * @param  array<string, mixed>  $filters  As `IndexTransactionRequest::filters()` hands them, `user_id` included
-     * @return array{count: int, total: ?int, average: ?int, kind: 'expense'|'income'|'mixed', currency: string, trend: list<array{month: string, total: ?int}>}
+     * @return array{count: int, total: ?int, average: ?int, kind: 'expense'|'income'|'mixed', currency: string, trend: list<array{month: string, total: ?int}>, previous: array{date_from: string, date_to: string, months: ?int, days: int, count: int, total: ?int, average: ?int}|null}
      */
     public function summarize(array $filters, string $currency): array
     {
-        $signs = $this->signs($filters);
-
-        $count = $signs['count'];
-        $total = $count === 0 ? 0 : $this->sumOfDays($this->dayTotals->forEveryDay($this->matching($filters), $currency));
+        $figures = $this->figures($filters, $currency);
 
         return [
-            'count' => $count,
-            'total' => $total,
-            'average' => $total === null || $count === 0 ? $total : (int) round($total / $count),
-            'kind' => $this->kind($signs['expenses'], $signs['incomes']),
+            'count' => $figures['count'],
+            'total' => $figures['total'],
+            'average' => $figures['average'],
+            'kind' => $this->kind($figures['expenses'], $figures['incomes']),
             'currency' => $currency,
             'trend' => $this->trend($filters, $currency),
+            'previous' => $this->previous($filters, $currency),
         ];
     }
 
@@ -69,6 +69,89 @@ class TransactionFilterSummary
     public function count(array $filters): int
     {
         return $this->matching($filters)->count();
+    }
+
+    /**
+     * The same figures over the period of the same length that ends the day
+     * before the filter's starts, so the summary can say how it changed. A
+     * range of whole calendar months steps back as many months (Sep–Nov is
+     * compared with Jun–Aug); any other range steps back as many days. Only a
+     * range with both ends has a length to compare.
+     *
+     * The filter's dates are the owner's calendar days as the list reads
+     * them, so the previous period is too: nothing here reads a clock. Its
+     * total is one more bounded attempt at the provider.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return array{date_from: string, date_to: string, months: ?int, days: int, count: int, total: ?int, average: ?int}|null
+     */
+    private function previous(array $filters, string $currency): ?array
+    {
+        if (! isset($filters['date_from'], $filters['date_to'])) {
+            return null;
+        }
+
+        $from = CarbonImmutable::parse($filters['date_from'])->startOfDay();
+        $to = CarbonImmutable::parse($filters['date_to'])->startOfDay();
+
+        if ($to->lessThan($from)) {
+            return null;
+        }
+
+        $months = $this->wholeMonths($from, $to);
+        $previousTo = $from->subDay();
+        $previousFrom = $months === null
+            ? $previousTo->subDays((int) $from->diffInDays($to))
+            : $from->subMonthsNoOverflow($months);
+
+        $figures = $this->figures([
+            ...$filters,
+            'date_from' => $previousFrom->toDateString(),
+            'date_to' => $previousTo->toDateString(),
+        ], $currency);
+
+        return [
+            'date_from' => $previousFrom->toDateString(),
+            'date_to' => $previousTo->toDateString(),
+            'months' => $months,
+            'days' => (int) $previousFrom->diffInDays($previousTo) + 1,
+            'count' => $figures['count'],
+            'total' => $figures['total'],
+            'average' => $figures['average'],
+        ];
+    }
+
+    /**
+     * How many calendar months the range covers when it starts on a month's
+     * first day and ends on a month's last, or null when it does not.
+     */
+    private function wholeMonths(CarbonImmutable $from, CarbonImmutable $to): ?int
+    {
+        if ($from->day !== 1 || ! $to->isSameDay($to->endOfMonth())) {
+            return null;
+        }
+
+        return ($to->year - $from->year) * 12 + $to->month - $from->month + 1;
+    }
+
+    /**
+     * How many rows match, of each sign, and their total and average.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return array{count: int, expenses: int, incomes: int, total: ?int, average: ?int}
+     */
+    private function figures(array $filters, string $currency): array
+    {
+        $signs = $this->signs($filters);
+
+        $count = $signs['count'];
+        $total = $count === 0 ? 0 : $this->sumOfDays($this->dayTotals->forEveryDay($this->matching($filters), $currency));
+
+        return [
+            ...$signs,
+            'total' => $total,
+            'average' => $total === null || $count === 0 ? $total : (int) round($total / $count),
+        ];
     }
 
     /**

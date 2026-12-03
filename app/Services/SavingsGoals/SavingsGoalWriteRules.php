@@ -108,9 +108,9 @@ class SavingsGoalWriteRules
             return null;
         }
 
-        $goal = $reader === null || $owner->user_id === $reader->id
-            ? "the running monthly goal \"{$owner->name}\" ({$owner->id})"
-            : 'a running monthly goal';
+        $goal = $owner->isNameableTo($reader)
+            ? "the running goal \"{$owner->name}\" ({$owner->id})"
+            : 'a running goal';
 
         return "Account {$account->id} already feeds {$goal}. Pick another savings account, or leave auto_tag_account_id out and {$linkHint}";
     }

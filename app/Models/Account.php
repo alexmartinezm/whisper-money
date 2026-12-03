@@ -22,6 +22,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property AccountType $type
  * @property ?Carbon $archived_at
  * @property ?Carbon $transactions_paginate_before
+ * @property-read ?string $balances_min_balance_date Set by `withMin('balances', 'balance_date')`.
  */
 class Account extends Model
 {
@@ -121,6 +122,18 @@ class Account extends Model
     }
 
     /**
+     * Accounts whose name is still encrypted on the owner's device: the
+     * server only holds its ciphertext, so nothing may be built from it.
+     *
+     * @param  Builder<Account>  $query
+     * @return Builder<Account>
+     */
+    public function scopeNameEncryptedOnDevice(Builder $query): Builder
+    {
+        return $query->whereNotNull('name_iv');
+    }
+
+    /**
      * Whether the account was already archived on a given day. Anything that
      * reads a figure as of a past date needs this rather than
      * {@see self::isArchived()}: history before the archive date still counts.
@@ -183,6 +196,18 @@ class Account extends Model
     public function ownerToday(): Carbon
     {
         return $this->user?->localToday() ?? today();
+    }
+
+    /**
+     * The most recent balance on or before the owner's today, in minor units:
+     * 0 for an account with no balance yet.
+     */
+    public function currentBalance(): int
+    {
+        return (int) ($this->balances()
+            ->where('balance_date', '<=', $this->ownerToday()->toDateString())
+            ->orderByDesc('balance_date')
+            ->value('balance') ?? 0);
     }
 
     /** @return BelongsTo<User, $this> */

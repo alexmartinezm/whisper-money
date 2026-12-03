@@ -33,6 +33,7 @@ test('authenticated users can visit the dashboard', function () {
 });
 
 test('dashboard top categories roll child spending up into the parent', function () {
+    fakeCurrencyApi();
     $user = User::factory()->onboarded()->create();
     $food = Category::factory()->create(['user_id' => $user->id, 'type' => CategoryType::Expense, 'name' => 'Food']);
     $groceries = Category::factory()->childOf($food)->create(['user_id' => $user->id, 'name' => 'Groceries']);
@@ -57,9 +58,44 @@ test('dashboard top categories roll child spending up into the parent', function
     ]);
 
     $response->assertOk()
-        ->assertJsonCount(1, 'props.topCategories')
-        ->assertJsonPath('props.topCategories.0.category.id', $food->id)
-        ->assertJsonPath('props.topCategories.0.amount', 3000);
+        ->assertJsonCount(1, 'props.topCategories.categories')
+        ->assertJsonPath('props.topCategories.categories.0.category.id', $food->id)
+        ->assertJsonPath('props.topCategories.categories.0.amount', 3000);
+});
+
+test('dashboard top categories show the month\'s uncategorized spending so the rows add up to the cashflow expense', function () {
+    fakeCurrencyApi();
+    $user = User::factory()->onboarded()->create();
+    $account = Account::factory()->create(['user_id' => $user->id, 'currency_code' => $user->currency_code]);
+    $food = Category::factory()->create(['user_id' => $user->id, 'type' => CategoryType::Expense]);
+    $movement = fn (?Category $category, int $amount, array $attributes = []): Transaction => Transaction::factory()->create([
+        'user_id' => $user->id,
+        'account_id' => $account->id,
+        'category_id' => $category?->id,
+        'currency_code' => $user->currency_code,
+        'amount' => $amount,
+        'transaction_date' => today(),
+        ...$attributes,
+    ]);
+
+    $movement($food, -3000);
+    $movement($food, -1000, ['transaction_date' => today()->startOfMonth()->subDay()]);
+    $movement(null, -1500);
+    $movement(null, -500);
+    $movement(null, 9000);
+
+    $card = $this->actingAs($user)->withoutVite()->get(route('dashboard'), [
+        'X-Inertia' => 'true',
+        'X-Inertia-Partial-Component' => 'dashboard',
+        'X-Inertia-Partial-Data' => 'topCategories',
+    ])->assertOk()->json('props.topCategories');
+
+    expect($card['total'])->toBe(5000)
+        ->and($card['uncategorized'])->toBe(['amount' => 2000, 'count' => 2])
+        ->and($card['categories'])->toHaveCount(1)
+        ->and($card['categories'][0]['amount'])->toBe(3000)
+        ->and($card['categories'][0]['previous_amount'])->toBe(1000)
+        ->and($card['period']['from'])->toBe(today()->startOfMonth()->toDateString());
 });
 
 test('dashboard cashflow uses the category types of split parts instead of the original\'s sign', function () {
@@ -208,9 +244,9 @@ test('an archived account keeps its history but stops counting from the day it w
     expect($evolution['accounts'])->toHaveKey($account->id);
     expect($points[$archivedOn->copy()->subMonthNoOverflow()->format('Y-m')][$account->id])->toBe(5000);
 
-    // ...and worth nothing from the month it was archived onwards.
-    expect($points[$archivedOn->format('Y-m')][$account->id])->toBe(0);
-    expect($points[now()->format('Y-m')][$account->id])->toBe(0);
+    // ...and no figure from the month it was archived onwards.
+    expect($points[$archivedOn->format('Y-m')][$account->id])->toBeNull();
+    expect($points[now()->format('Y-m')][$account->id])->toBeNull();
 });
 
 test('an account hidden on the dashboard still counts towards net worth', function () {
@@ -236,4 +272,49 @@ test('an account hidden on the dashboard still counts towards net worth', functi
 
     expect($evolution['accounts'][$account->id]['hidden_on_dashboard'])->toBeTrue();
     expect(collect($evolution['data'])->keyBy('month')[now()->format('Y-m')][$account->id])->toBe(5000);
+});
+
+test('each account says since when its balance is known and since when one was recorded', function () {
+    fakeCurrencyApi();
+
+    $user = User::factory()->onboarded()->create();
+    $withoutBalance = Account::factory()->create(['user_id' => $user->id, 'type' => 'loan']);
+    $addedToday = Account::factory()->create(['user_id' => $user->id]);
+    $imported = Account::factory()->create(['user_id' => $user->id]);
+
+    AccountBalance::factory()->create([
+        'account_id' => $addedToday->id,
+        'balance_date' => now()->toDateString(),
+        'balance' => 800000,
+    ]);
+    AccountBalance::factory()->create([
+        'account_id' => $imported->id,
+        'balance_date' => now()->toDateString(),
+        'balance' => 320000,
+    ]);
+    Transaction::factory()->create([
+        'user_id' => $user->id,
+        'account_id' => $imported->id,
+        'transaction_date' => now()->subMonthsNoOverflow(3)->toDateString(),
+    ]);
+    // A movement with no balance anywhere says nothing about where it stands.
+    Transaction::factory()->create([
+        'user_id' => $user->id,
+        'account_id' => $withoutBalance->id,
+        'transaction_date' => now()->subMonthsNoOverflow(2)->toDateString(),
+    ]);
+
+    $accounts = $this->actingAs($user)->withoutVite()->get(route('dashboard'), [
+        'X-Inertia' => 'true',
+        'X-Inertia-Partial-Component' => 'dashboard',
+        'X-Inertia-Partial-Data' => 'netWorthEvolution',
+    ])->assertOk()->json('props.netWorthEvolution.accounts');
+
+    expect($accounts[$withoutBalance->id]['tracked_since'])->toBeNull();
+    expect($accounts[$withoutBalance->id]['balance_since'])->toBeNull();
+    expect($accounts[$addedToday->id]['tracked_since'])->toBe(now()->toDateString());
+    // Balances are carried forward only: its older movements do not make its
+    // balance known before the first one was given, today.
+    expect($accounts[$imported->id]['tracked_since'])->toBe(now()->toDateString());
+    expect($accounts[$imported->id]['balance_since'])->toBe(now()->toDateString());
 });
