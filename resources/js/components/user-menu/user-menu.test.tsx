@@ -216,7 +216,7 @@ describe('user menu (desktop)', () => {
             'Categories',
             'Labels',
             'Automation rules',
-            'Monthly summaries',
+            'Month in review',
             'Privacy mode',
             'Settings',
             'AppearanceSystem',
@@ -227,7 +227,7 @@ describe('user menu (desktop)', () => {
             within(menu).getByRole('menuitem', { name: /categories/i }),
         ).toHaveAttribute('href', '/settings/categories');
         expect(
-            within(menu).getByRole('menuitem', { name: /monthly summaries/i }),
+            within(menu).getByRole('menuitem', { name: /month in review/i }),
         ).toHaveAttribute('href', '/monthly-summary');
         expect(within(menu).getByText('Version 1.2.3')).toBeInTheDocument();
     });

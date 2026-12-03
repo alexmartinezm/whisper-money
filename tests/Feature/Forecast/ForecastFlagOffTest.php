@@ -134,8 +134,8 @@ describe('the import', function () {
             Fixtures::row('a0', '2026-11-01', -90000, 'ALQUILER NOVIEMBRE'),
         ]);
 
-        // The import's requests go through the shared props, which store the
-        // flag off; the import itself stores nothing on top of that.
+        // The import's requests go through the shared props, which may store
+        // the flag off for the owner: what matters is that nothing turns it on.
         Queue::assertNotPushed(MatchTransactionsToForecast::class);
         expect(DB::table('features')->where('name', Forecast::class)->where('value', '!=', 'false')->count())->toBe(0)
             ->and(Feature::for($user)->active(Forecast::class))->toBeFalse();
@@ -229,6 +229,13 @@ describe('the shared props', function () {
             ->assertInertia(fn (Assert $page) => $page
                 ->where('features.forecast', false)
                 ->where('features.fullImportSettings', false));
+
+        // The first page load stores exactly one value for the flag: off.
+        expect(DB::table('features')
+            ->where('name', Forecast::class)
+            ->where('scope', User::class.'|'.$user->id)
+            ->pluck('value')
+            ->all())->toBe(['false']);
 
         $this->get(route('accounts.index'))
             ->assertInertia(fn (Assert $page) => $page

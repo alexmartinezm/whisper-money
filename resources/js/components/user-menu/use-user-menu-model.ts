@@ -178,7 +178,7 @@ export function useUserMenuModel({
             ),
             link(
                 'monthly-summaries',
-                __('Monthly summaries'),
+                __('Month in review'),
                 monthlySummary.url(),
                 { icon: FileText },
             ),
