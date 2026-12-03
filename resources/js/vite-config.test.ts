@@ -1,0 +1,155 @@
+// @vitest-environment node
+import type { UserConfig } from 'vite';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const sentryVitePlugin = vi.hoisted(() =>
+    vi.fn((options: Record<string, unknown>) => ({
+        name: 'sentry-stub',
+        options,
+    })),
+);
+
+vi.mock('@sentry/vite-plugin', () => ({ sentryVitePlugin }));
+vi.mock('@laravel/vite-plugin-wayfinder', () => ({
+    wayfinder: () => ({ name: 'wayfinder-stub' }),
+}));
+vi.mock('laravel-vite-plugin', () => ({
+    default: () => ({ name: 'laravel-stub' }),
+}));
+vi.mock('@tailwindcss/vite', () => ({
+    default: () => ({ name: 'tailwind-stub' }),
+}));
+vi.mock('@vitejs/plugin-react', () => ({
+    default: () => ({ name: 'react-stub' }),
+}));
+
+const SENTRY_VARIABLES = [
+    'SENTRY_AUTH_TOKEN',
+    'SENTRY_UPLOAD_REQUIRED',
+    'SENTRY_RELEASE',
+    'SENTRY_URL',
+    'SENTRY_ORG',
+    'SENTRY_PROJECT',
+];
+
+/**
+ * vite.config.ts reads the environment when it is imported, so every case
+ * imports a fresh copy.
+ */
+async function loadConfig(): Promise<UserConfig> {
+    vi.resetModules();
+
+    return (await import('../../vite.config')).default as UserConfig;
+}
+
+function sentryOptions(): Record<string, unknown> {
+    return sentryVitePlugin.mock.calls[0][0];
+}
+
+describe('vite.config.ts and Sentry source maps', () => {
+    beforeEach(() => {
+        sentryVitePlugin.mockClear();
+        SENTRY_VARIABLES.forEach((name) => vi.stubEnv(name, ''));
+    });
+
+    afterEach(() => {
+        vi.unstubAllEnvs();
+    });
+
+    it('emits no source maps and loads no Sentry plugin without a token', async () => {
+        const config = await loadConfig();
+
+        expect(config.build?.sourcemap).toBe(false);
+        expect(sentryVitePlugin).not.toHaveBeenCalled();
+    });
+
+    it('emits hidden source maps and deletes them after the upload with a token', async () => {
+        vi.stubEnv('SENTRY_AUTH_TOKEN', 'token');
+
+        const config = await loadConfig();
+
+        expect(config.build?.sourcemap).toBe('hidden');
+        expect(sentryOptions()).toMatchObject({
+            authToken: 'token',
+            sourcemaps: { filesToDeleteAfterUpload: ['**/*.js.map'] },
+        });
+    });
+
+    it('uploads to the upstream Sentry project unless the build names another', async () => {
+        vi.stubEnv('SENTRY_AUTH_TOKEN', 'token');
+
+        await loadConfig();
+
+        expect(sentryOptions()).toMatchObject({
+            url: 'https://de.sentry.io/',
+            org: 'whisper-money',
+            project: 'php-laravel',
+        });
+
+        sentryVitePlugin.mockClear();
+        vi.stubEnv('SENTRY_URL', 'https://sentry.example.test/');
+        vi.stubEnv('SENTRY_ORG', 'my-org');
+        vi.stubEnv('SENTRY_PROJECT', 'my-project');
+
+        await loadConfig();
+
+        expect(sentryOptions()).toMatchObject({
+            url: 'https://sentry.example.test/',
+            org: 'my-org',
+            project: 'my-project',
+        });
+    });
+
+    it('names the release after SENTRY_RELEASE and never creates it or sets its commits', async () => {
+        vi.stubEnv('SENTRY_AUTH_TOKEN', 'token');
+        vi.stubEnv('SENTRY_RELEASE', 'whisper-money@abc123');
+
+        await loadConfig();
+
+        expect(sentryOptions().release).toEqual({
+            name: 'whisper-money@abc123',
+            create: false,
+            finalize: false,
+            setCommits: false,
+        });
+    });
+
+    it('leaves the release name to the plugin when SENTRY_RELEASE is empty', async () => {
+        vi.stubEnv('SENTRY_AUTH_TOKEN', 'token');
+
+        await loadConfig();
+
+        expect(sentryOptions().release).toMatchObject({ name: undefined });
+    });
+
+    it('lets a failed upload pass by default', async () => {
+        vi.stubEnv('SENTRY_AUTH_TOKEN', 'token');
+
+        await loadConfig();
+
+        expect(sentryOptions().errorHandler).toBeUndefined();
+    });
+
+    it('fails the build on a failed upload when the upload is required', async () => {
+        vi.stubEnv('SENTRY_AUTH_TOKEN', 'token');
+        vi.stubEnv('SENTRY_UPLOAD_REQUIRED', 'true');
+
+        await loadConfig();
+
+        const errorHandler = sentryOptions().errorHandler as (
+            error: Error,
+        ) => never;
+
+        expect(() => errorHandler(new Error('upload failed'))).toThrow(
+            'upload failed',
+        );
+    });
+
+    it('refuses to load when the upload is required and the token is missing', async () => {
+        vi.stubEnv('SENTRY_UPLOAD_REQUIRED', 'true');
+
+        await expect(loadConfig()).rejects.toThrow(
+            'SENTRY_UPLOAD_REQUIRED is set but SENTRY_AUTH_TOKEN is empty',
+        );
+    });
+});

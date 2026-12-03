@@ -1,9 +1,8 @@
-# syntax=docker/dockerfile:1
 # Pinned to the patch release so a cached 8.4 base cannot ship an unpatched PHP
 FROM php:8.4.28-fpm
 
 ARG SENTRY_RELEASE
-# CI sets this so a failed source map upload fails the image build instead of
+# Set it to true so a failed source map upload fails the image build instead of
 # shipping bundles whose debug IDs Sentry has never seen.
 ARG SENTRY_UPLOAD_REQUIRED=false
 
@@ -76,14 +75,20 @@ RUN mkdir -p /var/log/nginx && mkdir -p /var/cache/nginx
 # Build assets with registration enabled so Wayfinder generates all routes.
 # Runtime registration policy is controlled via REGISTRATION_ENABLED in .env.
 #
-# The Sentry auth token arrives as a BuildKit secret (`--secret id=sentry_auth_token`),
-# never as an ARG/ENV, so it is not stored in any image layer or in the history.
-# With it, vite.config.ts emits hidden source maps, uploads them and deletes them.
-# Without it, the build is unchanged: no maps, no upload. The final find is a
-# guard so a map can never be served from public/build, even if an upload fails
-# before the plugin deletes them.
-RUN --mount=type=secret,id=sentry_auth_token,env=SENTRY_AUTH_TOKEN \
-    REGISTRATION_ENABLED=true bun run build:ssr \
+# With SENTRY_AUTH_TOKEN in its environment, vite.config.ts emits hidden source
+# maps, uploads them to Sentry and deletes them. Without it, the build is
+# unchanged: no maps, no upload. The final find is a guard so a map can never be
+# served from public/build, even if an upload fails before the plugin deletes
+# them.
+#
+# The token must arrive as a BuildKit secret, never as an ARG or an ENV, which
+# would store it in the image history. Coolify builds this image: with "Build
+# secrets" set to "Docker BuildKit secrets" it passes every build-time variable
+# as `--secret id=NAME,env=NAME` and adds the matching mounts to each RUN that
+# mounts no secret yet. So this RUN mounts none of its own: Coolify would then
+# leave it alone, and the step would lose the other build-time variables it
+# bakes into the bundle (SENTRY_LARAVEL_DSN, VITE_APP_NAME).
+RUN REGISTRATION_ENABLED=true bun run build:ssr \
     && find public/build bootstrap/ssr -name '*.map' -delete
 
 # Copy supervisor configuration

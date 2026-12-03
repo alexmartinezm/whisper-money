@@ -52,13 +52,16 @@ export default defineConfig({
         ...(sentryAuthToken
             ? [
                   sentryVitePlugin({
-                      url: 'https://de.sentry.io/',
+                      // An instance with its own Sentry names its region,
+                      // organization and project in the build environment;
+                      // the defaults are the upstream project's.
+                      url: process.env.SENTRY_URL || 'https://de.sentry.io/',
                       authToken: sentryAuthToken,
-                      org: 'whisper-money',
+                      org: process.env.SENTRY_ORG || 'whisper-money',
                       // Frontend JS errors are captured into the php-laravel
                       // project (see app.tsx Sentry.init using SENTRY_LARAVEL_DSN),
                       // so maps must be uploaded there to symbolicate them.
-                      project: 'php-laravel',
+                      project: process.env.SENTRY_PROJECT || 'php-laravel',
                       // CI creates and finalizes the release with sentry-cli;
                       // naming it here ties the uploaded maps to the same
                       // release instead of a git SHA the Docker build can't see
