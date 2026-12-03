@@ -68,7 +68,7 @@ test('the page opens on the owner\'s today, not the server\'s', function (string
     'west of UTC, a second before the owner\'s midnight' => ['America/Los_Angeles', '2026-12-01 07:59:59', '2026-11-30'],
 ]);
 
-test('the owner\'s month is compared with the month before it, whatever the server\'s date', function (string $timezone, string $serverNow) {
+test('the previous period of an explicit range is the same-length window just before it', function (string $timezone, string $serverNow) {
     Carbon::setTestNow(Carbon::parse($serverNow, 'UTC'));
     [$owner, $category, $account] = cashflowOwnerIn($timezone);
     cashflowOwnerSpend($owner, $account, $category, 1000, '2026-12-01');
