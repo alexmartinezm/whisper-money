@@ -227,6 +227,17 @@ describe('snoozing', function () {
         expect($alert->fresh()->snoozed_until)->toBeNull();
     });
 
+    it('is refused for an alert the card never shows (sync adaptation)', function (array $attributes) {
+        $alert = entryCardsAlert($this->user, $this->checking, '2027-04', $attributes);
+
+        actingAs($this->user)->post(route('forecast.alerts.snooze', $alert))->assertNotFound();
+
+        expect($alert->fresh()->snoozed_until)->toBeNull();
+    })->with([
+        'soft' => [['level' => ForecastAlertLevel::Soft]],
+        'resolved' => [['resolved_at' => '2026-11-20 10:00:00']],
+    ]);
+
     it('is refused for another user\'s alert', function () {
         $other = User::factory()->onboarded()->create();
         Feature::for($other)->activate(Forecast::class);

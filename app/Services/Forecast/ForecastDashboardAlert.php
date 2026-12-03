@@ -85,6 +85,15 @@ class ForecastDashboardAlert
     }
 
     /**
+     * Whether the card may show the alert at all, whatever its month or
+     * account: a strong one, still open. Snoozing takes no other.
+     */
+    public static function mayShow(ForecastAlert $alert): bool
+    {
+        return $alert->level === ForecastAlertLevel::Strong && $alert->resolved_at === null;
+    }
+
+    /**
      * The first day of the month before the alert's, or null when that day
      * has already come: there is nothing to put off then.
      */
