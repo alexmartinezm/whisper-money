@@ -19,9 +19,9 @@ import {
     CardTitle,
 } from '@/components/ui/card';
 import { ChartConfig } from '@/components/ui/chart';
+import { EmptyState, EmptyStateDescription } from '@/components/ui/empty-state';
 import { StackedAreaChart } from '@/components/ui/stacked-area-chart';
 import { StackedBarChart } from '@/components/ui/stacked-bar-chart';
-import { useChartColors } from '@/hooks/use-chart-color-scheme';
 import { useChartViews } from '@/hooks/use-chart-views';
 import {
     NetWorthEvolutionData,
@@ -36,6 +36,7 @@ import {
     isLiabilityType,
     netWorthContribution,
 } from '@/lib/chart-calculations';
+import { chartRoleColors } from '@/lib/chart-colors';
 import { fetchJson } from '@/lib/fetch-json';
 import { SharedData } from '@/types';
 import { formatDayFromDate, formatMonthFromYearMonth } from '@/utils/date';
@@ -143,7 +144,7 @@ export function NetWorthChart({
     const { props } = usePage<SharedData>();
     const locale = useLocale();
     const isMobile = useIsMobile();
-    const { liabilityDotColor } = useChartColors();
+    const { liabilityDotColor } = chartRoleColors;
     const [granularity, setGranularity] = useState<ChartGranularity>('monthly');
     const [dailyData, setDailyData] = useState<NetWorthEvolutionData | null>(
         null,
@@ -542,9 +543,11 @@ export function NetWorthChart({
                     <CardTitle>{__('Net Worth Evolution')}</CardTitle>
                 </CardHeader>
                 <CardContent>
-                    <div className="flex h-[300px] items-center justify-center text-muted-foreground">
-                        {__('No account data available')}
-                    </div>
+                    <EmptyState size="inline" className="h-[300px]">
+                        <EmptyStateDescription>
+                            {__('No account data available')}
+                        </EmptyStateDescription>
+                    </EmptyState>
                 </CardContent>
             </Card>
         );

@@ -1,5 +1,11 @@
 import { AmountDisplay } from '@/components/ui/amount-display';
 import { Card, CardContent } from '@/components/ui/card';
+import {
+    StatTile,
+    StatTileLabel,
+    StatTileValue,
+} from '@/components/ui/stat-tile';
+import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
 import { daysUntil } from '@/lib/recurring';
 import { cn } from '@/lib/utils';
@@ -74,6 +80,7 @@ export function dipWorthWarningAbout(
 
 export function CashflowForecastCard({ forecast }: Props) {
     const locale = useLocale();
+    const { formatAmount } = useFormatAmount();
 
     if (forecast.occurrences.length === 0) {
         return null;
@@ -81,11 +88,11 @@ export function CashflowForecastCard({ forecast }: Props) {
 
     const dip = dipWorthWarningAbout(forecast);
     const money = (cents: number, round = false) =>
-        new Intl.NumberFormat(locale, {
-            style: 'currency',
-            currency: forecast.currency_code,
-            ...(round ? { maximumFractionDigits: 0 } : {}),
-        }).format(cents / 100);
+        formatAmount(
+            cents,
+            forecast.currency_code,
+            round ? { fractionDigits: 0 } : {},
+        );
 
     return (
         <section className="space-y-3" aria-labelledby="cashflow-forecast">
@@ -125,17 +132,15 @@ export function CashflowForecastCard({ forecast }: Props) {
                                 amount: forecast.ending_balance,
                             },
                         ].map((cell) => (
-                            <div key={cell.key} className="flex flex-col gap-1">
-                                <span className="text-xs text-muted-foreground">
-                                    {cell.label}
-                                </span>
-                                <AmountDisplay
-                                    amountInCents={cell.amount}
-                                    currencyCode={forecast.currency_code}
-                                    size="lg"
-                                    weight="semibold"
-                                />
-                            </div>
+                            <StatTile key={cell.key}>
+                                <StatTileLabel>{cell.label}</StatTileLabel>
+                                <StatTileValue>
+                                    <AmountDisplay
+                                        amountInCents={cell.amount}
+                                        currencyCode={forecast.currency_code}
+                                    />
+                                </StatTileValue>
+                            </StatTile>
                         ))}
                     </div>
 
@@ -159,10 +164,7 @@ export function CashflowForecastCard({ forecast }: Props) {
 
                     {dip && (
                         <div
-                            // In dark mode `--destructive` is the darker of the
-                            // pair, so red text on a red tint loses contrast;
-                            // the foreground token is the lighter one there.
-                            className="flex items-start gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive dark:bg-destructive/20 dark:text-destructive-foreground"
+                            className="flex items-start gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive"
                             role="alert"
                         >
                             <TriangleAlert className="mt-0.5 size-4 shrink-0" />
@@ -242,15 +244,17 @@ export function CashflowForecastCard({ forecast }: Props) {
                                         weight="medium"
                                     />
                                 </div>
-                                <span
+                                <AmountDisplay
+                                    amountInCents={charge.balance_after}
+                                    currencyCode={forecast.currency_code}
+                                    minimumFractionDigits={0}
+                                    maximumFractionDigits={0}
                                     className={cn(
                                         'text-xs text-muted-foreground',
                                         charge.balance_after < 0 &&
                                             'text-destructive',
                                     )}
-                                >
-                                    {money(charge.balance_after, true)}
-                                </span>
+                                />
                             </div>
                         </div>
                     ))}

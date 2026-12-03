@@ -80,7 +80,7 @@ export default function Roadmap({
                 <main className="flex flex-1 flex-col px-6 py-28 sm:py-32">
                     <div className="mx-auto flex w-full max-w-3xl flex-col gap-12">
                         <div className="flex flex-col items-center gap-4 text-center">
-                            <h1 className="font-heading text-4xl font-semibold sm:text-5xl">
+                            <h1 className="font-marketing-serif text-4xl font-semibold sm:text-5xl">
                                 {__('Roadmap.')}
                             </h1>
                             <p className="text-lg text-[#706f6c] dark:text-[#A1A09A]">

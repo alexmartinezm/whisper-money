@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
@@ -9,6 +10,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
 import {
     collectTypeValues,
@@ -25,6 +27,7 @@ import {
     type ParsedRow,
     type TypeValueCount,
 } from '@/types/import';
+import { toMinorUnits } from '@/utils/currency';
 import { __ } from '@/utils/i18n';
 import { useMemo, type ReactNode } from 'react';
 
@@ -228,6 +231,7 @@ export function ImportStepMapping({
           ? [columnMapping.description]
           : [];
     const locale = useLocale();
+    const { formatAmount } = useFormatAmount();
 
     const baseMappingValid =
         !!columnMapping.transaction_date &&
@@ -318,12 +322,10 @@ export function ImportStepMapping({
             description: description || 'No description',
             amount:
                 amount !== null
-                    ? new Intl.NumberFormat(locale, {
-                          style: 'currency',
-                          currency: currencyCode,
-                      })
-                          .format(signAmount(amount, row))
-                          .replace(/\s/g, '\u202F')
+                    ? formatAmount(
+                          toMinorUnits(signAmount(amount, row), currencyCode),
+                          currencyCode,
+                      )
                     : 'Invalid amount',
         };
     });
@@ -561,68 +563,70 @@ export function ImportStepMapping({
                 </div>
 
                 {!dateFormatDetected && (
-                    <div className="flex flex-col gap-3 rounded-lg border p-4">
-                        <Label>{__('Date Format')}</Label>
-                        <RadioGroup
-                            value={dateFormat}
-                            onValueChange={(value) =>
-                                onDateFormatChange(value as DateFormat)
-                            }
-                        >
-                            <div className="flex items-center gap-2">
-                                <RadioGroupItem
-                                    value={DateFormat.YearMonthDay}
-                                    id="format-ymd"
-                                />
+                    <Card size="sm">
+                        <CardContent className="flex flex-col gap-3">
+                            <Label>{__('Date Format')}</Label>
+                            <RadioGroup
+                                value={dateFormat}
+                                onValueChange={(value) =>
+                                    onDateFormatChange(value as DateFormat)
+                                }
+                            >
+                                <div className="flex items-center gap-2">
+                                    <RadioGroupItem
+                                        value={DateFormat.YearMonthDay}
+                                        id="format-ymd"
+                                    />
 
-                                <Label
-                                    htmlFor="format-ymd"
-                                    className="cursor-pointer font-normal"
-                                >
-                                    {__('YYYY-MM-DD (e.g., 2024-12-31)')}
-                                </Label>
-                            </div>
-                            <div className="flex items-center gap-2">
-                                <RadioGroupItem
-                                    value={DateFormat.MonthDayYear}
-                                    id="format-mdy"
-                                />
+                                    <Label
+                                        htmlFor="format-ymd"
+                                        className="cursor-pointer font-normal"
+                                    >
+                                        {__('YYYY-MM-DD (e.g., 2024-12-31)')}
+                                    </Label>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <RadioGroupItem
+                                        value={DateFormat.MonthDayYear}
+                                        id="format-mdy"
+                                    />
 
-                                <Label
-                                    htmlFor="format-mdy"
-                                    className="cursor-pointer font-normal"
-                                >
-                                    {__('MM-DD-YYYY (e.g., 12-31-2024)')}
-                                </Label>
-                            </div>
-                            <div className="flex items-center gap-2">
-                                <RadioGroupItem
-                                    value={DateFormat.DayMonthYear}
-                                    id="format-dmy"
-                                />
+                                    <Label
+                                        htmlFor="format-mdy"
+                                        className="cursor-pointer font-normal"
+                                    >
+                                        {__('MM-DD-YYYY (e.g., 12-31-2024)')}
+                                    </Label>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <RadioGroupItem
+                                        value={DateFormat.DayMonthYear}
+                                        id="format-dmy"
+                                    />
 
-                                <Label
-                                    htmlFor="format-dmy"
-                                    className="cursor-pointer font-normal"
-                                >
-                                    {__('DD-MM-YYYY (e.g., 31-12-2024)')}
-                                </Label>
-                            </div>
-                            <div className="flex items-center gap-2">
-                                <RadioGroupItem
-                                    value={DateFormat.YearMonthDayCompact}
-                                    id="format-ymd-compact"
-                                />
+                                    <Label
+                                        htmlFor="format-dmy"
+                                        className="cursor-pointer font-normal"
+                                    >
+                                        {__('DD-MM-YYYY (e.g., 31-12-2024)')}
+                                    </Label>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <RadioGroupItem
+                                        value={DateFormat.YearMonthDayCompact}
+                                        id="format-ymd-compact"
+                                    />
 
-                                <Label
-                                    htmlFor="format-ymd-compact"
-                                    className="cursor-pointer font-normal"
-                                >
-                                    {__('YYYYMMDD (e.g., 20241231)')}
-                                </Label>
-                            </div>
-                        </RadioGroup>
-                    </div>
+                                    <Label
+                                        htmlFor="format-ymd-compact"
+                                        className="cursor-pointer font-normal"
+                                    >
+                                        {__('YYYYMMDD (e.g., 20241231)')}
+                                    </Label>
+                                </div>
+                            </RadioGroup>
+                        </CardContent>
+                    </Card>
                 )}
 
                 {baseMappingValid && previewTransactions.length > 0 && (

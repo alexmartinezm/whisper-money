@@ -16,7 +16,17 @@ import {
     ChartTooltip,
     ChartTooltipContent,
 } from '@/components/ui/chart';
+import { EmptyState, EmptyStateDescription } from '@/components/ui/empty-state';
 import { Progress } from '@/components/ui/progress';
+import {
+    StatTile,
+    StatTileLabel,
+    StatTileValue,
+} from '@/components/ui/stat-tile';
+import {
+    useFormatAmount,
+    type AmountFormatter,
+} from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
 import type {
     CreditCardDetail,
@@ -24,7 +34,6 @@ import type {
     CreditCardUsage,
     CurrencyCode,
 } from '@/types/account';
-import { formatCurrency } from '@/utils/currency';
 import {
     formatDateMedium,
     formatDayFromDate,
@@ -138,8 +147,8 @@ function usagePeriod(
     };
 }
 
-/** Over the limit, the figures that say so turn red. */
-const OVER_LIMIT_TEXT = 'text-red-600 dark:text-red-400';
+/** Over the limit, the figures that say so turn to the warning color. */
+const OVER_LIMIT_TEXT = 'text-warning';
 
 /**
  * Takes the place of the balance chart on a credit card: how much of the
@@ -198,12 +207,14 @@ function PeriodExplanation({ period }: { period: UsagePeriod }) {
 
 function Figure({ label, children }: { label: string; children: ReactNode }) {
     return (
-        <div className="flex flex-col gap-1">
-            <dt className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                {label}
-            </dt>
-            <dd>{children}</dd>
-        </div>
+        <StatTile size="lg">
+            <StatTileLabel asChild>
+                <dt>{label}</dt>
+            </StatTileLabel>
+            <StatTileValue asChild>
+                <dd>{children}</dd>
+            </StatTileValue>
+        </StatTile>
     );
 }
 
@@ -284,8 +295,6 @@ function LimitUsage({
                         <AmountDisplay
                             amountInCents={usage.used}
                             currencyCode={currencyCode}
-                            size="2xl"
-                            weight="semibold"
                         />
                     </Figure>
                     <Figure label={__('Available')}>
@@ -297,8 +306,6 @@ function LimitUsage({
                             <AmountDisplay
                                 amountInCents={available}
                                 currencyCode={currencyCode}
-                                size="2xl"
-                                weight="semibold"
                             />
                         </span>
                     </Figure>
@@ -306,8 +313,6 @@ function LimitUsage({
                         <AmountDisplay
                             amountInCents={limit}
                             currencyCode={currencyCode}
-                            size="2xl"
-                            weight="semibold"
                         />
                     </Figure>
                 </dl>
@@ -318,9 +323,7 @@ function LimitUsage({
                         value={Math.min(100, usedPercent)}
                         className="h-2"
                         aria-label={__('Credit used')}
-                        indicatorClassName={
-                            isOverLimit ? 'bg-red-600 dark:bg-red-400' : ''
-                        }
+                        indicatorClassName={isOverLimit ? 'bg-warning' : ''}
                         indicatorColor={
                             isOverLimit ? undefined : 'var(--color-chart-2)'
                         }
@@ -368,9 +371,10 @@ export function paymentNote(
     payment: CreditCardPayment,
     currencyCode: CurrencyCode,
     locale: string,
+    formatAmount: AmountFormatter['formatAmount'],
 ): string {
     return __('Payment of :amount for the statement :from – :to', {
-        amount: formatCurrency(payment.amount, currencyCode, locale),
+        amount: formatAmount(payment.amount, currencyCode),
         from: formatDateMedium(payment.period_from, locale),
         to: formatDateMedium(payment.closing_date, locale),
     });
@@ -388,6 +392,7 @@ function UsageChart({
     payments: CreditCardPayment[];
 }) {
     const locale = useLocale();
+    const { formatAmount } = useFormatAmount();
     const data = useMemo(() => usageChartData(usage), [usage]);
     const paymentDays = useMemo(
         () => paymentsByDay(payments, data),
@@ -400,9 +405,11 @@ function UsageChart({
 
     if (usage.daily.length === 0) {
         return (
-            <div className="flex h-[240px] items-center justify-center text-sm text-muted-foreground">
-                {__('No spending recorded in this period yet')}
-            </div>
+            <EmptyState size="inline" className="h-[240px]">
+                <EmptyStateDescription>
+                    {__('No spending recorded in this period yet')}
+                </EmptyStateDescription>
+            </EmptyState>
         );
     }
 
@@ -440,19 +447,20 @@ function UsageChart({
                                         ?.map((payment, index) => (
                                             <span
                                                 key={`${payment.date}-${index}`}
-                                                className="font-normal text-emerald-700 dark:text-emerald-400"
+                                                className="font-normal text-success"
                                             >
                                                 {paymentNote(
                                                     payment,
                                                     currencyCode,
                                                     locale,
+                                                    formatAmount,
                                                 )}
                                             </span>
                                         ))}
                                 </span>
                             )}
                             valueFormatter={(value: number) =>
-                                formatCurrency(value, currencyCode, locale)
+                                formatAmount(value, currencyCode)
                             }
                         />
                     }
@@ -485,7 +493,7 @@ function UsageChart({
                         x={date}
                         y={usedOn.get(date) ?? 0}
                         r={5}
-                        fill="var(--color-emerald-600)"
+                        fill="var(--color-chart-1)"
                         stroke="var(--background)"
                         strokeWidth={2}
                     />

@@ -56,9 +56,63 @@ export function formatCurrency(
         .replace(/\s/g, '\u202F');
 }
 
-/** A formatted amount with its figures hidden, as privacy mode shows it. */
+/**
+ * An amount as a bare number at its currency's scale ("1,234.56"), for a
+ * layout that sets the symbol apart or a column whose rows mix currencies.
+ */
+export function formatAmountNumber(
+    valueInMinorUnits: number,
+    currencyCode: string,
+    locale: string,
+    fractionDigits?: number,
+): string {
+    // Every currency is stored at the same scale, so two digits unless asked.
+    const decimals = fractionDigits ?? 2;
+
+    return new Intl.NumberFormat(locale, {
+        minimumFractionDigits: decimals,
+        maximumFractionDigits: decimals,
+    }).format(toMajorUnits(valueInMinorUnits, currencyCode));
+}
+
+/**
+ * An amount as a short chart-axis label ("12K", or "€12K" with the symbol).
+ */
+export function formatCompactAmount(
+    valueInMinorUnits: number,
+    currencyCode: string,
+    locale: string,
+    withSymbol = false,
+): string {
+    const isCurrency = CURRENCY_CODE_SHAPE.test(currencyCode);
+    const symbol: Intl.NumberFormatOptions =
+        withSymbol && isCurrency
+            ? {
+                  style: 'currency',
+                  currency: currencyCode,
+                  minimumFractionDigits: 0,
+                  maximumFractionDigits: 0,
+              }
+            : {};
+
+    const formatted = new Intl.NumberFormat(locale, {
+        notation: 'compact',
+        compactDisplay: 'short',
+        ...symbol,
+    }).format(toMajorUnits(valueInMinorUnits, currencyCode));
+
+    // As formatCurrency: a code Intl refuses goes after the number as text.
+    return withSymbol && !isCurrency && currencyCode !== ''
+        ? `${formatted}\u202F${currencyCode}`
+        : formatted;
+}
+
+/**
+ * A formatted amount with its figures hidden, as privacy mode shows it. Any
+ * decimal digit, not only ASCII: a locale such as `ar-EG` writes ٠١٢.
+ */
 export function maskDigits(formatted: string): string {
-    return formatted.replace(/\d/g, '*');
+    return formatted.replace(/\p{Nd}/gu, '*');
 }
 
 export function getCurrencySymbol(currencyCode: string): string {

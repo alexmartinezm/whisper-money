@@ -17,6 +17,8 @@ import {
     BetaConnectorNotice,
 } from '@/components/open-banking/beta-connector';
 import { ReplaceConnectionWarning } from '@/components/open-banking/replace-connection-warning';
+import { Card, CardContent } from '@/components/ui/card';
+import { EmptyState, EmptyStateDescription } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import {
     Select,
@@ -196,11 +198,13 @@ export function ConnectAccountInline({
                             })}
                         </StepList>
                     ) : (
-                        <p className="py-6 text-center text-sm text-muted-foreground">
-                            {openBankingEnabled
-                                ? __('No banks found.')
-                                : __('No providers found.')}
-                        </p>
+                        <EmptyState size="inline">
+                            <EmptyStateDescription>
+                                {openBankingEnabled
+                                    ? __('No banks found.')
+                                    : __('No providers found.')}
+                            </EmptyStateDescription>
+                        </EmptyState>
                     )}
                 </>
             ),
@@ -215,26 +219,28 @@ export function ConnectAccountInline({
         confirm: {
             body: selectedBank && (
                 <>
-                    <div className="flex items-center gap-3.5 rounded-lg border p-4">
-                        <BankLogo
-                            src={selectedBank.logo}
-                            name={selectedBank.name}
-                            fallback="letter"
-                            className="size-11 shrink-0 rounded-md p-1"
-                        />
-                        <div className="flex flex-col gap-0.5">
-                            <p className="text-base font-medium">
-                                {selectedBank.name}
-                            </p>
-                            <p className="text-sm text-muted-foreground">
-                                {provider
-                                    ? __(provider.cardDescription)
-                                    : __(
-                                          'You will be redirected to authorize access to your account data.',
-                                      )}
-                            </p>
-                        </div>
-                    </div>
+                    <Card size="sm">
+                        <CardContent className="flex items-center gap-3.5">
+                            <BankLogo
+                                src={selectedBank.logo}
+                                name={selectedBank.name}
+                                fallback="letter"
+                                className="size-11 shrink-0 rounded-md p-1"
+                            />
+                            <div className="flex flex-col gap-0.5">
+                                <p className="text-base font-medium">
+                                    {selectedBank.name}
+                                </p>
+                                <p className="text-sm text-muted-foreground">
+                                    {provider
+                                        ? __(provider.cardDescription)
+                                        : __(
+                                              'You will be redirected to authorize access to your account data.',
+                                          )}
+                                </p>
+                            </div>
+                        </CardContent>
+                    </Card>
 
                     {selectedBank.beta && (
                         <BetaConnectorNotice

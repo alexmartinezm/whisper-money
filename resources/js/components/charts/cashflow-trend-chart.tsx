@@ -8,10 +8,11 @@ import {
 } from '@/components/ui/card';
 import { ChartConfig, ChartContainer } from '@/components/ui/chart';
 import { CashflowPeriodType, TrendDataPoint } from '@/hooks/use-cashflow-data';
-import { useChartColors } from '@/hooks/use-chart-color-scheme';
+import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
+import { chartRoleColors } from '@/lib/chart-colors';
 import { cn } from '@/lib/utils';
-import { formatCompactNumber, formatMonthFromYearMonth } from '@/utils/date';
+import { formatMonthFromYearMonth } from '@/utils/date';
 import { __ } from '@/utils/i18n';
 import { useEffect, useRef } from 'react';
 import {
@@ -113,7 +114,7 @@ function CustomTooltip({
                         maximumFractionDigits={0}
                         className={cn(
                             'font-mono font-medium tabular-nums',
-                            data.net >= 0 ? 'text-green-600' : 'text-red-600',
+                            data.net >= 0 && 'text-success',
                         )}
                     />
                 </div>
@@ -130,9 +131,10 @@ export function CashflowTrendChart({
     periodType = 'month',
 }: CashflowTrendChartProps) {
     const locale = useLocale();
+    const { formatCompactAmount } = useFormatAmount();
     const scrollContainerRef = useRef<HTMLDivElement>(null);
     const minChartWidth = data.length * 60;
-    const { cashflowIncomeColor, cashflowExpenseColor } = useChartColors();
+    const { cashflowIncomeColor, cashflowExpenseColor } = chartRoleColors;
 
     const chartConfig: ChartConfig = {
         income: {
@@ -216,11 +218,9 @@ export function CashflowTrendChart({
                                 tickLine={false}
                                 axisLine={false}
                                 tickFormatter={(value: number) =>
-                                    formatCompactNumber(
-                                        value / 100,
-                                        locale,
-                                        currency,
-                                    )
+                                    formatCompactAmount(value, currency, {
+                                        withSymbol: true,
+                                    })
                                 }
                                 width={60}
                             />

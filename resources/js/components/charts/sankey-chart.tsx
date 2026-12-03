@@ -1,8 +1,8 @@
 import { index as transactionsIndex } from '@/actions/App/Http/Controllers/TransactionController';
-import { usePrivacyMode } from '@/contexts/privacy-mode-context';
+import { AmountDisplay } from '@/components/ui/amount-display';
+import { EmptyState, EmptyStateDescription } from '@/components/ui/empty-state';
 import { SankeyCategory, SankeyData } from '@/hooks/use-cashflow-data';
-import { useChartColors } from '@/hooks/use-chart-color-scheme';
-import { useLocale } from '@/hooks/use-locale';
+import { categoryChartColor, chartRoleColors } from '@/lib/chart-colors';
 import { fetchJson } from '@/lib/fetch-json';
 import {
     type GroupedCategory,
@@ -10,7 +10,6 @@ import {
     groupSmallCategories,
 } from '@/lib/sankey-utils';
 import { cn } from '@/lib/utils';
-import { formatCurrency } from '@/utils/currency';
 import { __ } from '@/utils/i18n';
 import { router } from '@inertiajs/react';
 import { format } from 'date-fns';
@@ -118,19 +117,11 @@ export function SankeyChart({
         Record<string, SankeyData>
     >({});
     const containerRef = useRef<HTMLDivElement>(null);
-    const locale = useLocale();
-    const { isPrivacyModeEnabled } = usePrivacyMode();
-    const { cashflowIncomeColor, cashflowExpenseColor, categoryBarColor } =
-        useChartColors();
+    const { cashflowIncomeColor, cashflowExpenseColor } = chartRoleColors;
 
     const periodKey = period
         ? `${period.from.getTime()}-${period.to.getTime()}`
         : '';
-
-    const maskIfPrivate = (value: number): string => {
-        const formatted = formatCurrency(value, currency, locale, 0, 0);
-        return isPrivacyModeEnabled ? formatted.replace(/\d/g, '*') : formatted;
-    };
 
     const expandedId = expanded?.id ?? null;
     const expandedKind = expanded?.kind ?? null;
@@ -261,7 +252,7 @@ export function SankeyChart({
                 nodes.push({
                     name: item.category.name,
                     amount: item.amount,
-                    color: categoryBarColor(item.category.color, index),
+                    color: categoryChartColor(item.category.color, index),
                     kind,
                     labelSide: childrenLoaded ? 'onbar' : collapsedSide,
                     share: formatShare(item.amount, sideTotal),
@@ -433,7 +424,10 @@ export function SankeyChart({
                 };
 
                 kids.forEach((kid, index) =>
-                    pushChild(kid, categoryBarColor(kid.category.color, index)),
+                    pushChild(
+                        kid,
+                        categoryChartColor(kid.category.color, index),
+                    ),
                 );
                 offsets.forEach((child) =>
                     pushChild(child, OFFSET_COLOR, true),
@@ -466,7 +460,6 @@ export function SankeyChart({
     }, [
         data,
         groupingThreshold,
-        categoryBarColor,
         expandedId,
         expandedKind,
         childrenById,
@@ -475,15 +468,11 @@ export function SankeyChart({
 
     if (isEmpty) {
         return (
-            <div
-                className={cn(
-                    'flex items-center justify-center text-muted-foreground',
-                    className,
-                )}
-                style={{ height }}
-            >
-                {__('No cashflow data for this period')}
-            </div>
+            <EmptyState size="inline" className={className} style={{ height }}>
+                <EmptyStateDescription>
+                    {__('No cashflow data for this period')}
+                </EmptyStateDescription>
+            </EmptyState>
         );
     }
 
@@ -676,7 +665,12 @@ export function SankeyChart({
                             )}
                         </div>
                         <span className="text-[11px] text-muted-foreground">
-                            {maskIfPrivate(node.amount)}
+                            <AmountDisplay
+                                amountInCents={node.amount}
+                                currencyCode={currency}
+                                minimumFractionDigits={0}
+                                maximumFractionDigits={0}
+                            />
                             {/* A share gives no amount away, so privacy mode
                                 leaves it readable — it is what keeps the chart
                                 useful with the numbers masked. */}

@@ -9,6 +9,10 @@ import { SplitTransactionDialog } from './split-transaction-dialog';
 
 vi.mock('@/hooks/use-locale', () => ({ useLocale: () => 'en-US' }));
 
+vi.mock('@/contexts/privacy-mode-context', () => ({
+    usePrivacyMode: () => ({ isPrivacyModeEnabled: false }),
+}));
+
 vi.mock('@/services/transaction-sync', () => ({
     transactionSyncService: { split: vi.fn(async () => []) },
 }));

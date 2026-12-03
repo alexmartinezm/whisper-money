@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
 import {
     chargeAmount,
@@ -41,6 +42,7 @@ interface Props {
 
 export function RecurringSeriesRow({ series }: Props) {
     const locale = useLocale();
+    const { formatAmount } = useFormatAmount();
     const [renaming, setRenaming] = useState(false);
     const [name, setName] = useState(series.display_name);
     const isIgnored = series.user_state === 'ignored';
@@ -106,25 +108,22 @@ export function RecurringSeriesRow({ series }: Props) {
                         weight="medium"
                     />
                     {hasMovedPrice(series) && (
-                        <span className="text-xs text-muted-foreground line-through">
-                            {new Intl.NumberFormat(locale, {
-                                style: 'currency',
-                                currency: series.currency_code,
-                            }).format(Math.abs(series.expected_amount) / 100)}
-                        </span>
+                        <AmountDisplay
+                            amountInCents={Math.abs(series.expected_amount)}
+                            currencyCode={series.currency_code}
+                            className="text-xs text-muted-foreground line-through"
+                        />
                     )}
                     <span className="text-xs text-muted-foreground">
                         {series.amount_is_variable && `${__('approx.')} · `}
                         {__(':amount/mo', {
-                            amount: new Intl.NumberFormat(locale, {
-                                style: 'currency',
-                                currency: series.currency_code,
-                                maximumFractionDigits: 0,
-                            }).format(
+                            amount: formatAmount(
                                 monthlyEquivalent(
                                     chargeAmount(series),
                                     series.cadence,
-                                ) / 100,
+                                ),
+                                series.currency_code,
+                                { fractionDigits: 0 },
                             ),
                         })}
                     </span>
