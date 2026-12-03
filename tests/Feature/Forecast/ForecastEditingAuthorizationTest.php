@@ -7,12 +7,14 @@ use App\Models\AccountBalance;
 use App\Models\Category;
 use App\Models\ForecastAccountSetting;
 use App\Models\ForecastAlert;
+use App\Models\ForecastDismissal;
 use App\Models\ForecastEstimateAdjustment;
 use App\Models\ForecastExcludedTransaction;
 use App\Models\ForecastItem;
 use App\Models\ForecastItemOverride;
 use App\Models\ForecastItemVersion;
 use App\Models\ForecastMatch;
+use App\Models\ForecastSnapshot;
 use App\Models\Space;
 use App\Models\Transaction;
 use App\Models\User;
@@ -300,3 +302,74 @@ it('snoozes the user\'s own alert with the same request', function () {
 
     expect($alert->fresh()->snoozed_until->toDateString())->toBe('2027-03-01');
 });
+
+/*
+ * Starting over names no row: it deletes the forecast of the signed-in user
+ * in their active space. Each of the three others keeps every forecast row
+ * it has, in every forecast table, while the user's own go (sync
+ * adaptation).
+ */
+
+/**
+ * Gives one source a row in each forecast table its rows above leave empty:
+ * a version and an override of its line, a one-off exclusion of its charge,
+ * an estimate, a dismissed suggestion, a frozen month and account settings.
+ *
+ * @param  array{account: Account, line: ForecastItem, transaction: Transaction}  $rows
+ */
+function forecastAuthzFillEveryTable(array $rows): void
+{
+    $account = $rows['account'];
+    $owned = ['user_id' => $account->user_id, 'space_id' => $account->space_id];
+
+    ForecastItemVersion::factory()->create(['forecast_item_id' => $rows['line']->id]);
+    ForecastItemOverride::factory()->create(['forecast_item_id' => $rows['line']->id]);
+    ForecastExcludedTransaction::factory()->create(['transaction_id' => $rows['transaction']->id]);
+    ForecastEstimateAdjustment::factory()->create([...$owned, 'account_id' => $account->id]);
+    ForecastDismissal::factory()->create($owned);
+    ForecastSnapshot::factory()->create($owned);
+    ForecastAccountSetting::factory()->create(['account_id' => $account->id, 'minimum_balance' => 10_000]);
+}
+
+/**
+ * The forecast rows of one source, its user in its space, table by table.
+ *
+ * @param  array{account: Account}  $rows
+ * @return array<string, int>
+ */
+function forecastAuthzForecastOf(array $rows): array
+{
+    $userId = $rows['account']->user_id;
+    $spaceId = $rows['account']->space_id;
+    $items = ForecastItem::withTrashed()->select('id')->where('user_id', $userId)->where('space_id', $spaceId);
+    $owned = fn (string $model): int => $model::query()->where('user_id', $userId)->where('space_id', $spaceId)->count();
+
+    return [
+        'items' => ForecastItem::withTrashed()->where('user_id', $userId)->where('space_id', $spaceId)->count(),
+        'versions' => ForecastItemVersion::query()->whereIn('forecast_item_id', $items)->count(),
+        'overrides' => ForecastItemOverride::query()->whereIn('forecast_item_id', $items)->count(),
+        'matches' => ForecastMatch::query()->whereIn('forecast_item_id', $items)->count(),
+        'exclusions' => ForecastExcludedTransaction::query()
+            ->whereIn('transaction_id', Transaction::query()->select('id')->where('user_id', $userId)->where('space_id', $spaceId))->count(),
+        'adjustments' => $owned(ForecastEstimateAdjustment::class),
+        'dismissals' => $owned(ForecastDismissal::class),
+        'snapshots' => $owned(ForecastSnapshot::class),
+        'settings' => ForecastAccountSetting::query()
+            ->whereIn('account_id', Account::query()->select('id')->where('user_id', $userId)->where('space_id', $spaceId))->count(),
+        'alerts' => $owned(ForecastAlert::class),
+    ];
+}
+
+it('starts over only the user\'s own forecast in the active space, and keeps someone else\'s or another space\'s', function (string $whose) {
+    forecastAuthzFillEveryTable($this->rows['mine']);
+    forecastAuthzFillEveryTable($this->rows[$whose]);
+    $theirs = forecastAuthzForecastOf($this->rows[$whose]);
+
+    expect($theirs)->each->toBeGreaterThan(0)
+        ->and(forecastAuthzForecastOf($this->rows['mine']))->each->toBeGreaterThan(0);
+
+    $this->actingAs($this->user)->post(route('forecast.start-over'))->assertRedirect(route('forecast.index'));
+
+    expect(forecastAuthzForecastOf($this->rows[$whose]))->toBe($theirs)
+        ->and(forecastAuthzForecastOf($this->rows['mine']))->each->toBe(0);
+})->with('foreign rows');

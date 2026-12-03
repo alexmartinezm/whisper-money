@@ -427,6 +427,7 @@ describe('every forecast route', function () {
             'forecast.items.update',
             'forecast.review.store',
             'forecast.spikes.store',
+            'forecast.start-over',
         ]);
 
         forecastFlagOffRoutes()->each(fn (Illuminate\Routing\Route $route) => expect($route->gatherMiddleware())
@@ -450,8 +451,14 @@ describe('every forecast route', function () {
             'manual' => [['name' => 'IBI', 'amount' => -48000, 'month' => 4, 'accountId' => $account->id, 'frequency' => 'yearly']],
         ];
         $send = function (bool $flagOn) use ($user, $bindings, $body): void {
-            // Stopping the line goes last, so the other writes still find it.
-            foreach (forecastFlagOffRoutes()->sortBy(fn (Illuminate\Routing\Route $route): bool => in_array('DELETE', $route->methods(), true)) as $route) {
+            // Stopping the line, then starting over (which deletes every
+            // forecast row), go last, so the other writes still find theirs.
+            $last = fn (Illuminate\Routing\Route $route): int => match (true) {
+                $route->getName() === 'forecast.start-over' => 2,
+                in_array('DELETE', $route->methods(), true) => 1,
+                default => 0,
+            };
+            foreach (forecastFlagOffRoutes()->sortBy($last) as $route) {
                 $parameters = collect($route->parameterNames())->mapWithKeys(function (string $name) use ($bindings, $route): array {
                     expect(array_key_exists($name, $bindings))->toBeTrue("No fixture for {{$name}} of {$route->getName()}: add one.");
 
