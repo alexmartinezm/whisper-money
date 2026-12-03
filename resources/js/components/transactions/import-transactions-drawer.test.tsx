@@ -14,6 +14,7 @@ const {
     loadImportConfig,
     saveImportConfig,
     autoDetectColumns,
+    readBrokerGrid,
 } = vi.hoisted(() => ({
     create: vi.fn(),
     checkDuplicates: vi.fn(),
@@ -24,7 +25,11 @@ const {
     loadImportConfig: vi.fn(async () => null),
     saveImportConfig: vi.fn(),
     autoDetectColumns: vi.fn(() => ({})),
+    readBrokerGrid: vi.fn(),
 }));
+
+// Every picked file is read once more to look for a broker export.
+vi.mock('@/lib/broker-imports/read', () => ({ readBrokerGrid }));
 
 vi.mock('@/services/transaction-sync', () => ({
     transactionSyncService: { create, checkDuplicates },
@@ -45,6 +50,7 @@ vi.mock('@/lib/file-parser', () => ({
 vi.mock('@/lib/import-config-storage', () => ({
     loadImportConfig,
     saveImportConfig,
+    loadBrokerLinks: vi.fn(async () => []),
 }));
 
 // The two steps between the account and the preview only have to be walked
@@ -473,5 +479,36 @@ describe('ImportTransactionsDrawer', () => {
                 ),
             ).not.toContain(259550);
         });
+    });
+
+    it('maps the columns of a file that is no broker export', async () => {
+        readBrokerGrid.mockResolvedValue([['Date']]);
+        parseFile.mockResolvedValue({
+            headers: ['Date'],
+            data: [],
+            rowNumbers: [],
+            columns: [[]],
+            headerRowIndex: 0,
+        });
+
+        render(
+            <ImportTransactionsDrawer
+                open
+                onOpenChange={vi.fn()}
+                accounts={[account]}
+            />,
+        );
+
+        fireEvent.click(await screen.findByRole('radio'));
+        fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+        fireEvent.click(await screen.findByText('pick file'));
+
+        await waitFor(() => expect(parseFile).toHaveBeenCalledTimes(1));
+
+        fireEvent.click(screen.getByText('leave upload'));
+
+        expect(await screen.findByText('leave mapping')).not.toBeNull();
+        // Once to look for a broker export, once for MyInvestor's orders list.
+        expect(readBrokerGrid).toHaveBeenCalledTimes(2);
     });
 });

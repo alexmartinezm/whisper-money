@@ -451,3 +451,90 @@ describe.each([
         );
     });
 });
+
+describe('transactionSyncService external ids', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it('sends the external id of a created transaction', async () => {
+        axiosMock.post.mockResolvedValueOnce({
+            data: { data: { id: 't1', transaction_date: '2026-03-02' } },
+        });
+
+        await transactionSyncService.create({
+            external_transaction_id: 'tr-1',
+        } as Parameters<typeof transactionSyncService.create>[0]);
+
+        expect(axiosMock.post).toHaveBeenCalledWith(
+            expect.any(String),
+            expect.objectContaining({ external_transaction_id: 'tr-1' }),
+        );
+    });
+
+    it('sends the external id of a row to the duplicate check only when it has one', async () => {
+        axiosMock.post.mockResolvedValueOnce({
+            data: { duplicates: [true, false] },
+        });
+
+        const flags = await transactionSyncService.checkDuplicates('a1', [
+            {
+                transaction_date: '2026-03-02',
+                amount: -100,
+                description: 'Buy',
+                external_id: 'tr-1',
+            },
+            {
+                transaction_date: '2026-03-02',
+                amount: -100,
+                description: 'Coffee',
+            },
+        ]);
+
+        expect(flags).toEqual([true, false]);
+        expect(axiosMock.post).toHaveBeenCalledWith(
+            '/api/transactions/check-duplicates',
+            {
+                account_id: 'a1',
+                transactions: [
+                    {
+                        transaction_date: '2026-03-02',
+                        amount: -100,
+                        description: 'Buy',
+                        external_id: 'tr-1',
+                    },
+                    {
+                        transaction_date: '2026-03-02',
+                        amount: -100,
+                        description: 'Coffee',
+                    },
+                ],
+            },
+        );
+    });
+
+    it('logs only the message when the duplicate check fails, never the rows it sent', async () => {
+        const failure = Object.assign(new Error('Request failed'), {
+            config: { data: '{"description":"Coffee","amount":-100}' },
+        });
+        axiosMock.post.mockRejectedValueOnce(failure);
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        const flags = await transactionSyncService.checkDuplicates('a1', [
+            {
+                transaction_date: '2026-03-02',
+                amount: -100,
+                description: 'Coffee',
+                external_id: 'tr-1',
+            },
+        ]);
+
+        expect(flags).toEqual([false]);
+        expect(warn).toHaveBeenCalledWith(
+            'Duplicate check failed, assuming no duplicates:',
+            'Request failed',
+        );
+        expect(warn.mock.calls.flat()).not.toContain(failure);
+        warn.mockRestore();
+    });
+});

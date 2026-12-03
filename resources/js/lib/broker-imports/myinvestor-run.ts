@@ -1,0 +1,135 @@
+import { ownsBalanceUpdates } from '@/hooks/use-owns-balance-updates';
+import {
+    brokerBank,
+    isBankConnected,
+    noTransactions,
+    resolveBrokerAccount,
+    writeBalanceSeries,
+} from '@/lib/broker-imports/broker-accounts';
+import {
+    type BrokerRunOptions,
+    type BrokerRunResult,
+} from '@/lib/broker-imports/broker-import';
+import {
+    isMyInvestorBank,
+    MYINVESTOR_CASH_NAME,
+    MYINVESTOR_PORTFOLIO_NAME,
+    myInvestorCashBalancePayload,
+    myInvestorCurrency,
+    myInvestorPortfolioPayload,
+    type MyInvestorCashImport,
+    type MyInvestorSecuritiesImport,
+} from '@/lib/broker-imports/myinvestor-import';
+import { importTransactions } from '@/lib/transaction-import';
+
+/**
+ * Brings a MyInvestor current-account file in: makes the savings account
+ * when chosen, the movements as transactions on it (categorised by the
+ * user's rules, each with the id made from what it says), then its balance
+ * for every day. An account connected to the bank already gets both from
+ * the sync, so the file brings it nothing.
+ */
+export async function runMyInvestorCashImport(
+    broker: MyInvestorCashImport,
+    options: BrokerRunOptions,
+): Promise<BrokerRunResult> {
+    const { file, plan, today } = broker;
+    const account = await resolveBrokerAccount(
+        plan.cash,
+        options.accounts,
+        {
+            name: MYINVESTOR_CASH_NAME,
+            type: 'savings',
+            currencyCode: myInvestorCurrency(file),
+            bank: brokerBank(options.banks, options.accounts, isMyInvestorBank),
+        },
+        (created) => options.onAccountCreated?.('cash', created),
+    );
+
+    if (isBankConnected(account)) {
+        return {
+            outcome: noTransactions(),
+            balancesFailed: false,
+            accounts: { cash: account },
+        };
+    }
+
+    const outcome = await importTransactions({
+        account,
+        rows: options.rows,
+        categories: options.categories,
+        accounts: options.accounts,
+        banks: options.banks,
+        automationRules: options.automationRules,
+        onProgress: options.onProgress,
+        writeRowBalances: false,
+    });
+
+    const balancesWritten =
+        outcome.successCount === 0 ||
+        !ownsBalanceUpdates(account) ||
+        (await writeBalanceSeries('myinvestor_cash', [
+            {
+                role: 'cash',
+                account,
+                balances: myInvestorCashBalancePayload(
+                    file,
+                    plan.balanceToday,
+                    today,
+                ),
+            },
+        ]));
+
+    return {
+        outcome,
+        balancesFailed: !balancesWritten,
+        accounts: { cash: account },
+    };
+}
+
+/**
+ * Brings a MyInvestor securities file in. It holds no cash, so it makes no
+ * transactions: only the portfolio account (made when chosen) and its
+ * balance for every day, worth what had been invested and, today, what the
+ * user typed.
+ */
+export async function runMyInvestorSecuritiesImport(
+    broker: MyInvestorSecuritiesImport,
+    options: BrokerRunOptions,
+): Promise<BrokerRunResult> {
+    const { file, plan, today } = broker;
+    const account = await resolveBrokerAccount(
+        plan.portfolio,
+        options.accounts,
+        {
+            name: MYINVESTOR_PORTFOLIO_NAME,
+            type: 'investment',
+            currencyCode: myInvestorCurrency(file),
+            bank: brokerBank(options.banks, options.accounts, isMyInvestorBank),
+        },
+        (created) => options.onAccountCreated?.('portfolio', created),
+    );
+
+    // The plan never picks an account whose balance is not the app's, such
+    // as one connected to a bank (see portfolioAccountOptions). Should one get
+    // through, nothing is sent and the user hears the balances are missing.
+    const balancesWritten =
+        ownsBalanceUpdates(account) &&
+        (await writeBalanceSeries('myinvestor_securities', [
+            {
+                role: 'portfolio',
+                account,
+                balances: myInvestorPortfolioPayload(
+                    file,
+                    plan.currentValue,
+                    today,
+                ),
+            },
+        ]));
+
+    return {
+        outcome: noTransactions(),
+        balancesFailed: !balancesWritten,
+        accounts: { portfolio: account },
+    };
+}

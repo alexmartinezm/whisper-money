@@ -2878,5 +2878,7 @@
     "Connect here anyway": "Connecter ici quand même",
     "Reconnect :bank": "Reconnecter :bank",
     "We'll take you to your bank to renew access.": "Nous vous emmenons à votre banque pour renouveler l'accès.",
-    "Reconnect here anyway": "Reconnecter ici quand même"
+    "Reconnect here anyway": "Reconnecter ici quand même",
+    "The balances could not be imported.": "Les soldes n'ont pas pu être importés.",
+    "The owed amounts could not be imported.": "Les montants dus n'ont pas pu être importés."
 }

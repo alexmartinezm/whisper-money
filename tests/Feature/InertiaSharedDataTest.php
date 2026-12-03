@@ -387,3 +387,13 @@ test('guests never get AI import mapping', function () {
 
     $response->assertInertia(fn (Assert $page) => $page->where('aiImportMappingEnabled', false));
 });
+
+test('shared feature flags no longer carry the broker imports flag', function () {
+    $user = User::factory()->onboarded()->create();
+
+    actingAs($user)->withoutVite()->get(route('dashboard'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('features.cashflow')
+            ->missing('features.brokerImports')
+        );
+});

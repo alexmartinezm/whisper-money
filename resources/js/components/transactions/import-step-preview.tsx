@@ -25,7 +25,7 @@ import { formatDateMedium } from '@/utils/date';
 import { __ } from '@/utils/i18n';
 import axios from 'axios';
 import { ChevronDown } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 
 interface ImportStepPreviewProps {
     transactions: ParsedTransaction[];
@@ -36,6 +36,58 @@ interface ImportStepPreviewProps {
     onSelectionChange: (index: number, selected: boolean) => void;
     onSelectAll: (selected: boolean) => void;
     isImporting: boolean;
+    /** Shown above the rows, e.g. where a broker's accounts will stand. */
+    summary?: ReactNode;
+}
+
+export interface CompactRow {
+    key: string;
+    date: string;
+    description: ReactNode;
+    amountInCents: number;
+    currencyCode: string;
+}
+
+/**
+ * Date, description, amount: the shape of the account's latest transactions
+ * here, and of a broker file's operations shown for reference.
+ */
+export function CompactTransactionTable({
+    rows,
+    locale,
+}: {
+    rows: CompactRow[];
+    locale: string;
+}) {
+    return (
+        <Table>
+            <TableHeader>
+                <TableRow>
+                    <TableHead>{__('Date')}</TableHead>
+                    <TableHead>{__('Description')}</TableHead>
+                    <TableHead className="text-right">{__('Amount')}</TableHead>
+                </TableRow>
+            </TableHeader>
+            <TableBody>
+                {rows.map((row) => (
+                    <TableRow key={row.key}>
+                        <TableCell className="whitespace-nowrap">
+                            {formatDateMedium(row.date, locale)}
+                        </TableCell>
+                        <TableCell className="max-w-[200px] truncate">
+                            {row.description}
+                        </TableCell>
+                        <TableCell className="text-right font-mono">
+                            <AmountDisplay
+                                amountInCents={row.amountInCents}
+                                currencyCode={row.currencyCode}
+                            />
+                        </TableCell>
+                    </TableRow>
+                ))}
+            </TableBody>
+        </Table>
+    );
 }
 
 export function ImportStepPreview({
@@ -47,6 +99,7 @@ export function ImportStepPreview({
     onSelectionChange,
     onSelectAll,
     isImporting,
+    summary,
 }: ImportStepPreviewProps) {
     const locale = useLocale();
     const [existingTransactions, setExistingTransactions] = useState<
@@ -113,6 +166,8 @@ export function ImportStepPreview({
 
     return (
         <div className="flex flex-col gap-6">
+            {summary}
+
             <div className="flex gap-4 rounded-lg border bg-muted/50 p-4">
                 <div className="flex-1">
                     <p className="text-sm text-muted-foreground">
@@ -251,7 +306,10 @@ export function ImportStepPreview({
                                     <TableCell className="text-right font-mono">
                                         <AmountDisplay
                                             amountInCents={transaction.amount}
-                                            currencyCode={currencyCode}
+                                            currencyCode={
+                                                transaction.currency_code ??
+                                                currencyCode
+                                            }
                                         />
                                     </TableCell>
                                     {hasBalances && (
@@ -263,7 +321,10 @@ export function ImportStepPreview({
                                                     amountInCents={
                                                         transaction.balance
                                                     }
-                                                    currencyCode={currencyCode}
+                                                    currencyCode={
+                                                        transaction.currency_code ??
+                                                        currencyCode
+                                                    }
                                                 />
                                             ) : (
                                                 <span className="text-muted-foreground">
@@ -302,44 +363,20 @@ export function ImportStepPreview({
                     </CollapsibleTrigger>
                     <CollapsibleContent>
                         <div className="mt-3 max-h-[250px] overflow-auto rounded-lg border">
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>{__('Date')}</TableHead>
-                                        <TableHead>
-                                            {__('Description')}
-                                        </TableHead>
-                                        <TableHead className="text-right">
-                                            {__('Amount')}
-                                        </TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {existingTransactions.map((tx) => (
-                                        <TableRow key={tx.id}>
-                                            <TableCell className="whitespace-nowrap">
-                                                {formatDateMedium(
-                                                    tx.transaction_date,
-                                                    locale,
-                                                )}
-                                            </TableCell>
-                                            <TableCell className="max-w-[200px] truncate">
-                                                <TransactionDescription
-                                                    text={tx.description}
-                                                />
-                                            </TableCell>
-                                            <TableCell className="text-right font-mono">
-                                                <AmountDisplay
-                                                    amountInCents={tx.amount}
-                                                    currencyCode={
-                                                        tx.currency_code
-                                                    }
-                                                />
-                                            </TableCell>
-                                        </TableRow>
-                                    ))}
-                                </TableBody>
-                            </Table>
+                            <CompactTransactionTable
+                                rows={existingTransactions.map((tx) => ({
+                                    key: tx.id,
+                                    date: tx.transaction_date,
+                                    description: (
+                                        <TransactionDescription
+                                            text={tx.description}
+                                        />
+                                    ),
+                                    amountInCents: tx.amount,
+                                    currencyCode: tx.currency_code,
+                                }))}
+                                locale={locale}
+                            />
                         </div>
                     </CollapsibleContent>
                 </Collapsible>

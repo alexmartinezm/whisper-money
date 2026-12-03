@@ -9,7 +9,9 @@ import {
     screen,
     waitFor,
 } from '@testing-library/react';
+import { AxiosError, type AxiosResponse } from 'axios';
 import { type ReactNode } from 'react';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImportBalancesDrawer } from './import-balances-drawer';
 
@@ -18,15 +20,26 @@ const {
     loadBalanceImportConfig,
     saveBalanceImportConfig,
     mappingProps,
+    axiosPost,
 } = vi.hoisted(() => ({
     fetchColumnSuggestions: vi.fn(),
     loadBalanceImportConfig: vi.fn(),
     saveBalanceImportConfig: vi.fn(),
     mappingProps: vi.fn(),
+    axiosPost: vi.fn(),
 }));
 
 /** The shared `aiImportMappingEnabled` prop: on here, off in this fork by default. */
 const aiMapping = vi.hoisted(() => ({ enabled: true }));
+
+vi.mock('axios', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('axios')>();
+
+    return {
+        ...actual,
+        default: { ...actual.default, post: axiosPost },
+    };
+});
 
 const headers = ['Datum', 'Depotwert', 'Einstand'];
 const rows = [
@@ -49,6 +62,13 @@ vi.mock('@/lib/file-parser', async (importOriginal) => ({
     })),
 }));
 
+// Every picked file is first checked for MyInvestor's orders list, through the
+// same reader; that check has its own tests (import-balances-drawer-broker),
+// and here it would take the parsed file each test queues for the mapping.
+vi.mock('@/lib/broker-imports/myinvestor-orders', () => ({
+    isMyInvestorOrdersFile: vi.fn(async () => false),
+}));
+
 vi.mock('@/lib/ai-import-mapping', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/lib/ai-import-mapping')>()),
     fetchColumnSuggestions,
@@ -60,7 +80,6 @@ vi.mock('@/lib/import-config-storage', () => ({
 }));
 
 vi.mock('@/lib/posthog', () => ({ captureEvent: vi.fn() }));
-vi.mock('@/lib/csrf', () => ({ getCsrfToken: () => 'token' }));
 
 vi.mock('@/components/accounts/synced-balance-notice', () => ({
     SyncedBalanceNotice: () => null,
@@ -150,16 +169,10 @@ async function reachMapping() {
 }
 
 describe('ImportBalancesDrawer with AI column mapping', () => {
-    const fetchMock = vi.fn();
-
     beforeEach(() => {
         vi.clearAllMocks();
         aiMapping.enabled = true;
-        vi.stubGlobal('fetch', fetchMock);
-        fetchMock.mockResolvedValue({
-            ok: true,
-            json: async () => ({ data: { id: 'balance' } }),
-        });
+        axiosPost.mockResolvedValue({ data: { written: rows.length } });
         loadBalanceImportConfig.mockResolvedValue(null);
         fetchColumnSuggestions.mockResolvedValue({
             cached: true,
@@ -174,8 +187,6 @@ describe('ImportBalancesDrawer with AI column mapping', () => {
             },
         });
     });
-
-    afterEach(() => vi.unstubAllGlobals());
 
     it('asks the AI for the balance columns when no stored layout fits', async () => {
         await reachMapping();
@@ -279,19 +290,83 @@ describe('ImportBalancesDrawer with AI column mapping', () => {
         );
     });
 
-    it('leaves no layout behind when every balance failed', async () => {
-        fetchMock.mockResolvedValue({
-            ok: false,
-            json: async () => ({ message: 'No' }),
-        });
+    it('writes every row in one bulk request', async () => {
+        await reachMapping();
+        await screen.findByText('Suggested by AI');
+        fireEvent.click(screen.getByText('leave mapping'));
+        fireEvent.click(await screen.findByText('confirm import'));
+
+        await waitFor(() => expect(toast.success).toHaveBeenCalled());
+        expect(axiosPost).toHaveBeenCalledTimes(1);
+        expect(axiosPost).toHaveBeenCalledWith(
+            '/api/accounts/account-1/balances/bulk',
+            {
+                balances: [
+                    {
+                        balance_date: '2025-01-31',
+                        balance: 1020000,
+                        invested_amount: 900000,
+                    },
+                    {
+                        balance_date: '2025-02-28',
+                        balance: 1065000,
+                        invested_amount: 950000,
+                    },
+                ],
+            },
+        );
+    });
+
+    it('shows why the server refused the import and leaves no layout behind', async () => {
+        axiosPost.mockRejectedValue(
+            new AxiosError('Unprocessable', '422', undefined, undefined, {
+                status: 422,
+                data: {
+                    message: 'The given data was invalid.',
+                    errors: {
+                        'balances.1.balance_date': [
+                            'The balance date is out of range.',
+                        ],
+                    },
+                },
+            } as AxiosResponse),
+        );
 
         await reachMapping();
         fireEvent.click(screen.getByText('leave mapping'));
         fireEvent.click(await screen.findByText('confirm import'));
 
-        await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+        expect(
+            await screen.findByText('Row 2: The balance date is out of range.'),
+        ).toBeInTheDocument();
+        expect(toast.error).toHaveBeenCalledWith(
+            'Row 2: The balance date is out of range.',
+        );
+        expect(toast.success).not.toHaveBeenCalled();
         expect(saveBalanceImportConfig).not.toHaveBeenCalled();
     });
+
+    it.each([
+        new Error('Network Error'),
+        new AxiosError('Server Error', '500', undefined, undefined, {
+            status: 500,
+            data: { message: 'Server Error' },
+        } as AxiosResponse),
+    ])(
+        'falls back to a generic message when the request fails for another reason (%s)',
+        async (failure) => {
+            axiosPost.mockRejectedValue(failure);
+
+            await reachMapping();
+            fireEvent.click(screen.getByText('leave mapping'));
+            fireEvent.click(await screen.findByText('confirm import'));
+
+            expect(
+                await screen.findByText('The balances could not be imported.'),
+            ).toBeInTheDocument();
+            expect(toast.success).not.toHaveBeenCalled();
+        },
+    );
 
     it('keeps a stored layout that fits without asking the AI', async () => {
         loadBalanceImportConfig.mockResolvedValue({
