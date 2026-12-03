@@ -141,6 +141,53 @@ describe('writing it from the dashboard', function () {
         expect(array_keys($widget->fresh()->state))->toBe(['note']);
     });
 
+    it('weighs text as UTF-8, as the SDK does, up to the last byte', function (string $character, int $width) {
+        $widget = rentWidget();
+        $owner = $widget->user;
+        // {"note":"…"} is 11 bytes around the text.
+        $fits = intdiv(WidgetStateSchema::MaxBytes - 11, $width);
+
+        $this->actingAs($owner)
+            ->patchJson(route('widgets.state.update', $widget), ['key' => 'note', 'value' => str_repeat($character, $fits + 1)])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('value');
+
+        $this->actingAs($owner)
+            ->patchJson(route('widgets.state.update', $widget), ['key' => 'note', 'value' => str_repeat($character, $fits)])
+            ->assertOk();
+
+        expect($widget->fresh()->stateValues()['note'])->toBe(str_repeat($character, $fits))
+            ->and(WidgetStateSchema::bytes(['note' => str_repeat($character, $fits)]))->toBeLessThanOrEqual(WidgetStateSchema::MaxBytes)
+            ->and(WidgetStateSchema::bytes(['note' => str_repeat($character, $fits + 1)]))->toBeGreaterThan(WidgetStateSchema::MaxBytes);
+    })->with([
+        'two-byte letters' => ['ñ', 2],
+        'four-byte emoji' => ['🏠', 4],
+        'slashes, unescaped' => ['/', 1],
+    ]);
+
+    it('refuses text that is not UTF-8, which JSON cannot weigh or keep', function (string $key, mixed $value) {
+        $widget = rentWidget();
+
+        expect(fn () => app(WidgetDefinitionService::class)->setState($widget, [$key => $value]))
+            ->toThrow(InvalidWidget::class);
+
+        expect($widget->fresh()->state)->toBeNull()
+            ->and(WidgetStateSchema::bytes([$key => $value]))->toBe(PHP_INT_MAX);
+    })->with([
+        'a string' => ['note', "caf\xE9"],
+        'a list item' => ['skippedMonths', ["\xB1"]],
+        'a record key' => ['expectedRent', ["\xB1" => 1]],
+    ]);
+
+    it('caps the key a write names at the longest a manifest may declare', function () {
+        $widget = rentWidget();
+
+        $this->actingAs($widget->user)
+            ->patchJson(route('widgets.state.update', $widget), ['key' => str_repeat('k', WidgetStateSchema::MaxKeyLength + 1), 'value' => 'x'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('key');
+    });
+
     it('answers the state entry only, never the widget\'s code', function () {
         $widget = rentWidget();
 
@@ -329,6 +376,7 @@ describe('a new manifest', function () {
         'default of another type' => [['a' => ['type' => 'number', 'default' => '1']], 'manifest.state.a.default'],
         'not an identifier' => [['my-key' => ['type' => 'string']], 'manifest.state.my-key'],
         'a reserved name' => [['__proto__' => ['type' => 'string']], 'manifest.state.__proto__'],
+        'a name longer than a write may name' => [[str_repeat('k', WidgetStateSchema::MaxKeyLength + 1) => ['type' => 'string']], 'manifest.state.'.str_repeat('k', WidgetStateSchema::MaxKeyLength + 1)],
         'unknown field' => [['a' => ['type' => 'string', 'min' => 1]], 'manifest.state.a'],
         'defaults too large' => [['a' => ['type' => 'string', 'default' => str_repeat('x', WidgetStateSchema::MaxBytes)]], 'manifest.state'],
         'more keys than a widget keeps' => [array_combine(
@@ -336,6 +384,24 @@ describe('a new manifest', function () {
             array_fill(0, WidgetStateSchema::MaxKeys + 1, ['type' => 'boolean']),
         ), 'manifest.state'],
     ]);
+
+    it('takes a key name as long as a write may name, and the widget writes it', function () {
+        $key = 'k'.str_repeat('e', WidgetStateSchema::MaxKeyLength - 1);
+        $manifest = [
+            'name' => 'Rent',
+            'size' => ['width' => '1/2', 'height' => 'm'],
+            'data' => ['accounts' => ['endpoint' => 'GET /accounts']],
+            'state' => [$key => ['type' => 'string']],
+        ];
+        $owner = User::factory()->onboarded()->create();
+        Feature::for($owner)->activate(CustomDashboards::class);
+
+        $widget = app(WidgetDefinitionService::class)->create($owner, $manifest, 'export default function Widget() { return <div />; }', WidgetOrigin::Mcp);
+
+        $this->actingAs($owner)
+            ->patchJson(route('widgets.state.update', $widget), ['key' => $key, 'value' => 'x'])
+            ->assertOk();
+    });
 
     it('gives every type a default when the manifest declares none', function () {
         $manifest = [

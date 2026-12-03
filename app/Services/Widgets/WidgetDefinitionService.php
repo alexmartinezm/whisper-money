@@ -140,7 +140,7 @@ class WidgetDefinitionService
             }
 
             // Not a change to the widget itself: its updated_at stays.
-            WidgetDefinition::query()->whereKey($locked->id)->update(['state' => json_encode($state, JSON_THROW_ON_ERROR)]);
+            WidgetDefinition::query()->whereKey($locked->id)->update(['state' => WidgetStateSchema::encode($state)]);
         });
 
         return $widget->refresh();

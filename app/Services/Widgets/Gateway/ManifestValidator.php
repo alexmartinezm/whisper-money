@@ -151,7 +151,8 @@ class ManifestValidator
     }
 
     /**
-     * Each state key an identifier, `of` exactly where the type holds items,
+     * Each state key an identifier of up to MaxKeyLength characters (the
+     * longest key a write may name), `of` exactly where the type holds items,
      * and the defaults of the right type and small enough to keep.
      *
      * @param  array<string|int, array{type: string, of?: string, default?: mixed}>  $state
@@ -164,8 +165,8 @@ class ManifestValidator
             $key = (string) $key;
             $field = "state.{$key}";
 
-            if (! $this->isIdentifier($key)) {
-                $validator->errors()->add($field, "The state key \"{$key}\" must be a JavaScript identifier that is not a reserved word, such as \"skippedMonths\".");
+            if (! $this->isIdentifier($key) || strlen($key) > WidgetStateSchema::MaxKeyLength) {
+                $validator->errors()->add($field, "The state key \"{$key}\" must be a JavaScript identifier of up to ".WidgetStateSchema::MaxKeyLength.' characters that is not a reserved word, such as "skippedMonths".');
             }
 
             $holdsItems = in_array($declaration['type'], ['array', 'record'], true);

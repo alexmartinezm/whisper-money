@@ -421,6 +421,51 @@ describe('wm.download', () => {
         );
     });
 
+    it('caps a download at 100,000 rows of 1,000 columns', async () => {
+        const rows = (count: number) =>
+            Array.from({ length: count }, (_, index) => [index]);
+        const columns = (count: number) =>
+            Array.from({ length: count }, (_, index) => index);
+        const record = (count: number) =>
+            Object.fromEntries(columns(count).map((index) => [`c${index}`, 1]));
+        beginWidgetGesture();
+
+        expect(sdk.wm.download('rows', rows(100_001))).toBe(false);
+        expect(sdk.wm.download('columns', [columns(1_001)])).toBe(false);
+        expect(sdk.wm.download('keys', [record(1_001)])).toBe(false);
+        expect(saved).toHaveLength(0);
+
+        expect(sdk.wm.download('rows', rows(100_000))).toBe(true);
+        expect(sdk.wm.download('columns', [columns(1_000)])).toBe(true);
+        expect(sdk.wm.download('keys', [record(1_000)])).toBe(true);
+        expect((await saved[0].text).split('\r\n')).toHaveLength(100_000);
+        expect((await saved[1].text).split(',')).toHaveLength(1_000);
+        expect((await saved[2].text).split('\r\n')[0].split(',')).toHaveLength(
+            1_000,
+        );
+    });
+
+    it('writes a cell three levels deep, and leaves deeper or cyclic cells empty', async () => {
+        const cyclic: Record<string, unknown> = { name: 'loop' };
+        cyclic.self = cyclic;
+        const cyclicList: unknown[] = ['loop'];
+        cyclicList.push(cyclicList);
+        beginWidgetGesture();
+
+        expect(
+            sdk.wm.download('deep', [
+                [
+                    { a: { b: { c: 1 } } },
+                    { a: { b: { c: { d: 1 } } } },
+                    cyclic,
+                    cyclicList,
+                    'kept',
+                ],
+            ]),
+        ).toBe(true);
+        expect(await saved[0].text).toBe('"{""a"":{""b"":{""c"":1}}}",,,,kept');
+    });
+
     it('closes the gesture once the click is over', async () => {
         beginWidgetGesture();
         await new Promise((resolve) => setTimeout(resolve, 0));

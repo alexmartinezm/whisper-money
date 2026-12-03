@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Widgets;
 
+use App\Services\Widgets\WidgetStateSchema;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
@@ -18,7 +19,7 @@ class UpdateWidgetStateRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'key' => ['required', 'string', 'max:64'],
+            'key' => ['required', 'string', 'max:'.WidgetStateSchema::MaxKeyLength],
             'value' => ['present'],
         ];
     }

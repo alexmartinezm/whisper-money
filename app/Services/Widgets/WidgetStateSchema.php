@@ -11,7 +11,8 @@ namespace App\Services\Widgets;
  * A key is a string, a number, a boolean, a list of one of those (`array`)
  * or an object of one of those by string keys (`record`); `of` names the
  * item type of the last two. Nothing nests deeper. All the values together
- * stay under MaxBytes of JSON.
+ * stay under MaxBytes of JSON, weighed as UTF-8 (see bytes()); text that is
+ * not valid UTF-8 is no string a key can hold.
  *
  * @phpstan-type Declaration array{type: string, of?: string, default?: mixed}
  * @phpstan-type StoredState array<string, array{value: mixed, updated_at: string}>
@@ -30,6 +31,16 @@ final readonly class WidgetStateSchema
 
     /** The longest key a `record` value may have. */
     public const int MaxRecordKeyLength = 100;
+
+    /** The longest name a declared state key may have. */
+    public const int MaxKeyLength = 64;
+
+    /**
+     * How the state is written to be weighed: as UTF-8, the way the column
+     * keeps it and the SDK weighs it (JSON.stringify), not with every
+     * non-ASCII character escaped as \uXXXX.
+     */
+    private const int JsonFlags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_LINE_TERMINATORS | JSON_THROW_ON_ERROR;
 
     /**
      * @param  array<string, Declaration>  $declarations
@@ -136,13 +147,29 @@ final readonly class WidgetStateSchema
     }
 
     /**
-     * How much $values weigh together, as JSON.
+     * How much $values weigh together, as UTF-8 JSON. What JSON cannot write
+     * (text that is not UTF-8, an infinite number) weighs more than any state
+     * may, so it is never kept.
      *
      * @param  array<string, mixed>  $values
      */
     public static function bytes(array $values): int
     {
-        return strlen((string) json_encode($values));
+        try {
+            return strlen(self::encode($values));
+        } catch (\JsonException) {
+            return PHP_INT_MAX;
+        }
+    }
+
+    /**
+     * $value as the JSON the column keeps.
+     *
+     * @throws \JsonException
+     */
+    public static function encode(mixed $value): string
+    {
+        return json_encode($value, self::JsonFlags);
     }
 
     /**
@@ -180,7 +207,7 @@ final readonly class WidgetStateSchema
     private static function isOfType(mixed $value, string $type): bool
     {
         return match ($type) {
-            'string' => is_string($value),
+            'string' => is_string($value) && mb_check_encoding($value, 'UTF-8'),
             'number' => is_int($value) || (is_float($value) && is_finite($value)),
             'boolean' => is_bool($value),
             default => false,
@@ -193,9 +220,10 @@ final readonly class WidgetStateSchema
     private static function hasRecordKeys(array $value): bool
     {
         foreach (array_keys($value) as $key) {
-            $length = mb_strlen((string) $key);
+            $key = (string) $key;
+            $length = mb_strlen($key);
 
-            if ($length < 1 || $length > self::MaxRecordKeyLength) {
+            if ($length < 1 || $length > self::MaxRecordKeyLength || ! mb_check_encoding($key, 'UTF-8')) {
                 return false;
             }
         }

@@ -145,7 +145,7 @@ function nextValue(
         typeof update === 'function'
             ? (update as (previous: unknown) => unknown)(deepFreeze(previous))
             : update;
-    const copy = readStateValue(next, previous);
+    const copy = readStateValue(next, previous, key);
 
     if (copy === REFUSED) {
         console.warn(
@@ -169,11 +169,14 @@ function kindOf(previous: unknown): string {
 /**
  * The widget's value read into a new, frozen host value of the same kind as
  * `previous` (a list stays a list, a record a record, a scalar keeps its
- * type), or REFUSED.
+ * type), or REFUSED. It is weighed as the server weighs the state
+ * (WidgetStateSchema::bytes): `{"<key>":<value>}` as UTF-8, so a value the
+ * SDK takes is one the server takes when it is the only key written.
  */
 export function readStateValue(
     value: unknown,
     previous: unknown,
+    key: string = '',
 ): WidgetStateValue | typeof REFUSED {
     const copy = isArray(previous)
         ? readList(value, readScalar, MAX_STATE_ITEMS)
@@ -185,19 +188,42 @@ export function readStateValue(
         return REFUSED;
     }
 
-    return utf8.encode(stringifyJson(copy)).length <= MAX_STATE_BYTES
+    return stateBytes(key, copy) <= MAX_STATE_BYTES
         ? deepFreeze(copy)
         : REFUSED;
 }
+
+/**
+ * What `{ [key]: value }` weighs as JSON in UTF-8: JSON.stringify leaves
+ * non-ASCII characters and slashes as they are, as the server's encoding
+ * does (JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES).
+ */
+export function stateBytes(key: string, value: WidgetStateValue): number {
+    return utf8.encode(`{${stringifyJson(key)}:${stringifyJson(value)}}`)
+        .length;
+}
+
+/**
+ * Text JSON can carry to the server and back: no lone UTF-16 surrogate,
+ * which is no UTF-8 and which the server refuses.
+ */
+function isWellFormedText(text: string): boolean {
+    return !LONE_SURROGATE.test(text);
+}
+
+const LONE_SURROGATE =
+    /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 const readScalar: Reader<WidgetStateScalar> = (value) => {
     if (typeof value === 'number') {
         return isFiniteNumber(value) ? value : REFUSED;
     }
 
-    return typeof value === 'string' || typeof value === 'boolean'
-        ? value
-        : REFUSED;
+    if (typeof value === 'string') {
+        return isWellFormedText(value) ? value : REFUSED;
+    }
+
+    return typeof value === 'boolean' ? value : REFUSED;
 };
 
 function readSameScalar(
@@ -228,7 +254,8 @@ function readRecord(
         if (
             scalar === REFUSED ||
             key.length < 1 ||
-            key.length > MAX_RECORD_KEY_LENGTH
+            key.length > MAX_RECORD_KEY_LENGTH ||
+            !isWellFormedText(key)
         ) {
             return REFUSED;
         }

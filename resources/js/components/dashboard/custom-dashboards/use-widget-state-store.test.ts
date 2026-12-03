@@ -8,8 +8,28 @@ const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }));
 
 vi.mock('sonner', () => ({ toast: { error: toastError } }));
 
+/** The declaration a loaded value implies: lists of strings, records of numbers. */
+function declarationOf(value: unknown): { type: string; of?: string } {
+    if (Array.isArray(value)) {
+        return { type: 'array', of: 'string' };
+    }
+
+    return typeof value === 'object'
+        ? { type: 'record', of: 'number' }
+        : { type: typeof value };
+}
+
 function definitions(
     state: Record<string, unknown>,
+    declarations: Record<
+        string,
+        { type: string; of?: string }
+    > = Object.fromEntries(
+        Object.entries(state).map(([key, value]) => [
+            key,
+            declarationOf(value),
+        ]),
+    ),
 ): Record<string, UserWidgetDefinition> {
     return {
         rent: {
@@ -17,7 +37,10 @@ function definitions(
             name: 'Rent',
             revision: 1,
             js: '',
-            manifest: { size: { width: '1/2', height: 'm' } },
+            manifest: {
+                size: { width: '1/2', height: 'm' },
+                state: declarations,
+            },
             state,
             last_error: null,
             last_error_at: null,
@@ -200,6 +223,50 @@ describe('useWidgetStateStore', () => {
         await waitFor(() =>
             expect(result.current('rent').values.note).toBe('agent'),
         );
+    });
+
+    it('drops a write in flight for a key the new manifest no longer declares, or retyped', async () => {
+        const { pending } = deferredFetch();
+        const { result, rerender } = renderHook(
+            ({ loaded }) => useWidgetStateStore(loaded, true),
+            {
+                initialProps: {
+                    loaded: definitions({ note: '', months: [], paid: false }),
+                },
+            },
+        );
+
+        write(result.current('rent'), 'note', 'typed');
+        write(result.current('rent'), 'months', ['2026-08']);
+        write(result.current('rent'), 'paid', true);
+        await waitFor(() => expect(pending).toHaveLength(3));
+
+        // update_widget meanwhile: note is gone, months now holds numbers,
+        // paid is unchanged.
+        rerender({
+            loaded: definitions(
+                { months: [], paid: false },
+                {
+                    months: { type: 'array', of: 'number' },
+                    paid: { type: 'boolean' },
+                },
+            ),
+        });
+
+        expect(result.current('rent').values).toEqual({
+            months: [],
+            paid: true,
+        });
+
+        // A retyped record keeps the loaded value too.
+        rerender({
+            loaded: definitions(
+                { paid: {} },
+                { paid: { type: 'record', of: 'boolean' } },
+            ),
+        });
+
+        expect(result.current('rent').values).toEqual({ paid: {} });
     });
 
     it('gives no way to write while the dashboard only reads it', () => {

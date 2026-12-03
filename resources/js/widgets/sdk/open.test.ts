@@ -399,6 +399,57 @@ describe('wm.open', () => {
             expect(toJSON).not.toHaveBeenCalled();
             expect(toString).not.toHaveBeenCalled();
         });
+
+        it('never calls toJSON, toString or valueOf on a value under a key it knows', () => {
+            const toJSON = vi.fn(() => ACCOUNT);
+            const toString = vi.fn(() => ACCOUNT);
+            const valueOf = vi.fn(() => ACCOUNT);
+            const printsAsId = () => ({ toJSON, toString, valueOf });
+            // A String object prints as an id too, and is still no string.
+            const boxed = () =>
+                Object.assign(new String(ACCOUNT), {
+                    toJSON,
+                    toString,
+                    valueOf,
+                });
+
+            const destinations: unknown[] = [
+                { account: printsAsId() },
+                { account: boxed() },
+                { budget: printsAsId() },
+                { transactions: { categoryIds: [printsAsId()] } },
+                { transactions: { accountIds: [CATEGORY, boxed()] } },
+                { transactions: { labelIds: [boxed()] } },
+                { transactions: { categoryTypes: [printsAsId()] } },
+                { transactions: { search: printsAsId() } },
+                { transactions: { search: boxed() } },
+                { transactions: { dateFrom: printsAsId() } },
+                { transactions: { creditorName: boxed() } },
+                { newTransaction: { accountId: printsAsId() } },
+                { import: { accountId: boxed() } },
+            ];
+
+            for (const destination of destinations) {
+                expect(resolveDestination(destination)).toEqual({
+                    error: expect.any(String),
+                });
+            }
+
+            // A list of real ids that carries its own toJSON/toString is read
+            // by index: its methods never run either.
+            const ids = Object.assign([CATEGORY], {
+                toJSON,
+                toString,
+                valueOf,
+            });
+
+            expect(urlOf({ transactions: { categoryIds: ids } })).toBe(
+                `/transactions?category_ids[]=${CATEGORY}`,
+            );
+            expect(toJSON).not.toHaveBeenCalled();
+            expect(toString).not.toHaveBeenCalled();
+            expect(valueOf).not.toHaveBeenCalled();
+        });
     });
 
     it.each([

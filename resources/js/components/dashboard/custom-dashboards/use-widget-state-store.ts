@@ -22,6 +22,36 @@ type LocalState = Record<string, Record<string, LocalValue>>;
 
 const NO_STATE: WidgetStateHost = { values: {} };
 
+interface StateDeclaration {
+    type?: unknown;
+    of?: unknown;
+}
+
+/**
+ * Whether a value written on this page still fits the key's declaration in
+ * the widget's current manifest. Every value here is the SDK's plain copy
+ * (sdk/state.ts), never the widget's own object.
+ */
+function fitsDeclaration(value: unknown, declaration: unknown): boolean {
+    const { type, of } = (declaration ?? {}) as StateDeclaration;
+    const isItem = (item: unknown) => typeof item === of;
+
+    if (type === 'array') {
+        return Array.isArray(value) && value.every(isItem);
+    }
+
+    if (type === 'record') {
+        return (
+            typeof value === 'object' &&
+            value !== null &&
+            !Array.isArray(value) &&
+            Object.values(value).every(isItem)
+        );
+    }
+
+    return typeof type === 'string' && typeof value === type;
+}
+
 /**
  * One key to the server. `widgetId` is the host's own (the page's widget
  * definitions), never something the widget chose, and `value` is the SDK's
@@ -94,16 +124,32 @@ export function useWidgetStateStore(
         );
     }, [definitions, commit]);
 
+    // A write still in flight when the manifest changed may be for a key it
+    // no longer declares, or of the type it had: only a local value that
+    // fits a key the current manifest declares is drawn over the loaded one.
     const valuesOf = useCallback(
-        (widgetId: string, from: LocalState): Record<string, unknown> => ({
-            ...definitions?.[widgetId]?.state,
-            ...Object.fromEntries(
-                Object.entries(from[widgetId] ?? {}).map(([key, entry]) => [
-                    key,
-                    entry.value,
-                ]),
-            ),
-        }),
+        (widgetId: string, from: LocalState): Record<string, unknown> => {
+            const definition = definitions?.[widgetId];
+            const loaded: Record<string, unknown> = definition?.state ?? {};
+            const declarations = (definition?.manifest.state ?? {}) as Record<
+                string,
+                unknown
+            >;
+
+            return {
+                ...loaded,
+                ...Object.fromEntries(
+                    Object.entries(from[widgetId] ?? {}).flatMap(
+                        ([key, entry]) =>
+                            Object.hasOwn(loaded, key) &&
+                            Object.hasOwn(declarations, key) &&
+                            fitsDeclaration(entry.value, declarations[key])
+                                ? [[key, entry.value]]
+                                : [],
+                    ),
+                ),
+            };
+        },
         [definitions],
     );
 

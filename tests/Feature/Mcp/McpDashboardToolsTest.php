@@ -191,6 +191,7 @@ describe('widget reference', function () {
             ->and($json['manifest']['state_types'])->toBe(['string', 'number', 'boolean', 'array', 'record'])
             ->and($json['limits']['state_bytes_per_widget'])->toBe(16_384)
             ->and($json['limits']['state_keys_per_widget'])->toBe(20)
+            ->and($json['limits']['state_key_length'])->toBe(64)
             ->and(implode("\n", $json['rules']))->toContain('useWidgetState', 'only from a user action on the widget', 'never writes', 'on the demo account')
             ->and(app(ManifestValidator::class)->validate($example)['state'])->toBe($example['state']);
 

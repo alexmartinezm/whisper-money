@@ -6,6 +6,7 @@ import { beginWidgetGesture, endWidgetGesture } from './gesture';
 import {
     MAX_STATE_BYTES,
     readStateValue,
+    stateBytes,
     useWidgetState,
     type WidgetStateHost,
 } from './state';
@@ -273,6 +274,39 @@ describe('useWidgetState', () => {
         expect(Object.hasOwn(record, '__proto__')).toBe(true);
         expect(record['2026-11']).toBe(950);
         expect(Object.isFrozen(record)).toBe(true);
+    });
+
+    it.each([
+        ['two-byte letters', 'ñ', 2],
+        ['four-byte emoji', '🏠', 4],
+        ['slashes, unescaped', '/', 1],
+    ])(
+        'weighs %s as UTF-8 under the key, as the server does, to the last byte',
+        (_name, character, width) => {
+            // {"note":"…"} is 11 bytes around the text, as WidgetStateTest counts it.
+            const fits = Math.floor((MAX_STATE_BYTES - 11) / width);
+
+            expect(readStateValue(character.repeat(fits), '', 'note')).toBe(
+                character.repeat(fits),
+            );
+            expect(stateBytes('note', character.repeat(fits))).toBe(
+                11 + fits * width,
+            );
+            expect(readStateValue(character.repeat(fits + 1), '', 'note')).toBe(
+                REFUSED,
+            );
+            // 'ñ'.repeat(3000) weighed 18,000 bytes escaped as ñ: it fits.
+            expect(readStateValue('ñ'.repeat(3000), '', 'note')).not.toBe(
+                REFUSED,
+            );
+        },
+    );
+
+    it('refuses text with a lone surrogate, which is no UTF-8 the server keeps', () => {
+        expect(readStateValue('a\uD800', '')).toBe(REFUSED);
+        expect(readStateValue(['\uDC00b'], [])).toBe(REFUSED);
+        expect(readStateValue({ '\uD800': 1 }, {})).toBe(REFUSED);
+        expect(readStateValue('🏠', '')).toBe('🏠');
     });
 
     it('never runs code of a key that is not a string', () => {
