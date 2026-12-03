@@ -1,3 +1,4 @@
+import { accountLabel } from '@/lib/forecast/format';
 import {
     type ForecastAnnualSuggestion,
     type ForecastSuggestion,
@@ -286,10 +287,10 @@ export function suggestionDetail(
 
     if (suggestion.kind === 'transfer') {
         parts.push(
-            `${suggestion.accountName ?? ''} → ${suggestion.destinationAccountName ?? __('another account')}`,
+            `${suggestion.accountName === null ? '' : accountLabel(suggestion.accountName)} → ${suggestion.destinationAccountName === null ? __('another account') : accountLabel(suggestion.destinationAccountName)}`,
         );
-    } else if (suggestion.accountName) {
-        parts.push(suggestion.accountName);
+    } else if (suggestion.accountName !== null) {
+        parts.push(accountLabel(suggestion.accountName));
     }
 
     if (isVariable(suggestion)) {

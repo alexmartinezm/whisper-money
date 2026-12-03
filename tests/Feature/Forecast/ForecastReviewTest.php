@@ -15,6 +15,7 @@ use App\Models\ForecastItem;
 use App\Models\ForecastMatch;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\Forecast\ForecastCalendar;
 use App\Services\Forecast\ForecastMatcher;
 use App\Services\Forecast\ForecastPlanBuilder;
 use App\Services\Forecast\ForecastReviewPresenter;
@@ -456,5 +457,85 @@ describe('the count of new suggestions', function () {
         $this->artisan('forecast:refresh')->assertSuccessful();
 
         expect(Cache::get("forecast:new-suggestions:{$this->user->id}:{$this->spaceId}"))->toBe(4);
+    });
+});
+
+/*
+ * Upstream has no data encrypted on the device; this instance may (sync
+ * adaptation). A charge whose description is still encrypted
+ * (`description_iv`) is read as having none, so its suggestion has an empty
+ * name and is recognised by amount and day; an account whose name is still
+ * encrypted (`name_iv`) is sent with an empty name. The review labels both,
+ * and confirming stores nothing derived from the ciphertext.
+ */
+describe('data encrypted on the device (sync adaptation)', function () {
+    /**
+     * A gym charged on the 20th for the last 12 months, each description
+     * encrypted with its own IV, so each ciphertext differs.
+     *
+     * @return list<Transaction>
+     */
+    function reviewEncryptedGym(Account $account): array
+    {
+        $charges = [];
+
+        for ($month = 0; $month < 12; $month++) {
+            $date = ForecastCalendar::addMonths('2025-11-20', $month);
+            $charges[] = forecastCharge($account, $date, -4500, "U2FsdGVkX1+cipherGym{$month}==", attributes: ['description_iv' => "iv-gym-{$month}", 'creditor_name' => null]);
+        }
+
+        return $charges;
+    }
+
+    it('sends no ciphertext: an encrypted charge has no name and an encrypted account an empty one', function () {
+        $this->checking->update(['name' => 'U2FsdGVkX1+cipherChecking==', 'name_iv' => 'iv-checking', 'encrypted' => true]);
+        reviewEncryptedGym($this->checking);
+
+        $review = reviewData($this->user);
+        $gym = collect($review['recurring'])->firstWhere('amount', -4500);
+
+        expect($gym)->not->toBeNull()
+            ->and($gym['name'])->toBe('')
+            ->and($gym['mergeable'])->toBeFalse()
+            ->and($gym['accountName'])->toBe('')
+            ->and(collect($review['accounts'])->firstWhere('id', $this->checking->id)['name'])->toBe('')
+            ->and(json_encode($review))->not->toContain('cipher');
+    });
+
+    it('sends an empty name for the other side of a transfer to an account with an encrypted name', function () {
+        $this->savings->update(['name' => 'U2FsdGVkX1+cipherSavings==', 'name_iv' => 'iv-savings', 'encrypted' => true]);
+        $transfers = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Transfer]);
+        forecastMonthlyCharges($this->checking, '2025-12-03', 12, -20000, 'TRASPASO AHORRO', $transfers);
+        forecastMonthlyCharges($this->savings, '2025-12-03', 12, 20000, 'TRASPASO AHORRO', $transfers);
+
+        $review = reviewData($this->user);
+        $transfer = collect($review['recurring'])->first(fn (array $suggestion): bool => $suggestion['kind'] === 'transfer' && $suggestion['accountId'] === $this->checking->id);
+
+        expect($transfer['destinationAccountId'])->toBe($this->savings->id)
+            ->and($transfer['destinationAccountName'])->toBe('')
+            ->and(json_encode($review))->not->toContain('cipher');
+    });
+
+    it('confirms an encrypted charge as a line with no name and no recognition rule, labelled on the page', function () {
+        reviewEncryptedGym($this->checking);
+        $gym = collect(reviewData($this->user)['recurring'])->firstWhere('amount', -4500);
+
+        // The review sends the name back as it got it: empty.
+        postReview($this->user, ['lines' => [['keys' => [$gym['key']], 'name' => '']]])->assertSessionHasNoErrors();
+
+        $line = ForecastItem::query()->sole();
+
+        expect($line->name)->toBe('')
+            ->and($line->match_rules_json)->toBeNull()
+            ->and($line->fingerprint)->toBe("~{$this->checking->id}:out:20")
+            ->and($line->matches()->count())->toBe(12)
+            ->and(json_encode($line->getAttributes()))->not->toContain('cipher');
+
+        $this->user->update(['locale' => 'en']);
+        $props = $this->actingAs($this->user)->get(route('forecast.index', ['account' => $this->checking->id]))->viewData('page')['props'];
+        $row = collect($props['forecast']['plan']['expenses'])->flatMap(fn (array $group): array => $group['items'])->firstWhere('id', $line->id);
+
+        expect($row['name'])->toBe('Unnamed line')
+            ->and(json_encode($props['forecast']))->not->toContain('cipher');
     });
 });

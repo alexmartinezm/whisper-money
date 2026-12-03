@@ -494,3 +494,119 @@ describe('step 2 of the review', () => {
         router.post.mockReset();
     });
 });
+
+/*
+ * Upstream has no data encrypted on the device; this instance may (sync
+ * adaptation). The server sends an empty name for a suggestion detected from
+ * charges whose description is still encrypted, and for an account whose name
+ * is: the review labels them, and sends back the empty name, not the label.
+ */
+describe('data encrypted on the device (sync adaptation)', () => {
+    const encrypted: ForecastReview = {
+        ...review,
+        recurring: [
+            suggestion({
+                key: 'recurring|vault|~vault:out:20',
+                mergeable: false,
+                name: '',
+                accountId: 'vault',
+                accountName: '',
+                anchorDay: 20,
+                amount: -4500,
+                amountTolerance: 450,
+            }),
+            suggestion({
+                key: 'to-vault',
+                kind: 'transfer',
+                name: 'TRASPASO',
+                amount: -50000,
+                destinationAccountId: 'vault',
+                destinationAccountName: '',
+            }),
+        ],
+        annual: [{ ...insurance, name: '', accountName: '' }],
+        accounts: [
+            { id: 'checking', name: 'Checking', currencyCode: 'EUR' },
+            { id: 'vault', name: '', currencyCode: 'EUR' },
+        ],
+    };
+
+    it('labels a suggestion and an account without a readable name', () => {
+        renderDialog({ review: encrypted });
+
+        const [unnamed, transfer] = rows();
+
+        expect(
+            within(unnamed).getByRole('button', { name: 'Unnamed line' }),
+        ).toBeInTheDocument();
+        expect(
+            within(unnamed).getByText(
+                'Monthly · day 20 · Encrypted account · 12 of 12 months',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            within(unnamed).getByRole('button', {
+                name: 'More options for Unnamed line',
+            }),
+        ).toBeInTheDocument();
+        expect(
+            within(transfer).getByText(
+                'Monthly · day 1 · Checking → Encrypted account · 12 of 12 months',
+            ),
+        ).toBeInTheDocument();
+    });
+
+    it('labels a yearly suggestion and the accounts a payment can go to', () => {
+        renderDialog({ review: encrypted, initialStep: 2 });
+
+        const row = document.querySelector(
+            '[data-test="forecast-review-annual-suggestion"]',
+        ) as HTMLElement;
+
+        expect(row).toHaveTextContent('Unnamed line');
+        expect(row).toHaveTextContent(
+            '€612 in April 2025 and €640 in April 2026 · Encrypted account',
+        );
+    });
+
+    it('sends the empty name back, never the label', () => {
+        renderDialog({ review: encrypted, initialStep: 2 });
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Add yearly payment' }),
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'I have no more' }));
+
+        expect(postedAnswers().lines).toEqual([
+            {
+                keys: ['annual|checking|car insurance'],
+                name: '',
+                destinationAccountId: null,
+            },
+        ]);
+        router.post.mockReset();
+    });
+
+    it('keeps the empty name of a ticked recurring suggestion', () => {
+        renderDialog({ review: encrypted });
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Next: yearly payments' }),
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'I have no more' }));
+
+        expect(postedAnswers().lines).toEqual([
+            {
+                keys: ['recurring|vault|~vault:out:20'],
+                name: '',
+                destinationAccountId: null,
+            },
+            {
+                keys: ['to-vault'],
+                name: 'TRASPASO',
+                destinationAccountId: null,
+            },
+        ]);
+        router.post.mockReset();
+    });
+});

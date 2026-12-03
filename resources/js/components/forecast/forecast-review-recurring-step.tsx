@@ -27,6 +27,7 @@ import {
 } from '@/components/ui/select';
 import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
+import { accountLabel, lineLabel } from '@/lib/forecast/format';
 import {
     canMerge,
     draftAmount,
@@ -236,7 +237,7 @@ function SuggestionRow({
         draft.keys.length > 1
             ? __('Combines :names', {
                   names: draft.keys
-                      .map((key) => suggestions[key].name)
+                      .map((key) => lineLabel(suggestions[key].name))
                       .join(', '),
               })
             : suggestionDetail(suggestion, locale, (value) =>
@@ -254,7 +255,7 @@ function SuggestionRow({
                     onCheckedChange={(checked) =>
                         onChange({ selected: checked === true })
                     }
-                    aria-label={draft.name}
+                    aria-label={lineLabel(draft.name)}
                 />
                 <div className="flex min-w-0 flex-col gap-0.5">
                     {renaming ? (
@@ -290,7 +291,7 @@ function SuggestionRow({
                             onClick={() => setRenaming(true)}
                             title={__('Rename')}
                         >
-                            {draft.name}
+                            {lineLabel(draft.name)}
                         </button>
                     )}
                     <label
@@ -331,7 +332,7 @@ function SuggestionRow({
                                             key={account.id}
                                             value={account.id}
                                         >
-                                            {account.name}
+                                            {accountLabel(account.name)}
                                         </SelectItem>
                                     ))}
                             </SelectContent>
@@ -392,7 +393,7 @@ function RowMenu({
                     size="icon"
                     className="col-start-3 row-start-2 size-8 justify-self-end sm:col-start-auto sm:row-start-auto"
                     aria-label={__('More options for :name', {
-                        name: draft.name,
+                        name: lineLabel(draft.name),
                     })}
                 >
                     <MoreHorizontal className="size-4" />
@@ -413,7 +414,7 @@ function RowMenu({
                                     key={target.id}
                                     onSelect={() => onMerge(target.id)}
                                 >
-                                    {target.name}
+                                    {lineLabel(target.name)}
                                 </DropdownMenuItem>
                             ))}
                         </DropdownMenuSubContent>

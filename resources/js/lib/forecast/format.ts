@@ -33,6 +33,15 @@ export function accountLabel(name: string): string {
     return name !== '' ? name : __('Encrypted account');
 }
 
+/**
+ * A line's or a suggestion's name as the page shows it: one detected from
+ * charges whose description is still encrypted on the owner's device has
+ * none (sync adaptation; the server never sends the ciphertext).
+ */
+export function lineLabel(name: string): string {
+    return name.trim() !== '' ? name : __('Unnamed line');
+}
+
 /** The day of a `YYYY-MM-DD` date, as a number. */
 export function dayOf(date: string): number {
     return Number(date.slice(8, 10));

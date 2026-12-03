@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/select';
 import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
+import { accountLabel, lineLabel } from '@/lib/forecast/format';
 import {
     annualEvidence,
     type ManualPaymentDraft,
@@ -271,9 +272,16 @@ function AnnualSuggestionRow({
             data-test="forecast-review-annual-suggestion"
         >
             <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-sm font-medium">{suggestion.name}</span>
+                <span className="text-sm font-medium">
+                    {lineLabel(suggestion.name)}
+                </span>
                 <span className="text-xs text-muted-foreground">
-                    {[evidence, suggestion.accountName]
+                    {[
+                        evidence,
+                        suggestion.accountName === null
+                            ? null
+                            : accountLabel(suggestion.accountName),
+                    ]
                         .filter(Boolean)
                         .join(' · ')}
                 </span>
@@ -432,7 +440,7 @@ function ManualPaymentRow({
                     <SelectContent>
                         {accounts.map((option) => (
                             <SelectItem key={option.id} value={option.id}>
-                                {option.name}
+                                {accountLabel(option.name)}
                             </SelectItem>
                         ))}
                     </SelectContent>
