@@ -2,7 +2,6 @@
 
 namespace App\Http\Requests\Forecast;
 
-use App\Http\Requests\Concerns\ValidatesUserOwnedResources;
 use App\Http\Requests\Forecast\Concerns\ScopesForecastEdits;
 use App\Services\Forecast\ForecastCalendar;
 use Illuminate\Foundation\Http\FormRequest;
@@ -16,7 +15,7 @@ use Illuminate\Validation\Validator;
  */
 class StoreForecastEstimateRequest extends FormRequest
 {
-    use ScopesForecastEdits, ValidatesUserOwnedResources;
+    use ScopesForecastEdits;
 
     public function authorize(): bool
     {
@@ -30,7 +29,7 @@ class StoreForecastEstimateRequest extends FormRequest
     {
         return [
             'account_id' => ['required', 'string', $this->includedAccount()],
-            'category_id' => ['nullable', 'string', $this->userOwned('categories')->whereNull('parent_id')],
+            'category_id' => ['nullable', 'string', $this->categoryInSpace()->whereNull('parent_id')],
             'month' => ['required', 'date_format:Y-m'],
             'amount' => ['required', 'integer', 'min:0', 'max:'.self::MAX_AMOUNT],
             'scope' => ['required', Rule::in(['month', 'from_here'])],

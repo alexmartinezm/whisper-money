@@ -3,7 +3,6 @@
 namespace App\Http\Requests\Forecast;
 
 use App\Enums\ForecastFrequency;
-use App\Http\Requests\Concerns\ValidatesUserOwnedResources;
 use App\Http\Requests\Forecast\Concerns\ScopesForecastEdits;
 use App\Models\Account;
 use App\Services\Forecast\Data\NewForecastLine;
@@ -18,7 +17,7 @@ use Illuminate\Validation\Validator;
  */
 class StoreForecastItemRequest extends FormRequest
 {
-    use ScopesForecastEdits, ValidatesUserOwnedResources;
+    use ScopesForecastEdits;
 
     public function authorize(): bool
     {
@@ -36,7 +35,7 @@ class StoreForecastItemRequest extends FormRequest
             'account_id' => ['required', 'string', $this->includedAccount()],
             'destination_account_id' => ['nullable', 'string', 'prohibited_unless:type,transfer', 'different:account_id', $this->includedAccount()],
             'destination_external' => ['boolean'],
-            'category_id' => ['nullable', 'string', 'prohibited_if:type,transfer', $this->userOwned('categories')],
+            'category_id' => ['nullable', 'string', 'prohibited_if:type,transfer', $this->categoryInSpace()],
             'amount' => ['required', 'integer', 'min:1', 'max:'.self::MAX_AMOUNT],
             'date' => ['required', 'date_format:Y-m-d'],
             'frequency' => ['required', Rule::enum(ForecastFrequency::class)],
