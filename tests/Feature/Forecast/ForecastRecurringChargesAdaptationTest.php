@@ -7,9 +7,13 @@ use App\Models\Account;
 use App\Models\AccountBalance;
 use App\Models\ForecastEstimateAdjustment;
 use App\Models\ForecastRecurringDrop;
+use App\Models\ForecastRecurringKind;
 use App\Models\User;
+use App\Services\Ai\AiCategorizationGate;
 use App\Services\Forecast\Data\RecurringCharge;
 use App\Services\Forecast\RecurringCharges;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Http;
 use Inertia\Testing\AssertableInertia;
 use Laravel\Pennant\Feature;
 
@@ -120,3 +124,39 @@ it('sends the panel the owner\'s today, which tells a late charge, at a moment w
     // Not late for the owner, already for UTC.
     'Los Angeles, still 2 December there' => ['America/Los_Angeles', '2026-12-03 07:30:00', '2026-12-02'],
 ]);
+
+/*
+ * Upstream #1453 sends the charges nobody classified yet (name, amount,
+ * frequency, category) to TypeSafe AI's Jev from the Transactions page. The
+ * fork does not take that: a user the AI could work for (the switch on, AI
+ * consent given, and every plan is Pro here) opens the panel with every
+ * charge unclassified, and nothing is queued, nothing leaves over HTTP and
+ * nothing is stored. Bringing the classifier back fails this test.
+ */
+it('classifies no charge on its own: the panel queues no job and sends no request', function () {
+    $this->travelTo('2026-11-26 12:00:00');
+    config(['ai_categorization.enabled' => true]);
+    $user = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
+    $user->recordAiConsent();
+    Feature::for($user)->activate([Forecast::class, RecurringChargesInTransactions::class]);
+    recurringChargesHistory($user);
+    // Only what opening the page does is watched, not booking the history.
+    Bus::fake();
+    Http::fake();
+
+    expect(app(AiCategorizationGate::class)->allows($user))->toBeTrue();
+
+    $this->actingAs($user)->get(route('transactions.index'))->assertInertia(fn (AssertableInertia $page) => $page
+        ->loadDeferredProps('recurring-charges', fn (AssertableInertia $reload) => $reload
+            ->has('recurringCharges.charges', 3)
+            ->where('recurringCharges.charges.0.kind', null)
+            ->where('recurringCharges.charges.0.kindSource', null)
+            ->where('recurringCharges.charges.2.kindSource', null)));
+
+    Bus::assertNothingDispatched();
+    Http::assertNothingSent();
+    expect(ForecastRecurringKind::query()->count())->toBe(0)
+        ->and(class_exists('App\\Jobs\\ClassifyRecurringChargesJob'))->toBeFalse()
+        ->and(class_exists('App\\Services\\Ai\\RecurringChargeKindClassifier'))->toBeFalse()
+        ->and(config('ai_categorization.recurring_kind_confidence'))->toBeNull();
+});
