@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\SavedFilter;
+use Pest\Browser\Execution;
 use Tests\Support\TransactionsPageFixture;
 
 use function Pest\Laravel\actingAs;
@@ -238,7 +239,11 @@ it('saves the current filters as a view, applies it after a reload, updates and 
         ->click('button:has-text("Delete")')
         ->assertNoJavascriptErrors();
 
-    expect(SavedFilter::query()->where('user_id', $this->fixture->user->id)->exists())->toBeFalse();
+    // The delete is optimistic: the list updates before the request lands, so
+    // wait for the row to go instead of reading the database straight away.
+    Execution::instance()->waitForExpectation(
+        fn () => expect(SavedFilter::query()->where('user_id', $this->fixture->user->id)->exists())->toBeFalse(),
+    );
 });
 
 it('keeps the page actions in the header on desktop', function () {
