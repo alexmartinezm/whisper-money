@@ -3,6 +3,7 @@
 namespace App\Services\Forecast;
 
 use App\Models\ForecastExcludedTransaction;
+use App\Models\ForecastItem;
 use App\Models\ForecastMatch;
 use App\Models\Transaction;
 use App\Models\User;
@@ -46,11 +47,64 @@ class ForecastHistory
     {
         return $this->query($user, $spaceId, $from, $to, $accountIds)
             ->whereNotIn('transactions.id', ForecastMatch::query()->select('transaction_id'))
-            ->whereNotIn('transactions.id', ForecastExcludedTransaction::query()->select('transaction_id'))
-            ->where(fn (Builder $query) => $query
-                ->whereNull('transactions.split_parent_id')
-                ->orWhereNotIn('transactions.split_parent_id', ForecastExcludedTransaction::query()->select('transaction_id')))
+            ->where(fn (Builder $query) => $this->withoutOneOffs($query))
             ->get();
+    }
+
+    /**
+     * Like transactions(), leaving out what the category estimates must not
+     * count: what paid a line the forecast still projects (it is planned on
+     * its own) and what the user marked a one-off. What paid a detected
+     * recurring line counts, since those lines no longer project. The parts
+     * of a charge marked a one-off are left out with it, as in
+     * unplannedTransactions() (sync adaptation).
+     *
+     * @param  list<string>|null  $accountIds  Null reads every account.
+     * @return Collection<int, Transaction>
+     */
+    public function estimableTransactions(User $user, string $spaceId, string $from, string $to, ?array $accountIds = null): Collection
+    {
+        return $this->query($user, $spaceId, $from, $to, $accountIds)
+            ->whereNotIn('transactions.id', ForecastMatch::query()
+                ->whereIn('forecast_item_id', ForecastItem::query()->where('user_id', $user->id)->projecting()->select('id'))
+                ->select('transaction_id'))
+            ->where(fn (Builder $query) => $this->withoutOneOffs($query))
+            ->get();
+    }
+
+    /**
+     * Leaves out what the user marked a one-off and, once that charge is
+     * split, its parts (sync adaptation).
+     *
+     * @param  Builder<Transaction>  $query
+     * @return Builder<Transaction>
+     */
+    private function withoutOneOffs(Builder $query): Builder
+    {
+        return $query
+            ->whereNotIn('transactions.id', ForecastExcludedTransaction::query()->select('transaction_id'))
+            ->where(fn (Builder $parts) => $parts
+                ->whereNull('transactions.split_parent_id')
+                ->orWhereNotIn('transactions.split_parent_id', ForecastExcludedTransaction::query()->select('transaction_id')));
+    }
+
+    /**
+     * The date of each account's first transaction of the user, whatever
+     * the space; accounts without any are left out.
+     *
+     * @param  list<string>  $accountIds
+     * @return array<string, string> `Y-m-d` by account id.
+     */
+    public function firstTransactionDates(User $user, array $accountIds): array
+    {
+        return Transaction::query()
+            ->where('user_id', $user->id)
+            ->whereIn('account_id', $accountIds)
+            ->groupBy('account_id')
+            ->selectRaw('account_id, min(transaction_date) as first_date')
+            ->pluck('first_date', 'account_id')
+            ->map(fn (mixed $date): string => substr((string) $date, 0, 10))
+            ->all();
     }
 
     /**

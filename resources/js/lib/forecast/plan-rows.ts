@@ -1,3 +1,4 @@
+import { type MonthlyEstimateKind } from '@/lib/forecast/types';
 import {
     type ForecastEstimate,
     type ForecastGroup,
@@ -5,13 +6,29 @@ import {
     type ForecastPlan,
     type ForecastTransferSuggestion,
 } from '@/types/forecast';
+import { __ } from '@/utils/i18n';
+
+/** A group's name: its category's, or "Other income" / "Other spending". */
+export function groupName(
+    group: Pick<ForecastGroup, 'name' | 'section'>,
+): string {
+    if (group.name !== null) {
+        return group.name;
+    }
+
+    return group.section === 'income'
+        ? __('Other income')
+        : __('Other spending');
+}
 
 /**
  * The rows of the forecast plan table, as a tree TanStack Table expands
- * through `subRows`: a section heading, then each parent category with its
- * concrete lines, its estimated rest and the "add something concrete" link
- * under it, then the transfers (and the one the warning suggests), and the
- * minimum and closing balance rows.
+ * through `subRows`: the income section, then the expenses one, each with
+ * a row per parent category ("Other income" / "Other spending" last), then
+ * the transfers (and the one the warning suggests), and the minimum and
+ * closing balance rows. A category is one figure a month, its estimate;
+ * only one that holds lines the user added (a yearly payment, a one-off)
+ * opens, into those lines and its estimate.
  */
 export type PlanSection = 'income' | 'expenses' | 'transfers';
 
@@ -29,12 +46,6 @@ export type PlanRow =
           type: 'estimate';
           id: string;
           estimate: ForecastEstimate;
-          group: ForecastGroup;
-      }
-    | {
-          type: 'add';
-          id: string;
-          section: 'income' | 'expenses';
           group: ForecastGroup;
       }
     | {
@@ -56,6 +67,11 @@ export function groupId(section: 'income' | 'expenses', key: string): string {
     return `group:${section}:${key}`;
 }
 
+/** Whether a category opens: only into the lines the user added to it. */
+export function opensIntoLines(group: Pick<ForecastGroup, 'items'>): boolean {
+    return group.items.length > 0;
+}
+
 function groupRow(
     group: ForecastGroup,
     section: 'income' | 'expenses',
@@ -66,7 +82,7 @@ function groupRow(
         line,
     }));
 
-    if (group.estimate) {
+    if (group.estimate && opensIntoLines(group)) {
         subRows.push({
             type: 'estimate',
             id: `estimate:${group.key}`,
@@ -74,8 +90,6 @@ function groupRow(
             group,
         });
     }
-
-    subRows.push({ type: 'add', id: `add:${group.key}`, section, group });
 
     return {
         type: 'group',
@@ -156,20 +170,25 @@ export function groupCurrentTotal(group: ForecastGroup): GroupCurrentTotal {
         0,
     );
 
+    const spent = group.estimate?.current?.spent ?? 0;
+
     return {
-        real: lines - (group.estimate?.current?.spent ?? 0),
+        real: lines + (group.estimate?.kind === 'income' ? spent : -spent),
         pending: group.items.some((line) => line.current.status === 'pending'),
     };
 }
 
-/** The ids of every expandable row of the plan. */
+/** The ids of every row of the plan that opens. */
 export function groupRowIds(rows: PlanRow[]): string[] {
-    return rows.filter((row) => row.type === 'group').map((row) => row.id);
+    return rows
+        .filter((row) => row.type === 'group' && row.subRows.length > 0)
+        .map((row) => row.id);
 }
 
 /**
- * The groups open on the first render: those holding a line that is not
- * monthly in the problem month, which is what explains the dip.
+ * The groups open on the first render: those holding a line that does not
+ * come every week or month in the problem month, which is what explains the
+ * dip, as app/Services/Forecast/ForecastAlertCauses.php names it.
  */
 export function initiallyExpandedGroups(
     plan: ForecastPlan,
@@ -182,6 +201,7 @@ export function initiallyExpandedGroups(
     const opens = (group: ForecastGroup) =>
         group.items.some(
             (line) =>
+                line.kind !== 'weekly' &&
                 line.kind !== 'monthly' &&
                 line.amounts[alertMonth] !== undefined,
         );
@@ -189,4 +209,19 @@ export function initiallyExpandedGroups(
     return (['income', 'expenses'] as const).flatMap((section) =>
         plan[section].filter(opens).map((group) => groupId(section, group.key)),
     );
+}
+
+/**
+ * How far a category's figure may land from its estimate: 40% of a spend,
+ * 10% of an income, as the projection's band (lib/forecast/project.ts).
+ */
+export function estimateBand(
+    kind: MonthlyEstimateKind,
+    amount: number,
+): number {
+    const magnitude = Math.abs(amount);
+
+    return kind === 'income'
+        ? Math.floor(magnitude / 10)
+        : Math.floor((magnitude * 2) / 5);
 }

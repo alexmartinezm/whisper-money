@@ -12,6 +12,8 @@ import {
     type ForecastFrequency,
     type ForecastItemVersion,
     type ForecastOccurrence,
+    type MonthlyEstimate,
+    type MonthlyEstimateKind,
     type ProjectedMonth,
     type ProjectionInput,
 } from '@/lib/forecast/types';
@@ -228,26 +230,53 @@ export function withLine(
     };
 }
 
-/** The input with the estimated spend of an account moved by `deltas` (by month). */
+/** Which estimate of the projection input a category's edit moves. */
+export interface EstimateTarget {
+    accountId: string;
+    categoryId: string | null;
+    kind: MonthlyEstimateKind;
+}
+
+/**
+ * Whether a group's estimate is income or spend: its section's side, which
+ * the adjustment stores, so "Other income" and "Other spending" stay apart
+ * though neither has a category.
+ */
+export function estimateKind(
+    group: Pick<ForecastGroup, 'section'>,
+): MonthlyEstimateKind {
+    return group.section === 'income' ? 'income' : 'expense';
+}
+
+/** The input with one category's estimate on an account moved by `deltas` (by month). */
 export function withEstimateDeltas(
     input: ProjectionInput,
-    accountId: string,
+    target: EstimateTarget,
     deltas: Record<string, number>,
 ): ProjectionInput {
     const estimates = [...(input.estimates ?? [])];
+    const isTarget = (estimate: MonthlyEstimate, month: string) =>
+        estimate.accountId === target.accountId &&
+        estimate.month === month &&
+        (estimate.kind ?? 'expense') === target.kind &&
+        (estimate.categoryId ?? null) === target.categoryId;
 
     for (const [month, delta] of Object.entries(deltas)) {
-        const index = estimates.findIndex(
-            (estimate) =>
-                estimate.accountId === accountId && estimate.month === month,
+        const index = estimates.findIndex((estimate) =>
+            isTarget(estimate, month),
         );
-        const current = index === -1 ? 0 : estimates[index].amount;
-        const next = { accountId, month, amount: Math.max(current + delta, 0) };
 
         if (index === -1) {
-            estimates.push(next);
+            estimates.push({
+                ...target,
+                month,
+                amount: Math.max(delta, 0),
+            });
         } else {
-            estimates[index] = next;
+            estimates[index] = {
+                ...estimates[index],
+                amount: Math.max(estimates[index].amount + delta, 0),
+            };
         }
     }
 
@@ -255,8 +284,8 @@ export function withEstimateDeltas(
 }
 
 /**
- * How much the estimated rest of a group changes in each month an
- * adjustment covers: what is left to spend in the month in progress, the
+ * How much the estimate of a group changes in each month an adjustment
+ * covers: what is left to spend (or receive) in the month in progress, the
  * whole figure in the months after it.
  */
 export function estimateDeltas(
@@ -278,7 +307,8 @@ export function estimateDeltas(
             deltas[candidate] =
                 Math.max(amount - spent, 0) - (estimate?.current?.left ?? 0);
         } else {
-            deltas[candidate] = amount + (estimate?.amounts[candidate] ?? 0);
+            deltas[candidate] =
+                amount - Math.abs(estimate?.amounts[candidate] ?? 0);
         }
     }
 
@@ -373,11 +403,16 @@ export function alertThreshold(
     type: string,
     minimumBalance: number | null,
 ): number | null {
-    if (minimumBalance !== null) {
-        return minimumBalance;
+    if (!isLiquidAccount(type)) {
+        return null;
     }
 
-    return type === 'credit_card' || type === 'loan' ? null : 0;
+    return minimumBalance ?? 0;
+}
+
+/** Mirrors ForecastAccounts::isLiquid(): the accounts that warn and lend. */
+export function isLiquidAccount(type: string): boolean {
+    return type === 'checking' || type === 'savings';
 }
 
 function lineAmounts(
@@ -502,41 +537,49 @@ export function impactOn(
     );
 }
 
-/** The plan with a group's estimated rest moved by `deltas`, as the table shows it. */
+/**
+ * The plan with a group's estimate moved by `deltas`, as the table shows
+ * it. A group with no estimate yet (only lines the user added) gets one.
+ */
 export function withEstimateAmounts(
     forecast: ForecastData,
-    groupKey: string,
+    edited: Pick<ForecastGroup, 'key' | 'section'>,
     deltas: Record<string, number>,
 ): ForecastData {
     const currentMonth = forecast.months[0]?.month;
     const adjust = (group: ForecastGroup): ForecastGroup => {
-        if (group.key !== groupKey || group.estimate === null) {
+        if (group.key !== edited.key || group.section !== edited.section) {
             return group;
         }
 
-        const amounts = { ...group.estimate.amounts };
-        let current = group.estimate.current;
+        const kind = estimateKind(group);
+        const estimate = group.estimate ?? {
+            kind,
+            basis: null,
+            budgetAmount: null,
+            amounts: {},
+            current: null,
+        };
+        const sign = kind === 'income' ? 1 : -1;
+        const amounts = { ...estimate.amounts };
+        let current = estimate.current;
 
         for (const [month, delta] of Object.entries(deltas)) {
-            if (month === currentMonth && current !== null) {
+            if (month !== currentMonth) {
+                amounts[month] = (amounts[month] ?? 0) + sign * delta;
+            } else {
+                const before = current ?? { spent: 0, planned: 0, left: 0 };
                 current = {
-                    ...current,
-                    planned: current.planned + delta,
-                    left: Math.max(current.left + delta, 0),
+                    ...before,
+                    planned: before.planned + delta,
+                    left: Math.max(before.left + delta, 0),
                 };
-            } else if (month !== currentMonth) {
-                amounts[month] = (amounts[month] ?? 0) - delta;
             }
         }
 
         return {
             ...group,
-            estimate: {
-                ...group.estimate,
-                basis: 'adjustment',
-                amounts,
-                current,
-            },
+            estimate: { ...estimate, basis: 'adjustment', amounts, current },
         };
     };
 
@@ -544,6 +587,7 @@ export function withEstimateAmounts(
         ...forecast,
         plan: {
             ...forecast.plan,
+            income: forecast.plan.income.map(adjust),
             expenses: forecast.plan.expenses.map(adjust),
         },
     };

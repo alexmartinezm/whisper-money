@@ -115,7 +115,7 @@ it('draws the real months before today only where the balance history reaches', 
     forecastCharge($this->checking, '2026-10-03', -4000, 'BAKERY');
     forecastCharge($this->checking, '2026-10-28', 300000, 'PAYROLL', Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Income]));
 
-    $past = forecastPageProps($this->actingAs($this->user)->get(route('forecast.index')))['forecast']['past'];
+    $past = forecastPageProps($this->actingAs($this->user)->get(route('forecast.index', ['account' => $this->checking->id])))['forecast']['past'];
 
     expect(array_column($past, 'month'))->toBe(['2026-09', '2026-10', '2026-11'])
         ->and($past[0])->toMatchArray(['income' => 0, 'expenses' => 0, 'close' => null, 'min' => null])
@@ -152,8 +152,20 @@ it('shows a user without a subscription the same months: nothing depends on the 
 });
 
 describe('the account shown', function () {
-    it('is by default the account with a problem', function () {
+    it('is by default every account but the projection-only ones together', function () {
+        forecastPageAccount($this->user, 'A broker', AccountType::Investment, 500000);
+
         $this->actingAs($this->user)->get(route('forecast.index'))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('forecast.scope', 'mine')
+                ->where('forecast.account', null)
+                ->where('forecast.kpis.balanceToday', 1000000)
+                ->where('forecast.accountForecasts', fn ($accounts): bool => collect($accounts)->pluck('id')->all() === [$this->checking->id, $this->savings->id])
+                ->where('forecast.accounts', fn ($accounts): bool => count($accounts) === 3));
+    });
+
+    it('warns about the account with a problem, with the charges behind it', function () {
+        $this->actingAs($this->user)->get(route('forecast.index', ['account' => $this->checking->id]))
             ->assertInertia(fn (AssertableInertia $page) => $page
                 ->where('forecast.account.id', $this->checking->id)
                 ->where('forecast.alert.level', 'strong')
@@ -162,23 +174,14 @@ describe('the account shown', function () {
                 ->where('forecast.alert.minDate', '2027-04-10')
                 ->where('forecast.alert.causes', [['name' => 'Car insurance', 'amount' => 700000]])
                 ->where('forecast.accounts', [
-                    ['id' => $this->checking->id, 'name' => 'Checking', 'type' => 'checking', 'currencyCode' => 'EUR', 'hasAlert' => true],
-                    ['id' => $this->savings->id, 'name' => 'Savings', 'type' => 'savings', 'currencyCode' => 'EUR', 'hasAlert' => false],
+                    ['id' => $this->checking->id, 'name' => 'Checking', 'type' => 'checking', 'currencyCode' => 'EUR', 'projectionOnly' => false, 'trend' => null, 'hasAlert' => true],
+                    ['id' => $this->savings->id, 'name' => 'Savings', 'type' => 'savings', 'currencyCode' => 'EUR', 'projectionOnly' => false, 'trend' => null, 'hasAlert' => false],
                 ]));
-    });
-
-    it('is by default the main checking account when none has a problem', function () {
-        $this->insurance->delete();
-        $card = forecastPageAccount($this->user, 'A card', AccountType::CreditCard, 0);
-
-        $this->actingAs($this->user)->get(route('forecast.index'))
-            ->assertInertia(fn (AssertableInertia $page) => $page
-                ->where('forecast.account.id', $this->checking->id)
-                ->where('forecast.accounts.0.id', $card->id));
     });
 
     it('never warns about a credit card living below zero', function () {
         $card = forecastPageAccount($this->user, 'A card', AccountType::CreditCard, -45000);
+        ForecastAccountSetting::factory()->create(['account_id' => $card->id, 'included' => true]);
 
         $this->actingAs($this->user)->get(route('forecast.index', ['account' => $card->id]))
             ->assertInertia(fn (AssertableInertia $page) => $page
@@ -203,13 +206,12 @@ describe('the account shown', function () {
         $this->actingAs($this->user)->get(route('forecast.index', ['account' => 'not-a-uuid']))->assertNotFound();
     });
 
-    it('is by default the account whose problem is the deepest', function () {
+    it('marks every account with a problem in the filter', function () {
         $joint = forecastPageAccount($this->user, 'A joint account', AccountType::Checking, 0);
         forecastPageLine($this->user, $joint, 'Tax bill', -1500000, '2026-12-03', ForecastFrequency::Once);
 
         $this->actingAs($this->user)->get(route('forecast.index'))
             ->assertInertia(fn (AssertableInertia $page) => $page
-                ->where('forecast.account.id', $joint->id)
                 ->where('forecast.accounts.0.hasAlert', true)
                 ->where('forecast.accounts.1.hasAlert', true));
     });
@@ -217,7 +219,7 @@ describe('the account shown', function () {
     it('is never one outside the forecast or the active space', function () {
         $excluded = forecastPageAccount($this->user, 'Left out', AccountType::Checking, 500);
         ForecastAccountSetting::factory()->create(['account_id' => $excluded->id, 'included' => false]);
-        $elsewhere = Account::factory()->create(['user_id' => $this->user->id, 'space_id' => Space::factory()->create()->id]);
+        $elsewhere = Account::factory()->create(['type' => AccountType::Checking, 'user_id' => $this->user->id, 'space_id' => Space::factory()->create()->id]);
 
         $this->actingAs($this->user)->get(route('forecast.index', ['account' => $excluded->id]))->assertNotFound();
         $this->actingAs($this->user)->get(route('forecast.index', ['account' => $elsewhere->id]))->assertNotFound();
@@ -246,7 +248,7 @@ describe('the plan', function () {
         }
         forecastCharge($this->checking, '2026-11-14', -2000, 'HARDWARE STORE', $power);
 
-        $plan = forecastPageProps($this->actingAs($this->user)->get(route('forecast.index')))['forecast']['plan'];
+        $plan = forecastPageProps($this->actingAs($this->user)->get(route('forecast.index', ['account' => $this->checking->id])))['forecast']['plan'];
         $group = collect($plan['expenses'])->firstWhere('key', $home->id);
 
         expect($group['name'])->toBe('Home')
@@ -258,6 +260,25 @@ describe('the plan', function () {
             ->and($group['estimate']['current'])->toBe(['spent' => 2000, 'planned' => 6000, 'left' => 4000])
             ->and(collect($plan['expenses'])->pluck('key')->all())->not->toContain($power->id)
             ->and(array_column(collect($plan['income'])->flatMap(fn (array $income): array => $income['items'])->all(), 'name'))->toBe(['Salary']);
+    });
+
+    it('estimates income per category, positive, and counts it in the projection', function () {
+        $freelance = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Income, 'name' => 'Freelance']);
+        foreach (['2026-08-15', '2026-09-14', '2026-10-16'] as $date) {
+            forecastCharge($this->checking, $date, 50000, 'INVOICE PAID', $freelance);
+        }
+
+        $props = forecastPageProps($this->actingAs($this->user)->get(route('forecast.index', ['account' => $this->checking->id])));
+        $group = collect($props['forecast']['plan']['income'])->firstWhere('key', $freelance->id);
+        $estimate = collect($props['projectionInput']['estimates'])->first(fn (array $estimate): bool => $estimate['categoryId'] === $freelance->id && $estimate['month'] === '2026-12');
+
+        expect($group)->toMatchArray(['section' => 'income', 'name' => 'Freelance'])
+            ->and($group['estimate'])->toMatchArray(['kind' => 'income', 'basis' => 'median'])
+            ->and($group['estimate']['amounts']['2026-12'])->toBe(50000)
+            ->and($group['estimate']['current'])->toBe(['spent' => 0, 'planned' => 50000, 'left' => 50000])
+            ->and(collect($props['forecast']['plan']['expenses'])->pluck('key'))->not->toContain($freelance->id)
+            ->and($estimate)->toMatchArray(['kind' => 'income', 'amount' => 50000, 'day' => 15, 'profile' => null])
+            ->and($props['forecast']['projection'][1])->toMatchArray(['month' => '2026-12', 'income' => 350000, 'estimatedIncome' => 50000]);
     });
 
     it('puts the transfers apart, signed from the account shown', function () {
@@ -277,7 +298,7 @@ describe('the plan', function () {
 
         ForecastMatch::factory()->create(['forecast_item_id' => $this->rent->id, 'occurrence_date' => '2026-11-05', 'transaction_id' => $paid->id]);
 
-        $plan = forecastPageProps($this->actingAs($this->user)->get(route('forecast.index')))['forecast']['plan'];
+        $plan = forecastPageProps($this->actingAs($this->user)->get(route('forecast.index', ['account' => $this->checking->id])))['forecast']['plan'];
         $lines = collect([...$plan['income'], ...$plan['expenses']])->flatMap(fn (array $group): array => $group['items'])->keyBy('name');
 
         expect($lines['Rent']['current'])->toBe(['planned' => -190000, 'real' => -192000, 'date' => '2026-11-05', 'status' => 'matched'])
@@ -295,6 +316,7 @@ describe('an account name still encrypted on the device (sync adaptation)', func
         $fromSavings = forecastPageProps($this->actingAs($this->user)->get(route('forecast.index', ['account' => $this->savings->id])));
 
         expect(collect($fromChecking['forecast']['accounts'])->pluck('name', 'id')->all())->toBe([$this->checking->id => 'Checking', $this->savings->id => ''])
+            ->and(collect($fromChecking['forecast']['accountChoices'])->pluck('name', 'id')->all())->toEqual([$this->checking->id => 'Checking', $this->savings->id => ''])
             ->and($fromChecking['forecast']['plan']['transfers'][0]['counterpartyName'])->toBeNull()
             ->and($fromChecking['forecast']['plan']['transfers'][0]['name'])->toBe('To savings')
             ->and($fromSavings['forecast']['account']['name'])->toBe('')

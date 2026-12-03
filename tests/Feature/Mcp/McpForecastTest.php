@@ -131,8 +131,8 @@ it('gives the month in progress and the twelve after it, with the alert month an
         ->and($account['alert'])->toMatchArray(['level' => 'strong', 'strong_month' => '2027-04', 'strong_min' => -50000, 'strong_min_date' => '2027-04-10'])
         ->and($account['alert'])->not->toHaveKey('locked_strong_month_count')
         ->and($account['summary'])->toMatchArray(['lowest_month' => '2027-04', 'lowest_min' => -50000, 'end_month' => '2027-11'])
-        ->and($months['2027-04'])->toMatchArray(['alert_level' => 'strong', 'income' => 300000, 'min' => -50000, 'min_date' => '2027-04-10', 'alert_causes' => [['name' => 'Car insurance', 'amount' => 700000]]])
-        ->and($months['2027-04'])->toHaveKeys(['expenses', 'estimated_expenses', 'transfers', 'close', 'band', 'pessimistic_min'])
+        ->and($months['2027-04'])->toMatchArray(['alert_level' => 'strong', 'income' => 300000, 'estimated_income' => 0, 'min' => -50000, 'min_date' => '2027-04-10', 'alert_causes' => [['name' => 'Car insurance', 'amount' => 700000]]])
+        ->and($months['2027-04'])->toHaveKeys(['expenses', 'estimated_expenses', 'estimated_income', 'transfers', 'close', 'band', 'pessimistic_min'])
         ->and($months['2026-12'])->toMatchArray(['alert_level' => 'ok', 'alert_causes' => []]);
 });
 
@@ -146,6 +146,14 @@ it('marks every month below the threshold as strong, not only the worst one, eac
         ->and($months['2027-02'])->toMatchArray(['alert_level' => 'strong', 'min' => -70000, 'alert_causes' => [['name' => 'Property tax', 'amount' => 500000]]])
         ->and($months['2027-04']['alert_level'])->toBe('strong')
         ->and($months['2027-03']['alert_level'])->toBe('ok');
+});
+
+it('never names a weekly line as a cause, since it comes every week like a monthly one', function () {
+    mcpForecastLine($this->user, $this->checking, 'Cleaner', -1000, '2026-12-03', ForecastFrequency::Weekly);
+
+    $months = collect(getForecastJson($this->user)['accounts'][0]['months'])->keyBy('month');
+
+    expect($months['2027-04']['alert_causes'])->toBe([['name' => 'Car insurance', 'amount' => 700000]]);
 });
 
 it('adds every account up in the user\'s currency, and says when another account covers a shortfall', function () {

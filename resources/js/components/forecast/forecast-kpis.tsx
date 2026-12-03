@@ -9,11 +9,13 @@ import {
 } from '@/components/ui/stat-tile';
 import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
+import { isLiquidAccount } from '@/lib/forecast/edits';
 import {
     balanceTone,
     dayOf,
     monthLongName,
     monthWithYear,
+    trendLabel,
 } from '@/lib/forecast/format';
 import {
     type ForecastAllData,
@@ -32,23 +34,41 @@ function KpiCard({ children }: { children: React.ReactNode }) {
     );
 }
 
-/** "Wanted minimum 300 € · change": the account's threshold, and the way to its settings. */
+/** What the account is held to: its wanted minimum, none, or, out of checking and savings, nothing at all. */
+function wantedMinimumLabel(
+    forecast: ForecastData,
+    format: (amount: number) => string,
+): string {
+    const { account } = forecast;
+
+    if (!isLiquidAccount(account.type)) {
+        return account.projectionOnly
+            ? __('Projection only, never warns')
+            : __('Never warns');
+    }
+
+    return account.minimumBalance === null
+        ? __('No wanted minimum')
+        : __('Wanted minimum :amount', {
+              amount: format(account.minimumBalance),
+          });
+}
+
+/**
+ * "Wanted minimum 300 € · change": the account's threshold, and the way to
+ * its settings; then, for an account with only a balance history, the trend
+ * it is projected along.
+ */
 export function WantedMinimum({ forecast }: { forecast: ForecastData }) {
     const { formatAmount } = useFormatAmount();
     const editor = useForecastEditor();
-    const { minimumBalance } = forecast.account;
+    const format = (amount: number) =>
+        formatAmount(amount, forecast.currencyCode, { fractionDigits: 0 });
+    const trend = trendLabel(forecast.account.trend, format);
 
     return (
         <>
-            {minimumBalance === null
-                ? __('No wanted minimum')
-                : __('Wanted minimum :amount', {
-                      amount: formatAmount(
-                          minimumBalance,
-                          forecast.currencyCode,
-                          { fractionDigits: 0 },
-                      ),
-                  })}
+            {wantedMinimumLabel(forecast, format)}
             {editor && (
                 <>
                     {' · '}
@@ -61,6 +81,11 @@ export function WantedMinimum({ forecast }: { forecast: ForecastData }) {
                         {__('change')}
                     </button>
                 </>
+            )}
+            {trend && (
+                <span className="block" data-test="forecast-trend">
+                    {trend}
+                </span>
             )}
         </>
     );

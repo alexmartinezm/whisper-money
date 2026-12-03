@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\AccountType;
 use App\Enums\ForecastConfidence;
 use App\Enums\ForecastFrequency;
 use App\Features\Forecast;
@@ -11,10 +12,11 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Services\Forecast\Data\CategoryEstimate;
 use App\Services\Forecast\Data\ForecastCandidate;
+use App\Services\Forecast\DescriptionFingerprint;
 use App\Services\Forecast\ForecastHistory;
 use App\Services\Forecast\ForecastMatcher;
 use App\Services\Forecast\ForecastPlanBuilder;
-use App\Services\Forecast\ForecastSuggestions;
+use App\Services\Forecast\RecurringDetector;
 use App\Services\Forecast\Refresh\RematchRecentTransactions;
 use App\Services\Forecast\SpikeDetector;
 use App\Services\Forecast\TransferPairer;
@@ -31,7 +33,7 @@ use Laravel\Pennant\Feature;
 
 beforeEach(function () {
     $this->user = User::factory()->create(['currency_code' => 'EUR']);
-    $this->account = Account::factory()->create(['user_id' => $this->user->id, 'currency_code' => 'EUR']);
+    $this->account = Account::factory()->create(['user_id' => $this->user->id, 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
     $this->food = forecastExpenseCategory($this->user);
     $this->groceries = forecastExpenseCategory($this->user, $this->food);
     $this->home = forecastExpenseCategory($this->user);
@@ -103,7 +105,10 @@ it('detects a recurring charge one of whose charges was split, from its parts', 
         ['amount' => -500, 'category_id' => null],
     ]);
 
-    $candidates = collect(app(ForecastSuggestions::class)->for($this->user, $this->user->current_space_id, '2026-11-26')['recurring'])
+    // What the recurring detector reads (the "Recurring transactions"
+    // card): since #1432 the review suggests yearly payments only.
+    $transactions = app(ForecastHistory::class)->transactions($this->user, $this->user->current_space_id, '2025-05-01', '2026-11-26');
+    $candidates = collect(app(RecurringDetector::class)->detect(app(DescriptionFingerprint::class)->groups($transactions), app(TransferPairer::class)->pair($transactions), '2026-11-26'))
         ->filter(fn (ForecastCandidate $candidate): bool => $candidate->fingerprint === 'netflix')
         ->values();
 

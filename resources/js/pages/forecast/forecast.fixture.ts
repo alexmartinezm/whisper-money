@@ -32,6 +32,7 @@ export function projected(month: string, min: number): ProjectedMonth {
         transfers: 0,
         growth: 0,
         estimated: 20000,
+        estimatedIncome: 0,
         band: 8000,
         pessimisticMin: min - 8000,
     };
@@ -42,7 +43,7 @@ export function line(overrides: Partial<ForecastLine>): ForecastLine {
         id: 'rent',
         name: 'Rent',
         kind: 'monthly',
-        source: 'detected',
+        source: 'manual',
         anchorDate: '2026-01-05',
         direction: null,
         counterpartyName: null,
@@ -70,13 +71,13 @@ export function line(overrides: Partial<ForecastLine>): ForecastLine {
         amountTolerance: 0,
         dateWindowDays: 3,
         payments: [],
-        drift: null,
         ...overrides,
     };
 }
 
 export const home: ForecastGroup = {
     key: 'home',
+    section: 'expenses',
     categoryId: 'home',
     name: 'Home',
     icon: null,
@@ -96,6 +97,7 @@ export const home: ForecastGroup = {
         }),
     ],
     estimate: {
+        kind: 'expense',
         basis: 'median',
         budgetAmount: null,
         amounts: Object.fromEntries(MONTHS.slice(1).map((m) => [m, -6000])),
@@ -114,16 +116,36 @@ export function forecast(overrides: Partial<ForecastData> = {}): ForecastData {
             name: 'Checking',
             type: 'checking',
             currencyCode: 'EUR',
+            projectionOnly: false,
             minimumBalance: null,
             annualRateBps: null,
+            trend: null,
             alertThreshold: 0,
         },
+        accountChoices: [
+            {
+                id: 'checking',
+                name: 'Checking',
+                type: 'checking',
+                included: true,
+                projectionOnly: false,
+            },
+            {
+                id: 'savings',
+                name: 'Savings',
+                type: 'savings',
+                included: true,
+                projectionOnly: false,
+            },
+        ],
         accounts: [
             {
                 id: 'checking',
                 name: 'Checking',
                 type: 'checking',
                 currencyCode: 'EUR',
+                projectionOnly: false,
+                trend: null,
                 hasAlert: true,
             },
             {
@@ -131,6 +153,8 @@ export function forecast(overrides: Partial<ForecastData> = {}): ForecastData {
                 name: 'Savings',
                 type: 'savings',
                 currencyCode: 'EUR',
+                projectionOnly: false,
+                trend: null,
                 hasAlert: false,
             },
         ],
@@ -207,6 +231,7 @@ export function allForecast(
         scope: 'all',
         today: base.today,
         horizon: base.horizon,
+        accountChoices: base.accountChoices,
         currencyCode: 'EUR',
         account: null,
         accounts: [
@@ -216,6 +241,8 @@ export function allForecast(
                 name: 'Savings',
                 type: 'savings',
                 currencyCode: 'EUR',
+                projectionOnly: false,
+                trend: null,
                 hasAlert: false,
             },
         ],
@@ -234,8 +261,10 @@ export function allForecast(
                 name: 'Savings',
                 type: 'savings',
                 currencyCode: 'EUR',
+                projectionOnly: false,
                 minimumBalance: null,
                 annualRateBps: 1200,
+                trend: null,
                 alertThreshold: 0,
                 projection: savingsMonths,
             },

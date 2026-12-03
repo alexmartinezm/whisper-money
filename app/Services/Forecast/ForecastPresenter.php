@@ -2,7 +2,6 @@
 
 namespace App\Services\Forecast;
 
-use App\Enums\AccountType;
 use App\Enums\ForecastAlertLevel;
 use App\Models\Account;
 use App\Models\User;
@@ -33,6 +32,18 @@ class ForecastPresenter
     public const ALL_ACCOUNTS = 'all';
 
     /**
+     * The `account` query value of the view of the user's day-to-day money:
+     * every included account but the projection-only ones, together. The
+     * page opens on it when it differs from both one account and all of them.
+     */
+    public const MY_ACCOUNTS = 'mine';
+
+    /**
+     * The `scope` of the view of a single account.
+     */
+    private const ONE_ACCOUNT = 'account';
+
+    /**
      * Months of real history the chart shows before today's.
      */
     public const PAST_MONTHS = 2;
@@ -50,7 +61,7 @@ class ForecastPresenter
     ) {}
 
     /**
-     * @param  string|null  $accountId  Null picks the account with a problem, else the main checking account; ALL_ACCOUNTS shows them all together.
+     * @param  string|null  $accountId  Null opens the day-to-day money (see scopeOf()); ALL_ACCOUNTS and MY_ACCOUNTS show several accounts together.
      * @return array{forecast: array<string, mixed>, projectionInput: array<string, mixed>|null}
      *
      * @throws NotFoundHttpException When the account is not one the forecast includes.
@@ -59,18 +70,26 @@ class ForecastPresenter
     {
         $today = $user->localToday()->toDateString();
         $included = $this->accounts->included($user, $spaceId);
-        $all = $accountId === self::ALL_ACCOUNTS;
-        $base = ['scope' => $all ? self::ALL_ACCOUNTS : 'account', 'today' => $today, 'horizon' => $horizon];
+        $spending = $included->reject(fn (Account $account): bool => ForecastAccounts::isProjectionOnly($account->type))->values();
+        $scope = $this->scopeOf($accountId, $spending->count(), $spending->count() < $included->count());
+        $base = [
+            'scope' => $scope,
+            'today' => $today,
+            'horizon' => $horizon,
+            'accountChoices' => $this->accounts->choices($user, $spaceId),
+        ];
 
         if ($included->isEmpty()) {
-            abort_if($accountId !== null && ! $all, 404);
+            abort_if($scope === self::ONE_ACCOUNT && $accountId !== null, 404);
 
             return ['forecast' => [...$base, 'account' => null, 'accounts' => []], 'projectionInput' => null];
         }
 
         $context = $this->context($user, $spaceId, $today, $included, $horizon);
 
-        if ($all) {
+        if ($scope !== self::ONE_ACCOUNT) {
+            $shown = $scope === self::MY_ACCOUNTS ? $context->narrowedTo($spending) : $context;
+
             return [
                 'forecast' => [
                     ...$base,
@@ -78,13 +97,13 @@ class ForecastPresenter
                     'account' => null,
                     'accounts' => $this->tabs($context),
                     'months' => $this->monthColumns($context, $included->first()->id),
-                    ...$this->allAccounts->present($context),
+                    ...$this->allAccounts->present($shown),
                 ],
                 'projectionInput' => $this->projectionInput($context->plan, null, $today, $context->visibleCount),
             ];
         }
 
-        $account = $this->selectedAccount($included, $accountId, $context->alerts);
+        $account = $this->selectedAccount($accountId === null ? $spending->concat($included) : $included, $accountId);
         $visible = $context->visibleMonths($account->id);
         $alert = $context->alerts[$account->id];
 
@@ -107,6 +126,32 @@ class ForecastPresenter
             ],
             'projectionInput' => $this->projectionInput($context->plan, $account->id, $today, $context->visibleCount),
         ];
+    }
+
+    /**
+     * Which view the page shows. Asked for, `all`, `mine` (`all` in its
+     * place when no account is day-to-day money) or one account. By default
+     * the day-to-day money: the only such account, "Available money" when it
+     * leaves projection-only accounts out, else every account together; the
+     * first account when all of them are projection only.
+     *
+     * @return 'all'|'mine'|'account'
+     */
+    private function scopeOf(?string $accountId, int $spendingCount, bool $hasProjectionOnly): string
+    {
+        if ($accountId === self::MY_ACCOUNTS) {
+            return $spendingCount > 0 ? self::MY_ACCOUNTS : self::ALL_ACCOUNTS;
+        }
+
+        if ($accountId !== null) {
+            return $accountId === self::ALL_ACCOUNTS ? self::ALL_ACCOUNTS : self::ONE_ACCOUNT;
+        }
+
+        if ($spendingCount <= 1) {
+            return self::ONE_ACCOUNT;
+        }
+
+        return $hasProjectionOnly ? self::MY_ACCOUNTS : self::ALL_ACCOUNTS;
     }
 
     /**
@@ -203,7 +248,8 @@ class ForecastPresenter
     }
 
     /**
-     * One pill per account, marked when it has a problem.
+     * One pill per account, marked when it has a problem or is projected
+     * only (it never warns).
      *
      * @return list<array<string, mixed>>
      */
@@ -214,6 +260,8 @@ class ForecastPresenter
             'name' => $account->readableName(),
             'type' => $account->type,
             'currencyCode' => $account->currency_code,
+            'projectionOnly' => ForecastAccounts::isProjectionOnly($account->type),
+            'trend' => $context->trend($account->id),
             'hasAlert' => $this->isStrong($context->alerts[$account->id]),
         ])->all();
     }
@@ -243,18 +291,19 @@ class ForecastPresenter
     }
 
     /**
+     * The account asked for or, when none is, the first one: the page opens
+     * on one account when it is the only day-to-day money (callers put those
+     * first) or every account is projection only.
+     *
      * @param  Collection<int, Account>  $included
-     * @param  array<string, array{level: string, min: int|null}>  $alerts
      */
-    private function selectedAccount(Collection $included, ?string $accountId, array $alerts): Account
+    private function selectedAccount(Collection $included, ?string $accountId): Account
     {
-        if ($accountId !== null) {
-            return $included->firstWhere('id', $accountId) ?? abort(404);
+        if ($accountId === null) {
+            return $included->first();
         }
 
-        return $included->filter(fn (Account $account): bool => $this->isStrong($alerts[$account->id]))->sortBy(fn (Account $account): int => (int) $alerts[$account->id]['min'])->first()
-            ?? $included->sortBy('position')->first(fn (Account $account): bool => $account->type === AccountType::Checking)
-            ?? $included->first();
+        return $included->firstWhere('id', $accountId) ?? abort(404);
     }
 
     /**
@@ -310,18 +359,13 @@ class ForecastPresenter
         $accounts = collect($plan->input->accounts)->sortBy(fn (ProjectionAccount $account): int => $account->id === $accountId ? 0 : 1)->values();
 
         return [
-            'accounts' => $accounts->map(fn (ProjectionAccount $account): array => [
-                'id' => $account->id,
-                'openingBalance' => $account->openingBalance,
-                'annualRateBps' => $account->annualRateBps,
-                'minimumBalance' => $account->minimumBalance,
-            ])->all(),
+            'accounts' => $accounts->map(fn (ProjectionAccount $account): array => $account->toArray())->all(),
             'occurrences' => array_values(array_map(
                 fn (Occurrence $occurrence): array => $occurrence->toArray(),
                 array_filter($plan->input->occurrences, fn (Occurrence $occurrence): bool => $occurrence->date <= $end),
             )),
             'estimates' => array_values(array_map(
-                fn (MonthlyEstimate $estimate): array => ['accountId' => $estimate->accountId, 'month' => $estimate->month, 'amount' => $estimate->amount],
+                fn (MonthlyEstimate $estimate): array => $estimate->toArray(),
                 array_filter($plan->input->estimates, fn (MonthlyEstimate $estimate): bool => $estimate->month <= $lastMonth),
             )),
             'startDate' => $today,

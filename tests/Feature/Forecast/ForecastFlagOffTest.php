@@ -18,11 +18,13 @@ use App\Models\ForecastItem;
 use App\Models\ForecastItemOverride;
 use App\Models\ForecastItemVersion;
 use App\Models\ForecastMatch;
+use App\Models\ForecastRecurringDrop;
+use App\Models\ForecastReviewCompletion;
 use App\Models\ForecastSnapshot;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\Forecast\ForecastAudience;
-use App\Services\Forecast\ForecastCalendar;
+use App\Services\Forecast\RecurringCharges;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Events\CallQueuedListener;
 use Illuminate\Support\Collection;
@@ -121,6 +123,8 @@ function forecastFlagOffWrites(): array
         'matches' => ForecastMatch::query()->count(),
         'alerts' => ForecastAlert::query()->orderBy('id')->get(['id', 'snoozed_until', 'resolved_at'])->toArray(),
         'dismissals' => ForecastDismissal::query()->count(),
+        'drops' => ForecastRecurringDrop::query()->orderBy('id')->get(['id', 'reduction'])->toArray(),
+        'review completions' => ForecastReviewCompletion::query()->orderBy('id')->get(['id', 'completed_at'])->toArray(),
     ];
 }
 
@@ -280,12 +284,12 @@ describe('the weekly count of new suggestions in forecast:refresh', function () 
     it('counts nothing, caches nothing and resolves the flag for nobody without it, at the weekly hour', function () {
         [$user, $account] = forecastFlagOffOwner();
         // Without events the matching listener stays out of it, and nothing fills the space in: name it.
+        // Since #1432 only yearly payments are suggested: a home insurance every June.
         Transaction::withoutEvents(function () use ($account): void {
-            for ($month = 0; $month < 12; $month++) {
-                forecastCharge($account, ForecastCalendar::addMonths('2025-12-01', $month), -85000, 'ALQUILER PISO CENTRO', attributes: ['space_id' => $account->space_id]);
-            }
+            forecastCharge($account, '2025-06-10', -32000, 'MAPFRE SEGURO HOGAR POLIZA', attributes: ['space_id' => $account->space_id]);
+            forecastCharge($account, '2026-06-08', -34500, 'MAPFRE SEGURO HOGAR POLIZA', attributes: ['space_id' => $account->space_id]);
         });
-        $key = "forecast:new-suggestions:{$user->id}:{$user->activeSpace()->id}";
+        $key = "forecast:new-yearly-suggestions:{$user->id}:{$user->activeSpace()->id}";
         // Monday 06:10 in Madrid: the run where the weekly steps go.
         $this->travelTo('2026-11-30 05:10:00');
 
@@ -301,6 +305,27 @@ describe('the weekly count of new suggestions in forecast:refresh', function () 
         $this->artisan('forecast:refresh')->assertSuccessful();
 
         expect(Cache::get($key))->toBe(1);
+    });
+});
+
+/*
+ * forecast:backtest is an operator's tool, run by hand for one named user
+ * and never scheduled: it shows nothing to any user, so it does not ask the
+ * flag, and it only reads (sync adaptation).
+ */
+describe('forecast:backtest', function () {
+    it('reads the flag for nobody and writes nothing, whoever it is run for', function () {
+        // A user the backtest measures: the forecast is built for them at the cut-off.
+        $user = backtestAdaptationUser();
+        $before = forecastFlagOffWrites();
+
+        $this->artisan('forecast:backtest', ['user' => $user->email, '--cutoffs' => 1, '--min-users' => 1, '--min-count' => 1])
+            ->expectsOutputToContain('Eligible users: 1')
+            ->expectsOutputToContain('Spaces measured: 1 of 1')
+            ->assertSuccessful();
+
+        expect(forecastFlagOffWrites())->toBe($before)
+            ->and(DB::table('features')->count())->toBe(0);
     });
 });
 
@@ -425,8 +450,13 @@ describe('every forecast route', function () {
             'forecast.items.drift',
             'forecast.items.store',
             'forecast.items.update',
+            'forecast.recurring-charges.drops.destroy',
+            'forecast.recurring-charges.drops.store',
+            'forecast.recurring-charges.keeps.destroy',
+            'forecast.recurring-charges.keeps.store',
             'forecast.review.store',
             'forecast.spikes.store',
+            'forecast.start-over',
         ]);
 
         forecastFlagOffRoutes()->each(fn (Illuminate\Routing\Route $route) => expect($route->gatherMiddleware())
@@ -439,19 +469,40 @@ describe('every forecast route', function () {
         $charge = Transaction::withoutEvents(fn () => forecastCharge($account, '2026-11-01', -90000, 'ALQUILER', attributes: ['space_id' => $account->space_id]));
         // An open alert, as one left from when the flag was on would be.
         $alert = ForecastAlert::factory()->create(['user_id' => $user->id, 'account_id' => $account->id, 'month' => '2027-04-01']);
-        $bindings = ['item' => ForecastItem::query()->sole(), 'transaction' => $charge, 'account' => $account, 'alert' => $alert];
+        // A gym paid every month, for the "Recurring transactions" card to
+        // drop and keep, and a drop of another charge to undo.
+        foreach (['2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11'] as $month) {
+            Transaction::withoutEvents(fn () => forecastCharge($account, "{$month}-02", -4500, 'GYM', attributes: ['space_id' => $account->space_id, 'creditor_name' => 'Basic Fit']));
+        }
+        $gym = collect(app(RecurringCharges::class)->for($user, $account->space_id))->firstOrFail(fn ($charge): bool => $charge->name === 'Basic Fit');
+        $drop = ForecastRecurringDrop::factory()->create([
+            'user_id' => $user->id,
+            'space_id' => $account->space_id,
+            'forecast_estimate_adjustment_id' => ForecastEstimateAdjustment::factory()->create(['user_id' => $user->id, 'space_id' => $account->space_id, 'account_id' => $account->id]),
+        ]);
+        $bindings = ['item' => ForecastItem::query()->sole(), 'transaction' => $charge, 'account' => $account, 'alert' => $alert, 'drop' => $drop];
         // One body every write takes: each would store something with the flag on.
         $body = [
             'type' => 'expense', 'name' => 'Gifts', 'account_id' => $account->id, 'amount' => 100, 'date' => '2026-12-15',
             'frequency' => 'once', 'month' => '2026-12', 'scope' => 'from_here', 'occurrence_date' => '2026-12-01',
+            // The side of an "Other spending" estimate, which has no category.
+            'kind' => 'expense',
             'answer' => 'one_off', 'minimum_balance' => 1,
+            // The charge the card drops and keeps.
+            'key' => $gym->key,
             // The review's answers: a yearly payment typed in.
-            'lines' => [], 'dismissed' => [],
+            'annual' => [], 'dismissed' => [],
             'manual' => [['name' => 'IBI', 'amount' => -48000, 'month' => 4, 'accountId' => $account->id, 'frequency' => 'yearly']],
         ];
         $send = function (bool $flagOn) use ($user, $bindings, $body): void {
-            // Stopping the line goes last, so the other writes still find it.
-            foreach (forecastFlagOffRoutes()->sortBy(fn (Illuminate\Routing\Route $route): bool => in_array('DELETE', $route->methods(), true)) as $route) {
+            // Stopping the line, then starting over (which deletes every
+            // forecast row), go last, so the other writes still find theirs.
+            $last = fn (Illuminate\Routing\Route $route): int => match (true) {
+                $route->getName() === 'forecast.start-over' => 2,
+                in_array('DELETE', $route->methods(), true) => 1,
+                default => 0,
+            };
+            foreach (forecastFlagOffRoutes()->sortBy($last) as $route) {
                 $parameters = collect($route->parameterNames())->mapWithKeys(function (string $name) use ($bindings, $route): array {
                     expect(array_key_exists($name, $bindings))->toBeTrue("No fixture for {{$name}} of {$route->getName()}: add one.");
 

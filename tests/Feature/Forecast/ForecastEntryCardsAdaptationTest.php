@@ -146,6 +146,13 @@ describe('the owner\'s today', function () {
         expect(entryAdaptProps($user, 'dashboard')['forecastAlert']['month'])->toBe($month === '2026-12' ? '2027-01' : '2026-11');
     })->with('owners either side of UTC');
 
+    it('sends the owner\'s today, which names the year of a date outside it', function (string $timezone, string $month) {
+        $user = entryAdaptOwner($timezone);
+        ForecastAlert::factory()->create(['user_id' => $user->id, 'account_id' => entryAdaptAccount($user, 'Checking', 100000)->id, 'month' => '2027-01-01']);
+
+        expect(entryAdaptProps($user, 'dashboard')['forecastAlert']['today'])->toBe($month === '2026-12' ? '2026-12-01' : '2026-11-30');
+    })->with('owners either side of UTC');
+
     it('offers and takes a reminder only while its day is still ahead of the owner', function (string $timezone, string $month) {
         $user = entryAdaptOwner($timezone);
         $alert = ForecastAlert::factory()->create(['user_id' => $user->id, 'account_id' => entryAdaptAccount($user, 'Checking', 100000)->id, 'month' => '2027-01-01']);

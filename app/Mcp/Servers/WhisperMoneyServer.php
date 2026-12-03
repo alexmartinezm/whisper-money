@@ -176,16 +176,20 @@ themselves.
   default the personal space), never another member's. For each account the
   forecast includes there (or only the one `account` asks for), in its own
   currency, it gives the month in progress and the `horizon` after it (3, 6 or
-  12): `income`, `expenses` (of which `estimated_expenses` is the estimated
-  day-to-day spend, the rest planned charges), `min` and `min_date` (the lowest
-  balance), `close`, and `band`, how far the close and the lowest point may drop
-  if the estimated spend comes in high (`pessimistic_min`). `today` is the
+  12): `income` (of which `estimated_income` is estimated from the user's
+  income categories, the rest planned lines), `expenses` (of which
+  `estimated_expenses` is estimated from the spending categories, the rest
+  planned charges), `min` and `min_date` (the lowest balance), `close`, and
+  `band`, how far the close and the lowest point may drop if the estimated
+  spend comes in high or the estimated income low (`pessimistic_min`). `today` is the
   user's own date. A month's `alert_level` is `strong` when its lowest balance
-  falls below `alert_threshold` (the minimum the user set, else 0; null for a
-  card or loan without one, which never alerts), `soft` when only
+  falls below `alert_threshold` (the minimum the user set, else 0; null for
+  anything but a checking or savings account, which never alerts: cards, loans,
+  investments, properties), `soft` when only
   `pessimistic_min` does, else `ok`; `alert.strong_month` is the worst strong
   month, and `soft_months` lists the soft ones. `alert_causes` names the largest
-  non-monthly charges of an alert month, what explains the dip. An account name
+  charges of an alert month that do not come every week or month, what
+  explains the dip. An account name
   still encrypted on the user's device comes back as an empty string. Without
   `account`, `all_accounts` adds them up in the user's `currency` at today's
   rate (accounts whose currency has no rate are left out and listed in

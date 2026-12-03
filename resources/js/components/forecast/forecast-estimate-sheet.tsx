@@ -15,28 +15,31 @@ import { useLocale } from '@/hooks/use-locale';
 import {
     accountMonths,
     estimateDeltas,
+    estimateKind,
     type EstimateScope,
     impactOn,
     withEstimateAmounts,
     withEstimateDeltas,
 } from '@/lib/forecast/edits';
 import { accountLabel, monthWithYear } from '@/lib/forecast/format';
+import { estimateBand, groupName } from '@/lib/forecast/plan-rows';
 import { type ForecastGroup } from '@/types/forecast';
 import { __ } from '@/utils/i18n';
 import { useState } from 'react';
 
-/** What the group's estimated rest plans for the month now, positive. */
+/** What the group's estimate plans for the month now, positive. */
 function plannedIn(group: ForecastGroup, month: string, current: boolean) {
     if (current) {
         return group.estimate?.current?.planned ?? 0;
     }
 
-    return -(group.estimate?.amounts[month] ?? 0);
+    return Math.abs(group.estimate?.amounts[month] ?? 0);
 }
 
 /**
- * Adjusts the estimated rest of a category on the account, for one month
- * or from it on. Only the forecast changes; the budget stays as it is.
+ * Adjusts the estimate of a category on the account (income or spend,
+ * "Other income" and "Other spending" included), for one month or from it
+ * on. Only the forecast changes; the budget stays as it is.
  */
 export function ForecastEstimateSheet({
     forecast,
@@ -53,13 +56,20 @@ export function ForecastEstimateSheet({
     const [amount, setAmount] = useState(original);
     const [scope, setScope] = useState<EstimateScope>('from_here');
     const monthLabel = monthWithYear(month, locale);
-    const groupName = group.name ?? __('Other spending');
+    const name = groupName(group);
     const currencyCode = forecast.currencyCode;
+    const kind = estimateKind(group);
+    const format = (value: number) =>
+        formatAmount(value, currencyCode, { fractionDigits: 0 });
 
     const deltas = estimateDeltas(group, amount, month, scope, visible);
     const edited = withEstimateDeltas(
         projectionInput,
-        forecast.account.id,
+        {
+            accountId: forecast.account.id,
+            categoryId: group.categoryId,
+            kind,
+        },
         deltas,
     );
     const impact = impactOn(
@@ -73,13 +83,14 @@ export function ForecastEstimateSheet({
             {
                 account_id: forecast.account.id,
                 category_id: group.categoryId,
+                kind,
                 month,
                 amount,
                 scope,
             },
             {
                 input: edited,
-                forecast: withEstimateAmounts(forecast, group.key, deltas),
+                forecast: withEstimateAmounts(forecast, group, deltas),
             },
             onClose,
         );
@@ -88,8 +99,8 @@ export function ForecastEstimateSheet({
         <ForecastSheet
             open
             onOpenChange={(open) => !open && onClose()}
-            eyebrow={`${__('Estimated')} · ${accountLabel(forecast.account.name)}`}
-            title={`${__('Estimated rest of :group', { group: groupName })} · ${monthLabel}`}
+            eyebrow={`${kind === 'income' ? __('Income') : __('Expenses')} · ${accountLabel(forecast.account.name)}`}
+            title={`${name} · ${monthLabel}`}
             testId="forecast-estimate-sheet"
             footer={
                 <div className="ml-auto flex gap-2">
@@ -106,12 +117,15 @@ export function ForecastEstimateSheet({
             }
         >
             <Field
-                label={__('What you expect to spend')}
+                label={
+                    kind === 'income'
+                        ? __('What you expect to receive')
+                        : __('What you expect to spend')
+                }
                 htmlFor="forecast-estimate-amount"
-                hint={__('Now: :amount', {
-                    amount: formatAmount(original, currencyCode, {
-                        fractionDigits: 0,
-                    }),
+                hint={__('Now: :amount, likely ± :band', {
+                    amount: format(original),
+                    band: format(estimateBand(kind, original)),
                 })}
                 error={errors.amount}
             >
@@ -144,14 +158,23 @@ export function ForecastEstimateSheet({
                     },
                 ]}
             />
-            {/* The sheet has no field for the account or the category, so their errors show here, like the month's. */}
-            {(['account_id', 'category_id', 'month'] as const).map(
+            {/* The sheet has no field for the account, the category or the side, so their errors show here, like the month's. */}
+            {(['account_id', 'category_id', 'kind', 'month'] as const).map(
                 (field) =>
                     errors[field] && (
                         <p key={field} className="text-sm text-destructive">
                             {errors[field]}
                         </p>
                     ),
+            )}
+
+            {group.items.length > 0 && (
+                <Note>
+                    {__(
+                        'The yearly and one-off payments you added to :group come on top of this figure.',
+                        { group: name },
+                    )}
+                </Note>
             )}
 
             <Note>

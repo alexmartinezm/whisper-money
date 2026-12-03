@@ -3,6 +3,7 @@ import {
     type ProjectedMonth,
     type ProjectionInput,
 } from '@/lib/forecast/types';
+import { type AccountType } from '@/types/account';
 
 /**
  * The forecast page's payload, as App\Services\Forecast\ForecastPresenter
@@ -17,6 +18,7 @@ export type ForecastAlertLevel = 'strong' | 'soft' | 'ok';
 export type ForecastMonthStatus = 'current' | 'future';
 
 export type ForecastLineKind =
+    | 'weekly'
     | 'monthly'
     | 'bimonthly'
     | 'quarterly'
@@ -24,14 +26,43 @@ export type ForecastLineKind =
     | 'once'
     | 'transfer';
 
-export type ForecastLineSource = 'detected' | 'manual' | 'suggested';
+/** `estimate`: a usual transfer between the user's accounts, read-only. */
+export type ForecastLineSource =
+    | 'detected'
+    | 'manual'
+    | 'suggested'
+    | 'estimate';
+
+/**
+ * The line an account with only a balance history is projected along, from
+ * its month-end balances of the last 12 complete months. `monthly` is null
+ * when fewer than 4 of them had a balance: the account is then kept flat.
+ */
+export interface ForecastTrend {
+    monthly: number | null;
+    band: number | null;
+    points: number;
+}
 
 export interface ForecastAccountTab {
     id: string;
     name: string;
-    type: string;
+    type: AccountType;
     currencyCode: string;
+    /** Counted in the total but never warns nor lends. */
+    projectionOnly: boolean;
+    /** Null when the account is projected from its movements. */
+    trend: ForecastTrend | null;
     hasAlert: boolean;
+}
+
+/** An account of the space, and whether the forecast covers it. */
+export interface ForecastAccountChoice {
+    id: string;
+    name: string;
+    type: string;
+    included: boolean;
+    projectionOnly: boolean;
 }
 
 export interface ForecastAccountSummary {
@@ -42,7 +73,11 @@ export interface ForecastAccountSummary {
     minimumBalance: number | null;
     /** Yearly growth of an investment or property, in basis points. */
     annualRateBps: number | null;
-    /** The balance the warnings read against; null for a card or a loan without a minimum. */
+    /** Counted in the total but never warns nor lends: an investment, a pension, another kind of account. */
+    projectionOnly: boolean;
+    /** Null when the account is projected from its movements. */
+    trend: ForecastTrend | null;
+    /** The balance the warnings read against; null for an account that never warns (anything but checking and savings). */
     alertThreshold: number | null;
 }
 
@@ -123,20 +158,22 @@ export interface ForecastLine {
     amountTolerance: number;
     dateWindowDays: number;
     payments: ForecastLinePayment[];
-    /** "It is now 950. Update from December?" */
-    drift: { amount: number; from: string } | null;
 }
 
 export interface ForecastEstimate {
+    /** Income comes in, spend goes out. */
+    kind: 'income' | 'expense';
     basis: 'median' | 'budget' | 'adjustment' | null;
     budgetAmount: number | null;
-    /** Negative amounts by month, the month in progress left out. */
+    /** Signed amounts by month (income positive, spend negative), the month in progress left out. */
     amounts: Record<string, number>;
+    /** The month in progress, all positive: `spent` is what already went out (or came in, for income). */
     current: { spent: number; planned: number; left: number } | null;
 }
 
 export interface ForecastGroup {
     key: string;
+    section: 'income' | 'expenses';
     categoryId: string | null;
     name: string | null;
     icon: string | null;
@@ -154,6 +191,8 @@ export interface ForecastPlan {
 interface ForecastBase {
     today: string;
     horizon: ForecastHorizon;
+    /** Every account of the space, by name, with whether the forecast covers it. */
+    accountChoices: ForecastAccountChoice[];
 }
 
 export interface ForecastEmpty extends ForecastBase {
@@ -176,42 +215,20 @@ export interface ForecastData extends ForecastBase {
     plan: ForecastPlan;
 }
 
-export type ForecastSuggestionFrequency =
-    | 'monthly'
-    | 'bimonthly'
-    | 'quarterly'
-    | 'yearly'
-    | 'once';
-
 /**
- * A line the history suggests, as App\Services\Forecast\ForecastReviewPresenter
- * sends it. `amount` is signed from the account, in its minor units; `key`
- * is what the review sends back to keep or dismiss it.
+ * A yearly payment the history suggests, as
+ * App\Services\Forecast\ForecastReviewPresenter sends it. `amount` is
+ * signed from the account, in its minor units; `key` is what the review
+ * sends back to add or dismiss it.
  */
-export interface ForecastSuggestion {
+export interface ForecastAnnualSuggestion {
     key: string;
-    kind: 'recurring' | 'transfer' | 'annual';
-    /** Recognised by its description, so it can be merged with another. */
-    mergeable: boolean;
     name: string;
     accountId: string;
     accountName: string | null;
-    destinationAccountId: string | null;
-    destinationAccountName: string | null;
-    /** A transfer whose other side is not in the app. */
-    destinationUnknown: boolean;
     currencyCode: string;
-    frequency: ForecastSuggestionFrequency;
-    anchorDay: number;
     nextDate: string;
     amount: number;
-    amountTolerance: number;
-    confidence: 'high' | 'review';
-    chargeCount: number;
-    expectedCount: number;
-}
-
-export interface ForecastAnnualSuggestion extends ForecastSuggestion {
     /** The charges it stands on, oldest first. */
     evidence: { date: string; amount: number }[];
 }
@@ -222,24 +239,78 @@ export interface ForecastReviewAccount {
     currencyCode: string;
 }
 
-/** How the day-to-day spend is estimated, in the user's currency. */
-export interface ForecastDailySpend {
+/**
+ * One row of the review's first step: what a parent category (null for
+ * "Other income" / "Other spending") is expected to move on one account
+ * next month, positive, in the account's currency.
+ */
+export interface ForecastReviewEstimate {
+    accountId: string;
+    accountName: string | null;
     currencyCode: string;
-    budgets: { name: string; amount: number }[];
-    median: { name: string; amount: number } | null;
+    categoryId: string | null;
+    name: string | null;
+    kind: 'income' | 'expense';
+    amount: number;
+    basis: 'median' | 'budget' | 'adjustment';
+    budgetAmount: number | null;
+}
+
+/** A usual transfer between two of the user's accounts next month, positive. */
+export interface ForecastReviewTransfer {
+    key: string;
+    fromAccountName: string;
+    toAccountName: string;
+    amount: number;
+    currencyCode: string;
+}
+
+/** How next month is estimated; the totals are in the user's currency. */
+export interface ForecastReviewEstimates {
+    /** `Y-m`. */
+    month: string;
+    currencyCode: string;
+    income: ForecastReviewEstimate[];
+    expenses: ForecastReviewEstimate[];
+    transfers: ForecastReviewTransfer[];
+    totals: { income: number; expenses: number; net: number };
+    /** Currencies without a rate today, left out of the totals. */
+    unconvertedCurrencies: string[];
+    /** Budgets the forecast cannot stand on: their categories use the median. */
     unusableBudgets: string[];
 }
 
+/**
+ * Too much money without a category over the last three complete months
+ * (`from`–`to`, `Y-m-d`): how many transactions, and how much a month in
+ * the user's currency.
+ */
+export interface ForecastReviewUncategorized {
+    count: number;
+    monthlyAmount: number;
+    currencyCode: string;
+    from: string;
+    to: string;
+    /** The accounts counted, so the list shows only theirs. */
+    accountIds: string[];
+}
+
 export interface ForecastReview {
-    recurring: ForecastSuggestion[];
+    /** The account reviewed; null for every included account. */
+    accountId: string | null;
+    /** Null while 20 % or less of the money has no category. */
+    uncategorized: ForecastReviewUncategorized | null;
+    /** Null without an account to estimate. */
+    estimates: ForecastReviewEstimates | null;
     annual: ForecastAnnualSuggestion[];
     accounts: ForecastReviewAccount[];
-    dailySpend: ForecastDailySpend | null;
 }
 
 export interface ForecastReviewPrompt {
-    /** Whether the space has any forecast line: without one the review opens on its own. */
+    /** Whether the space has any forecast line. */
     hasLines: boolean;
+    /** Whether the user answered the review in this space. With neither, the review opens on its own. */
+    reviewed: boolean;
 }
 
 /*
@@ -307,8 +378,13 @@ export interface ForecastAllPlan {
     transferEffect: Record<string, number>;
 }
 
+/**
+ * Several accounts together: `all` of them, or `mine`, the day-to-day money
+ * (every account but the projection-only ones), which the page opens on and
+ * the filter calls "Available money".
+ */
 export interface ForecastAllData extends ForecastBase {
-    scope: 'all';
+    scope: 'all' | 'mine';
     currencyCode: string;
     account: null;
     accounts: ForecastAccountTab[];
@@ -332,4 +408,40 @@ export interface ForecastPageProps {
     newSuggestionCount?: number;
     /** Only sent when the page asks for it (`only: ['review']`). */
     review?: ForecastReview;
+    /** The "Recurring transactions" card; deferred, so undefined at first. */
+    recurringCharges?: ForecastRecurringCharges;
+}
+
+/** A charge that repeats, on the "Recurring transactions" card. */
+export interface ForecastRecurringCharge {
+    /** Names the charge across visits, for "I'm dropping it" and "Keep". */
+    key: string;
+    name: string;
+    accountId: string;
+    accountName: string | null;
+    currencyCode: string;
+    frequency: 'weekly' | 'monthly' | 'bimonthly' | 'quarterly' | 'yearly';
+    /** The median of its last three charges, positive, in minor units. */
+    amount: number;
+    /** What it costs a month and a year at its frequency. */
+    monthly: number;
+    yearly: number;
+    /** `YYYY-MM-DD`. */
+    lastChargedOn: string;
+    /** False when its category is not spend the forecast counts. */
+    canDrop: boolean;
+    /**
+     * Set once the user is dropping it: from which `YYYY-MM` month, and how
+     * much that took off the forecast a month (less than `monthly` when its
+     * category had less left).
+     */
+    drop: { id: string; month: string; reduction: number } | null;
+    kept: boolean;
+}
+
+export interface ForecastRecurringCharges {
+    /** The most expensive a month first. */
+    charges: ForecastRecurringCharge[];
+    /** What they all cost a month, per currency. */
+    totals: { currencyCode: string; monthly: number }[];
 }

@@ -1,11 +1,15 @@
 <?php
 
+use App\Enums\AccountType;
+use App\Enums\ForecastFrequency;
 use App\Features\Forecast;
 use App\Models\Account;
 use App\Models\ForecastItem;
 use App\Models\ForecastMatch;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\Forecast\Data\MonthlyEstimate;
+use App\Services\Forecast\Data\Occurrence;
 use App\Services\Forecast\ForecastPlanBuilder;
 use App\Services\Forecast\ForecastSnapshotService;
 use App\Services\Forecast\Refresh\RematchRecentTransactions;
@@ -21,7 +25,7 @@ use Carbon\Carbon;
 
 it('starts on the owner\'s today and reads the owner\'s month', function (string $timezone, string $now, string $today, int $spikes) {
     $user = User::factory()->create(['currency_code' => 'EUR', 'timezone' => $timezone]);
-    $account = Account::factory()->create(['user_id' => $user->id, 'currency_code' => 'EUR']);
+    $account = Account::factory()->create(['user_id' => $user->id, 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
     $groceries = forecastExpenseCategory($user, forecastExpenseCategory($user));
     foreach (['2026-07-10', '2026-08-10', '2026-09-10'] as $date) {
         forecastCharge($account, $date, -10000, 'MERCADONA', $groceries);
@@ -41,7 +45,7 @@ it('starts on the owner\'s today and reads the owner\'s month', function (string
 
 it('freezes the owner\'s month, not the server\'s', function (string $timezone, string $now, string $month) {
     $user = User::factory()->create(['currency_code' => 'EUR', 'timezone' => $timezone]);
-    Account::factory()->create(['user_id' => $user->id, 'currency_code' => 'EUR']);
+    Account::factory()->create(['user_id' => $user->id, 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
 
     $this->travelTo(Carbon::parse($now, 'UTC'));
 
@@ -55,7 +59,7 @@ it('freezes the owner\'s month, not the server\'s', function (string $timezone, 
 
 it('rematches the last 45 days of the owner\'s calendar, not the server\'s', function (string $timezone, string $now, string $paidOn, bool $rematched) {
     $user = User::factory()->create(['currency_code' => 'EUR', 'timezone' => $timezone]);
-    $account = Account::factory()->create(['user_id' => $user->id, 'currency_code' => 'EUR']);
+    $account = Account::factory()->create(['user_id' => $user->id, 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
     Feature::for($user)->activate(Forecast::class);
     ForecastItem::factory()->amount(-90000)->create([
         'user_id' => $user->id,
@@ -77,4 +81,56 @@ it('rematches the last 45 days of the owner\'s calendar, not the server\'s', fun
     // 11 November in Auckland, 10 November on the server: the owner's window
     // no longer reaches 26 September.
     'a day less east of UTC' => ['Pacific/Auckland', '2026-11-10 12:00:00', '2026-09-26', false],
+]);
+
+it('estimates income from the three complete months before the owner\'s today (sync adaptation)', function (string $timezone, string $now, int $december) {
+    $user = User::factory()->create(['currency_code' => 'EUR', 'timezone' => $timezone]);
+    $account = Account::factory()->create(['user_id' => $user->id, 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
+    $salary = forecastIncomeCategory($user);
+    // The account's history starts in June, so July to October all count.
+    forecastCharge($account, '2026-06-05', -1000, 'CAFE');
+    foreach (['2026-09-28', '2026-10-28'] as $date) {
+        forecastCharge($account, $date, 300000, 'NOMINA', $salary);
+    }
+
+    $this->travelTo(Carbon::parse($now, 'UTC'));
+
+    $estimates = app(ForecastPlanBuilder::class)->build($user, $user->current_space_id)->input->estimates;
+    $income = collect($estimates)->filter(fn (MonthlyEstimate $estimate): bool => $estimate->isIncome() && $estimate->month === '2026-12');
+
+    expect($income->sum('amount'))->toBe($december);
+})->with([
+    // Still 31 October for the owner: July, August and September count, and
+    // only September has the salary, so its median is nothing.
+    'still October west of UTC' => ['America/Argentina/Buenos_Aires', '2026-11-01 00:30:00', 0],
+    // Already 1 November for the owner: August, September and October count.
+    'already November east of UTC' => ['Asia/Tokyo', '2026-10-31 16:00:00', 300000],
+]);
+
+it('lands a weekly line on the owner\'s calendar: every 7 days from its date, the first ones from the owner\'s today (sync adaptation)', function (string $timezone, string $now, string $today, array $dates) {
+    $user = User::factory()->create(['currency_code' => 'EUR', 'timezone' => $timezone]);
+    $account = Account::factory()->create(['user_id' => $user->id, 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
+    // A Monday cleaner, paid out of the app every week since 23 November.
+    ForecastItem::factory()->frequency(ForecastFrequency::Weekly)->amount(-5000)->create([
+        'user_id' => $user->id,
+        'account_id' => $account->id,
+        'destination_external' => true,
+        'anchor_date' => '2026-11-23',
+    ]);
+
+    $this->travelTo(Carbon::parse($now, 'UTC'));
+
+    $input = app(ForecastPlanBuilder::class)->build($user, $user->current_space_id)->input;
+
+    expect($input->startDate)->toBe($today)
+        ->and(array_slice(array_map(fn (Occurrence $occurrence): string => $occurrence->date, $input->occurrences), 0, 2))->toBe($dates);
+})->with([
+    // Already Tuesday 1 December in Auckland, still Monday 30 November on the
+    // server: Monday's occurrence is gone.
+    'east of UTC, just past its midnight' => ['Pacific/Auckland', '2026-11-30 11:30:00', '2026-12-01', ['2026-12-07', '2026-12-14']],
+    // Still Monday 30 November in Auckland: it is today's.
+    'east of UTC, just before its midnight' => ['Pacific/Auckland', '2026-11-30 10:30:00', '2026-11-30', ['2026-11-30', '2026-12-07']],
+    // Still Monday 30 November in Los Angeles, already Tuesday on the server.
+    'west of UTC, just before its midnight' => ['America/Los_Angeles', '2026-12-01 07:30:00', '2026-11-30', ['2026-11-30', '2026-12-07']],
+    'west of UTC, just past its midnight' => ['America/Los_Angeles', '2026-12-01 08:30:00', '2026-12-01', ['2026-12-07', '2026-12-14']],
 ]);

@@ -1,7 +1,7 @@
 import { PrivacyModeProvider } from '@/contexts/privacy-mode-context';
 import { type ForecastDashboardAlertData } from '@/types/forecast-entry';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ForecastAlertNotice } from './forecast-alert-notice';
 
 const post = vi.fn();
@@ -29,6 +29,7 @@ function alert(
             { name: 'property tax', amount: 40000 },
         ],
         remindOn: '2027-03-01',
+        today: '2026-11-30',
         ...overrides,
     };
 }
@@ -50,11 +51,11 @@ describe('ForecastAlertNotice', () => {
         renderNotice(alert());
 
         expect(
-            screen.getByText('April looks tight in your Checking'),
+            screen.getByText('April 2027 looks tight in your Checking'),
         ).toBeInTheDocument();
         expect(
             screen.getByText(
-                /You could drop to .*155 around 27 April because of car insurance and property tax\./,
+                /You could drop to .*155 around Apr 27, 2027 because of car insurance and property tax\./,
             ),
         ).toBeInTheDocument();
     });
@@ -63,7 +64,9 @@ describe('ForecastAlertNotice', () => {
         renderNotice(alert({ accountName: '' }));
 
         expect(
-            screen.getByText('April looks tight in your Encrypted account'),
+            screen.getByText(
+                'April 2027 looks tight in your Encrypted account',
+            ),
         ).toBeInTheDocument();
     });
 
@@ -71,7 +74,7 @@ describe('ForecastAlertNotice', () => {
         renderNotice(alert({ causes: [] }));
 
         expect(
-            screen.getByText(/You could drop to .*155 around 27 April\.$/),
+            screen.getByText(/You could drop to .*155 around Apr 27, 2027\.$/),
         ).toBeInTheDocument();
     });
 
@@ -97,7 +100,7 @@ describe('ForecastAlertNotice', () => {
         renderNotice(alert());
 
         fireEvent.click(
-            screen.getByRole('button', { name: 'Remind me in March' }),
+            screen.getByRole('button', { name: 'Remind me in March 2027' }),
         );
 
         expect(post).toHaveBeenCalledWith(
@@ -105,7 +108,7 @@ describe('ForecastAlertNotice', () => {
             expect.any(Object),
         );
         expect(
-            screen.queryByText('April looks tight in your Checking'),
+            screen.queryByText('April 2027 looks tight in your Checking'),
         ).not.toBeInTheDocument();
     });
 
@@ -117,11 +120,11 @@ describe('ForecastAlertNotice', () => {
         renderNotice(alert());
 
         fireEvent.click(
-            screen.getByRole('button', { name: 'Remind me in March' }),
+            screen.getByRole('button', { name: 'Remind me in March 2027' }),
         );
 
         expect(
-            screen.getByText('April looks tight in your Checking'),
+            screen.getByText('April 2027 looks tight in your Checking'),
         ).toBeInTheDocument();
     });
 
@@ -131,5 +134,31 @@ describe('ForecastAlertNotice', () => {
         expect(
             screen.queryByRole('button', { name: /Remind me/ }),
         ).not.toBeInTheDocument();
+    });
+});
+
+describe('ForecastAlertNotice within the year', () => {
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it('leaves the year out of a date in the current year', () => {
+        renderNotice(alert({ today: '2027-01-10' }));
+
+        expect(
+            screen.getByText('April looks tight in your Checking'),
+        ).toBeInTheDocument();
+        expect(screen.getByText(/around Apr 27 because/)).toBeInTheDocument();
+    });
+
+    it("reads the year from the owner's today, not the browser's clock (sync adaptation)", () => {
+        // Already 2027 in the browser, still 31 December for the owner.
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2027-01-01T10:00:00'));
+        renderNotice(alert({ today: '2026-12-31' }));
+
+        expect(
+            screen.getByText('April 2027 looks tight in your Checking'),
+        ).toBeInTheDocument();
     });
 });

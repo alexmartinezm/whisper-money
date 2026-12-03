@@ -3,6 +3,7 @@
 namespace App\Services\Forecast;
 
 use App\Enums\ForecastAlertLevel;
+use App\Enums\ForecastEstimateKind;
 use App\Models\Account;
 use App\Services\ExchangeRateService;
 use App\Services\Forecast\Data\ForecastContext;
@@ -116,6 +117,8 @@ class ForecastAllAccountsPresenter
                 $convert($account->id, $account->openingBalance),
                 $account->annualRateBps,
                 $account->minimumBalance === null ? null : $convert($account->id, $account->minimumBalance),
+                $account->trendSlope === null ? null : $convert($account->id, $account->trendSlope),
+                $account->trendBand === null ? null : $convert($account->id, $account->trendBand),
             ), array_values(array_filter($input->accounts, fn (ProjectionAccount $account): bool => $counted($account->id)))),
             array_map(fn (Occurrence $occurrence): Occurrence => new Occurrence(
                 $occurrence->itemId,
@@ -125,11 +128,7 @@ class ForecastAllAccountsPresenter
                 $occurrence->occurrenceDate,
                 $convert($occurrence->accountId, $occurrence->amount, $occurrence->destinationAccountId),
             ), array_values(array_filter($input->occurrences, fn (Occurrence $occurrence): bool => $counted($occurrence->accountId) || $counted($occurrence->destinationAccountId)))),
-            array_map(fn (MonthlyEstimate $estimate): MonthlyEstimate => new MonthlyEstimate(
-                $estimate->accountId,
-                $estimate->month,
-                $convert($estimate->accountId, $estimate->amount),
-            ), array_values(array_filter($input->estimates, fn (MonthlyEstimate $estimate): bool => $counted($estimate->accountId)))),
+            array_map(fn (MonthlyEstimate $estimate): MonthlyEstimate => $estimate->withAmount($convert($estimate->accountId, $estimate->amount)), array_values(array_filter($input->estimates, fn (MonthlyEstimate $estimate): bool => $counted($estimate->accountId)))),
             $input->startDate,
             $input->horizonMonths,
         );
@@ -201,8 +200,9 @@ class ForecastAllAccountsPresenter
 
     /**
      * Whether, in every month shown, what the accounts have above their
-     * threshold covers what the others are missing below theirs. Cards and
-     * loans have no threshold, so they neither lend nor count as short.
+     * threshold covers what the others are missing below theirs. Only a
+     * liquid account has a threshold: a card, a loan, an investment or a
+     * house neither lends nor counts as short.
      *
      * @param  array<string, string>  $currencies  The accounts counted: their currency by id.
      */
@@ -258,12 +258,47 @@ class ForecastAllAccountsPresenter
     {
         $plan = $this->rows->buildAll($context->user, $context->plan, $months);
         $withTotals = fn (array $group): array => [...$group, ...$this->groupTotals($context, $currencies, $group)];
+        $shown = fn (array $groups): array => array_map($withTotals, $this->ofIncludedAccounts($context, $groups));
 
         return [
-            'income' => array_map($withTotals, $plan['income']),
-            'expenses' => array_map($withTotals, $plan['expenses']),
-            'transfers' => $plan['transfers'],
+            'income' => $shown($plan['income']),
+            'expenses' => $shown($plan['expenses']),
+            'transfers' => $this->touchingIncludedAccounts($context, $plan['transfers']),
         ];
+    }
+
+    /**
+     * The groups with only the lines and estimates of the accounts the view
+     * counts: the "Available money" view leaves the projection-only ones out.
+     *
+     * @param  list<array<string, mixed>>  $groups
+     * @return list<array<string, mixed>>
+     */
+    private function ofIncludedAccounts(ForecastContext $context, array $groups): array
+    {
+        $included = array_flip($context->included->modelKeys());
+        $counted = fn (array $row): bool => isset($included[$row['accountId']]);
+        $narrowed = array_map(fn (array $group): array => [
+            ...$group,
+            'items' => array_values(array_filter($group['items'], $counted)),
+            'estimates' => array_values(array_filter($group['estimates'], $counted)),
+        ], $groups);
+
+        return array_values(array_filter($narrowed, fn (array $group): bool => $group['items'] !== [] || $group['estimates'] !== []));
+    }
+
+    /**
+     * The transfers that move money in or out of an account the view counts:
+     * one between two projection-only accounts is left out of "Available money".
+     *
+     * @param  list<array<string, mixed>>  $transfers
+     * @return list<array<string, mixed>>
+     */
+    private function touchingIncludedAccounts(ForecastContext $context, array $transfers): array
+    {
+        $included = array_flip($context->included->modelKeys());
+
+        return array_values(array_filter($transfers, fn (array $row): bool => isset($included[$row['accountId']]) || isset($included[(string) $row['definition']['destinationAccountId']])));
     }
 
     /**
@@ -294,7 +329,8 @@ class ForecastAllAccountsPresenter
 
         foreach ($group['estimates'] as $estimate) {
             $add($estimate['accountId'], $estimate['amounts']);
-            $real -= isset($currencies[$estimate['accountId']]) ? $this->toUserCurrency($context, $currencies[$estimate['accountId']], $estimate['current']['spent'] ?? 0) : 0;
+            $sign = $estimate['kind'] === ForecastEstimateKind::Income->value ? 1 : -1;
+            $real += isset($currencies[$estimate['accountId']]) ? $sign * $this->toUserCurrency($context, $currencies[$estimate['accountId']], $estimate['current']['spent'] ?? 0) : 0;
         }
 
         return ['totals' => $totals, 'current' => ['real' => $real, 'pending' => $pending]];

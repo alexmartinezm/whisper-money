@@ -1,3 +1,4 @@
+import { ForecastChartTooltip } from '@/components/forecast/forecast-chart-tooltip';
 import {
     Card,
     CardContent,
@@ -5,11 +6,16 @@ import {
     CardHeader,
     CardTitle,
 } from '@/components/ui/card';
-import { ChartConfig, ChartContainer } from '@/components/ui/chart';
+import {
+    ChartConfig,
+    ChartContainer,
+    ChartTooltip,
+} from '@/components/ui/chart';
 import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
 import { chartRoleColors } from '@/lib/chart-colors';
 import { shortAccountsByMonth } from '@/lib/forecast/all-accounts';
+import { roundTicks } from '@/lib/forecast/chart-axis';
 import {
     buildChartSeries,
     type ForecastChartPoint,
@@ -23,7 +29,7 @@ import {
 import { cn } from '@/lib/utils';
 import { type ForecastAllData, type ForecastData } from '@/types/forecast';
 import { __ } from '@/utils/i18n';
-import { useMemo } from 'react';
+import { type ReactNode, useMemo } from 'react';
 import {
     Area,
     Bar,
@@ -42,6 +48,11 @@ const CLOSE = chartRoleColors.accountMainLineColor;
 
 const BALANCE_AXIS = 'balance';
 
+const AXIS_TICK = { fontSize: 11, fill: 'var(--muted-foreground)' };
+
+/** The balance axis's width, which the month labels under the chart skip. */
+const AXIS_WIDTH = 48;
+
 const chartConfig = {
     income: { label: 'Income', color: INCOME },
     expenses: { label: 'Expenses', color: EXPENSE },
@@ -52,6 +63,41 @@ interface ForecastChartProps {
     forecast: ForecastData | ForecastAllData;
     selectedMonth: string | null;
     onSelectMonth: (month: string) => void;
+    /** In the header, next to the legend: the way to simulate an expense. */
+    action?: ReactNode;
+}
+
+/**
+ * The minimum the account's warnings read against, when its owner set one
+ * above zero: the chart draws it as a line. Zero is the axis itself, and the
+ * views of several accounts have no single minimum.
+ */
+function wantedMinimum(
+    forecast: ForecastData | ForecastAllData,
+): number | null {
+    const threshold = forecast.account?.alertThreshold ?? null;
+
+    return threshold !== null && threshold > 0 ? threshold : null;
+}
+
+/**
+ * The values the balance axis must show: the closes and their range, the
+ * minimum line and, where the bars share the axis, the bars standing on zero.
+ */
+function balanceAxisValues(
+    data: ForecastChartPoint[],
+    sharedWithBars: boolean,
+    minimum: number | null,
+): number[] {
+    const values = data.flatMap((point) => [
+        point.close,
+        ...(point.band ?? []),
+        ...(sharedWithBars ? [0, point.income, point.expenses] : []),
+    ]);
+
+    return [...values, minimum].filter(
+        (value): value is number => value !== null,
+    );
 }
 
 /** Whether a month has a column in the plan, so it can be picked. */
@@ -96,7 +142,17 @@ function Hatch({ id, color }: { id: string; color: string }) {
     );
 }
 
-function Legend({ total }: { total: boolean }) {
+function Legend({
+    total,
+    minimum,
+    currencyCode,
+}: {
+    total: boolean;
+    minimum: number | null;
+    currencyCode: string;
+}) {
+    const { formatAmount } = useFormatAmount();
+
     return (
         <div className="flex flex-wrap gap-4 text-xs text-muted-foreground">
             <span className="flex items-center gap-1.5">
@@ -119,7 +175,7 @@ function Legend({ total }: { total: boolean }) {
             </span>
             {total && (
                 <span className="flex items-center gap-1.5">
-                    <span className="size-2 rounded-full bg-destructive" />
+                    <span className="size-2 rounded-full bg-warning" />
                     {__('An account with a warning')}
                 </span>
             )}
@@ -130,6 +186,16 @@ function Legend({ total }: { total: boolean }) {
                 />
                 {__('Likely range')}
             </span>
+            {minimum !== null && (
+                <span className="flex items-center gap-1.5">
+                    <span className="w-4 border-t border-dashed border-warning" />
+                    {__('Your minimum (:amount)', {
+                        amount: formatAmount(minimum, currencyCode, {
+                            fractionDigits: 0,
+                        }),
+                    })}
+                </span>
+            )}
             <span className="flex items-center gap-1.5">
                 <svg className="size-2.5 rounded-sm" aria-hidden="true">
                     <rect
@@ -164,7 +230,7 @@ function MonthNote({
         const count = shortAccounts[point.month] ?? 0;
 
         return (
-            <span className={cn(base, 'font-semibold text-destructive')}>
+            <span className={cn(base, 'font-semibold text-warning')}>
                 {count === 0
                     ? '\u00a0'
                     : count === 1
@@ -209,19 +275,40 @@ export function ForecastChart({
     forecast,
     selectedMonth,
     onSelectMonth,
+    action,
 }: ForecastChartProps) {
     const locale = useLocale();
-    const total = forecast.scope === 'all';
+    const { formatCompactAmount } = useFormatAmount();
+    const total = forecast.scope !== 'account';
     const balanceAxis = total ? BALANCE_AXIS : 0;
     const points = useMemo(() => buildChartSeries(forecast), [forecast]);
     const shortAccounts = useMemo(
         () =>
-            forecast.scope === 'all' ? shortAccountsByMonth(forecast) : null,
+            forecast.scope !== 'account'
+                ? shortAccountsByMonth(forecast)
+                : null,
         [forecast],
     );
     const currentMonth = points.find(
         (point) => point.status === 'current',
     )?.month;
+    const minimum = wantedMinimum(forecast);
+    const axisValues = balanceAxisValues(points, !total, minimum);
+    const ticks =
+        axisValues.length === 0
+            ? [0]
+            : roundTicks(Math.min(...axisValues), Math.max(...axisValues));
+    const balanceTicks = {
+        ticks,
+        domain: [ticks[0], ticks[ticks.length - 1]],
+        tick: AXIS_TICK,
+        interval: 0,
+        tickLine: false,
+        axisLine: false,
+        width: AXIS_WIDTH,
+        tickFormatter: (value: number) =>
+            formatCompactAmount(value, forecast.currencyCode),
+    };
 
     return (
         <Card className="gap-4" data-test="forecast-chart">
@@ -236,7 +323,14 @@ export function ForecastChart({
                         {__('Pick a month to see it in the plan')}
                     </CardDescription>
                 </div>
-                <Legend total={total} />
+                <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
+                    <Legend
+                        total={total}
+                        minimum={minimum}
+                        currencyCode={forecast.currencyCode}
+                    />
+                    {action}
+                </div>
             </CardHeader>
             <CardContent className="flex flex-col">
                 <svg
@@ -258,7 +352,7 @@ export function ForecastChart({
                 >
                     <ComposedChart
                         data={points}
-                        margin={{ top: 16, right: 0, bottom: 0, left: 0 }}
+                        margin={{ top: 16, right: 0, bottom: 8, left: 0 }}
                         barGap={3}
                         onClick={(state) => {
                             const point = points.find(
@@ -278,14 +372,19 @@ export function ForecastChart({
                             />
                         </defs>
                         <XAxis dataKey="month" hide />
-                        {/* Bars must stand on zero, or their heights would mislead. */}
-                        <YAxis
-                            hide
-                            domain={[
-                                (dataMin: number) => Math.min(0, dataMin),
-                                'auto',
-                            ]}
-                        />
+                        {total ? (
+                            /* Bars must stand on zero, or their heights would mislead. On the right, so the balance axis has the left to itself. */
+                            <YAxis
+                                hide
+                                orientation="right"
+                                domain={[
+                                    (dataMin: number) => Math.min(0, dataMin),
+                                    'auto',
+                                ]}
+                            />
+                        ) : (
+                            <YAxis {...balanceTicks} />
+                        )}
                         {selectedMonth && (
                             <ReferenceArea
                                 x1={selectedMonth}
@@ -311,18 +410,34 @@ export function ForecastChart({
                         )}
                         {total && (
                             /* The total dwarfs a month's flows: its line gets an axis of its own, as in the design. */
-                            <YAxis
-                                yAxisId={BALANCE_AXIS}
-                                hide
-                                domain={['dataMin', 'dataMax']}
+                            <YAxis yAxisId={BALANCE_AXIS} {...balanceTicks} />
+                        )}
+                        {minimum !== null && (
+                            <ReferenceLine
+                                y={minimum}
+                                stroke="var(--warning)"
+                                strokeDasharray="4 4"
+                                ifOverflow="extendDomain"
                             />
                         )}
+                        <ChartTooltip
+                            content={({ active, label, coordinate }) => (
+                                <ForecastChartTooltip
+                                    active={active}
+                                    label={label}
+                                    coordinate={coordinate}
+                                    points={points}
+                                    forecast={forecast}
+                                />
+                            )}
+                        />
                         <Area
                             yAxisId={balanceAxis}
                             dataKey="band"
                             stroke="none"
                             fill={CLOSE}
                             fillOpacity={0.12}
+                            activeDot={false}
                             isAnimationActive={false}
                             connectNulls={false}
                         />
@@ -363,7 +478,10 @@ export function ForecastChart({
                         />
                     </ComposedChart>
                 </ChartContainer>
-                <div className="flex border-t">
+                <div
+                    className="flex border-t"
+                    style={{ marginLeft: AXIS_WIDTH }}
+                >
                     {points.map((point) => {
                         const selected = point.month === selectedMonth;
                         const label = monthShortLabel(point.month, locale);

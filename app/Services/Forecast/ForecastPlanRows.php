@@ -2,6 +2,8 @@
 
 namespace App\Services\Forecast;
 
+use App\Enums\ForecastEstimateBasis;
+use App\Enums\ForecastEstimateKind;
 use App\Models\Account;
 use App\Models\Category;
 use App\Models\ForecastItem;
@@ -17,7 +19,7 @@ use Illuminate\Database\Eloquent\Collection;
 /**
  * The rows of the forecast plan of one account, as the page shows them: the
  * income and the spend grouped under the user's parent categories, each with
- * its concrete lines and its estimated rest, and the transfers apart. Amounts
+ * its concrete lines and its estimate, and the transfers apart. Amounts
  * are signed from the account's side (a transfer into it is positive) and
  * keyed by `Y-m` month, only for the months given, so nothing past them is
  * ever sent. The month in progress also says what really happened: a line is
@@ -38,7 +40,7 @@ class ForecastPlanRows
     public function __construct(
         private readonly OccurrenceExpander $expander,
         private readonly ForecastHistory $history,
-        private readonly ForecastDrift $drift,
+        private readonly TransferEstimateRows $transferRows,
     ) {}
 
     /**
@@ -52,7 +54,7 @@ class ForecastPlanRows
             ->values();
         $estimates = array_values(array_filter($plan->categoryEstimates, fn (CategoryEstimate $estimate): bool => $estimate->accountId === $account->id));
 
-        return $this->assemble($user, $items, $estimates, fn (): string => $account->id, $months, false);
+        return $this->assemble($user, $items, $estimates, fn (): string => $account->id, $months, false, $this->transferRows->rows($plan->transferEstimates, $account->id, $months, $plan->projectedAccountIds()));
     }
 
     /**
@@ -66,7 +68,7 @@ class ForecastPlanRows
      */
     public function buildAll(User $user, ForecastPlan $plan, array $months): array
     {
-        return $this->assemble($user, $plan->items, $plan->categoryEstimates, fn (ForecastItem $item): string => $item->destination_account_id ?? $item->account_id, $months, true);
+        return $this->assemble($user, $plan->items, $plan->categoryEstimates, fn (ForecastItem $item): string => $item->destination_account_id ?? $item->account_id, $months, true, $this->transferRows->rows($plan->transferEstimates, null, $months, $plan->projectedAccountIds()));
     }
 
     /**
@@ -74,9 +76,10 @@ class ForecastPlanRows
      * @param  list<CategoryEstimate>  $estimates
      * @param  Closure(ForecastItem): string  $sideOf  The account each line's amounts are signed from.
      * @param  list<string>  $months
+     * @param  list<array<string, mixed>>  $estimatedTransfers  The usual transfers between the user's accounts, see TransferEstimateRows.
      * @return array{income: list<array<string, mixed>>, expenses: list<array<string, mixed>>, transfers: list<array<string, mixed>>}
      */
-    private function assemble(User $user, Collection $items, array $estimates, Closure $sideOf, array $months, bool $perAccountEstimates): array
+    private function assemble(User $user, Collection $items, array $estimates, Closure $sideOf, array $months, bool $perAccountEstimates, array $estimatedTransfers): array
     {
         $sides = $items->mapWithKeys(fn (ForecastItem $item): array => [$item->id => $sideOf($item)])->all();
         $occurrences = $this->occurrences($items, $months);
@@ -84,7 +87,7 @@ class ForecastPlanRows
         $dates = $this->datesIn($occurrences, $months[0]);
         $matched = $this->matchedThisMonth($items, $sides, $months[0]);
         $counterparts = $this->counterpartNames($user, $items, $sides);
-        $editing = $this->editDetails($user, $items, $occurrences, ForecastCalendar::horizonEnd($months[0].'-01', count($months)));
+        $editing = $this->editDetails($items, $occurrences, ForecastCalendar::horizonEnd($months[0].'-01', count($months)));
         $parents = $this->history->parentCategories($user);
         $groups = ['income' => [], 'expenses' => []];
         $transfers = [];
@@ -103,14 +106,20 @@ class ForecastPlanRows
             $groups[$section][$this->groupKey($item->category_id, $parents)]['items'][] = $row;
         }
 
-        foreach ($this->estimatesByGroup($estimates) as $key => $byAccount) {
-            foreach ($byAccount as $accountId => $accountEstimates) {
-                $row = $this->estimateRow($accountEstimates, $months);
+        foreach ($this->estimatesByGroup($estimates) as $section => $byGroup) {
+            foreach ($byGroup as $key => $byAccount) {
+                foreach ($byAccount as $accountId => $accountEstimates) {
+                    if ($this->isSetToNothing($accountEstimates, $months) && ! isset($groups[$section][$key]['items'])) {
+                        continue;
+                    }
 
-                if ($perAccountEstimates) {
-                    $groups['expenses'][$key]['estimates'][] = ['accountId' => (string) $accountId, ...$row];
-                } else {
-                    $groups['expenses'][$key]['estimate'] = $row;
+                    $row = $this->estimateRow($accountEstimates, $months);
+
+                    if ($perAccountEstimates) {
+                        $groups[$section][$key]['estimates'][] = ['accountId' => (string) $accountId, ...$row];
+                    } else {
+                        $groups[$section][$key]['estimate'] = $row;
+                    }
                 }
             }
         }
@@ -118,9 +127,9 @@ class ForecastPlanRows
         $categories = $this->categories(array_merge(array_keys($groups['income']), array_keys($groups['expenses'])));
 
         return [
-            'income' => $this->groupRows($groups['income'], $categories, $perAccountEstimates),
-            'expenses' => $this->groupRows($groups['expenses'], $categories, $perAccountEstimates),
-            'transfers' => $this->sortedByWeight($transfers),
+            'income' => $this->groupRows('income', $groups['income'], $categories, $perAccountEstimates),
+            'expenses' => $this->groupRows('expenses', $groups['expenses'], $categories, $perAccountEstimates),
+            'transfers' => $this->sortedByWeight([...$transfers, ...$estimatedTransfers]),
         ];
     }
 
@@ -141,14 +150,14 @@ class ForecastPlanRows
     /**
      * What the edit sheet of each line needs: the line as the client engine
      * expands it, the occurrence each month shown holds, how it is
-     * recognised, its last payments, and the update they suggest. Nothing
-     * past `$until` is sent: versions and overrides after it are left out.
+     * recognised and its last payments. Nothing past `$until` is sent:
+     * versions and overrides after it are left out.
      *
      * @param  Collection<int, ForecastItem>  $items
      * @param  list<Occurrence>  $occurrences
      * @return array<string, array<string, mixed>> By line id.
      */
-    private function editDetails(User $user, Collection $items, array $occurrences, string $until): array
+    private function editDetails(Collection $items, array $occurrences, string $until): array
     {
         $occurrenceDates = [];
 
@@ -157,13 +166,9 @@ class ForecastPlanRows
         }
 
         $payments = $this->recentPayments($items);
-        $drifts = $this->drift->suggestions($items);
         $details = [];
 
         foreach ($items as $item) {
-            $drift = $drifts[$item->id] ?? null;
-            $driftFrom = $drift === null ? null : $this->drift->startsOn($user, $item, $drift);
-
             $details[$item->id] = [
                 'accountId' => $item->account_id,
                 'categoryId' => $item->category_id,
@@ -173,7 +178,6 @@ class ForecastPlanRows
                 'amountTolerance' => $item->amount_tolerance,
                 'dateWindowDays' => $item->date_window_days,
                 'payments' => $payments[$item->id] ?? [],
-                'drift' => $driftFrom === null || $driftFrom > $until ? null : ['amount' => $drift->amount, 'from' => $driftFrom],
             ];
         }
 
@@ -391,22 +395,49 @@ class ForecastPlanRows
 
     /**
      * @param  list<CategoryEstimate>  $estimates
-     * @return array<string, array<string, list<CategoryEstimate>>> By group, then account id.
+     * @return array<'income'|'expenses', array<string, array<string, list<CategoryEstimate>>>> By section, group, then account id.
      */
     private function estimatesByGroup(array $estimates): array
     {
         $byGroup = [];
 
         foreach ($estimates as $estimate) {
-            $byGroup[$estimate->categoryId ?? self::OTHER][$estimate->accountId][] = $estimate;
+            $byGroup[$estimate->isIncome() ? 'income' : 'expenses'][$estimate->categoryId ?? self::OTHER][$estimate->accountId][] = $estimate;
         }
 
         return $byGroup;
     }
 
     /**
-     * The estimated rest of a group: negative amounts by month, and what the
-     * month in progress has spent of it so far.
+     * Whether the user set the estimate to zero in every month shown and the
+     * month in progress moved nothing on it: setting a category to zero
+     * removes it from the plan, unless lines of its own keep the group.
+     * EstimateCalculator only emits a month the user did not set when it
+     * moves money, so a row of nothing but zeros is one the user zeroed. The
+     * adjustment is kept, so the review sheet still lists it to be changed
+     * back.
+     *
+     * @param  list<CategoryEstimate>  $estimates
+     * @param  list<string>  $months
+     */
+    private function isSetToNothing(array $estimates, array $months): bool
+    {
+        $shown = array_flip($months);
+
+        foreach ($estimates as $estimate) {
+            if (isset($shown[$estimate->month]) && ($estimate->amount > 0 || $estimate->spent > 0)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * The estimate of a group: signed amounts by month (income positive,
+     * spend negative), its `kind`, its basis ("adjustment" once the user set
+     * any month shown, so the row says so), and what the month in progress has
+     * already spent or received of it (`spent`, positive).
      *
      * @param  list<CategoryEstimate>  $estimates
      * @param  list<string>  $months
@@ -427,13 +458,18 @@ class ForecastPlanRows
             if ($estimate->month === $months[0]) {
                 $current = ['spent' => $estimate->spent, 'planned' => $estimate->planned ?? $estimate->amount, 'left' => $estimate->amount];
             } else {
-                $amounts[$estimate->month] = -$estimate->amount;
+                $amounts[$estimate->month] = $estimate->signedAmount();
             }
 
             $basis ??= ['basis' => $estimate->basis->value, 'budgetAmount' => $estimate->budgetAmount];
+
+            if ($estimate->basis === ForecastEstimateBasis::Adjustment) {
+                $basis = ['basis' => $estimate->basis->value, 'budgetAmount' => null];
+            }
         }
 
         return [
+            'kind' => ($estimates[0] ?? null)?->kind->value ?? ForecastEstimateKind::Expense->value,
             ...($basis ?? ['basis' => null, 'budgetAmount' => null]),
             'amounts' => $amounts,
             'current' => $current,
@@ -456,11 +492,12 @@ class ForecastPlanRows
     /**
      * The groups heaviest first, the uncategorized one last.
      *
+     * @param  'income'|'expenses'  $section
      * @param  array<string, array{items?: list<array<string, mixed>>, estimate?: array<string, mixed>, estimates?: list<array<string, mixed>>}>  $groups
      * @param  array<string, Category>  $categories
      * @return list<array<string, mixed>>
      */
-    private function groupRows(array $groups, array $categories, bool $perAccountEstimates): array
+    private function groupRows(string $section, array $groups, array $categories, bool $perAccountEstimates): array
     {
         $rows = [];
 
@@ -468,6 +505,7 @@ class ForecastPlanRows
             $key = (string) $key;
             $rows[] = [
                 'key' => $key,
+                'section' => $section,
                 'categoryId' => $key === self::OTHER ? null : $key,
                 'name' => $categories[$key]->name ?? null,
                 'icon' => $categories[$key]->icon ?? null,
