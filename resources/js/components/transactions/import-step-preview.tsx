@@ -39,6 +39,56 @@ interface ImportStepPreviewProps {
     summary?: ReactNode;
 }
 
+export interface CompactRow {
+    key: string;
+    date: string;
+    description: ReactNode;
+    amountInCents: number;
+    currencyCode: string;
+}
+
+/**
+ * Date, description, amount: the shape of the account's latest transactions
+ * here, and of a broker file's operations shown for reference.
+ */
+export function CompactTransactionTable({
+    rows,
+    locale,
+}: {
+    rows: CompactRow[];
+    locale: string;
+}) {
+    return (
+        <Table>
+            <TableHeader>
+                <TableRow>
+                    <TableHead>{__('Date')}</TableHead>
+                    <TableHead>{__('Description')}</TableHead>
+                    <TableHead className="text-right">{__('Amount')}</TableHead>
+                </TableRow>
+            </TableHeader>
+            <TableBody>
+                {rows.map((row) => (
+                    <TableRow key={row.key}>
+                        <TableCell className="whitespace-nowrap">
+                            {formatDateMedium(row.date, locale)}
+                        </TableCell>
+                        <TableCell className="max-w-[200px] truncate">
+                            {row.description}
+                        </TableCell>
+                        <TableCell className="text-right font-mono">
+                            <AmountDisplay
+                                amountInCents={row.amountInCents}
+                                currencyCode={row.currencyCode}
+                            />
+                        </TableCell>
+                    </TableRow>
+                ))}
+            </TableBody>
+        </Table>
+    );
+}
+
 export function ImportStepPreview({
     transactions,
     currencyCode,
@@ -302,44 +352,20 @@ export function ImportStepPreview({
                     </CollapsibleTrigger>
                     <CollapsibleContent>
                         <div className="mt-3 max-h-[250px] overflow-auto rounded-lg border">
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>{__('Date')}</TableHead>
-                                        <TableHead>
-                                            {__('Description')}
-                                        </TableHead>
-                                        <TableHead className="text-right">
-                                            {__('Amount')}
-                                        </TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {existingTransactions.map((tx) => (
-                                        <TableRow key={tx.id}>
-                                            <TableCell className="whitespace-nowrap">
-                                                {formatDateMedium(
-                                                    tx.transaction_date,
-                                                    locale,
-                                                )}
-                                            </TableCell>
-                                            <TableCell className="max-w-[200px] truncate">
-                                                <TransactionDescription
-                                                    text={tx.description}
-                                                />
-                                            </TableCell>
-                                            <TableCell className="text-right font-mono">
-                                                <AmountDisplay
-                                                    amountInCents={tx.amount}
-                                                    currencyCode={
-                                                        tx.currency_code
-                                                    }
-                                                />
-                                            </TableCell>
-                                        </TableRow>
-                                    ))}
-                                </TableBody>
-                            </Table>
+                            <CompactTransactionTable
+                                rows={existingTransactions.map((tx) => ({
+                                    key: tx.id,
+                                    date: tx.transaction_date,
+                                    description: (
+                                        <TransactionDescription
+                                            text={tx.description}
+                                        />
+                                    ),
+                                    amountInCents: tx.amount,
+                                    currencyCode: tx.currency_code,
+                                }))}
+                                locale={locale}
+                            />
                         </div>
                     </CollapsibleContent>
                 </Collapsible>
