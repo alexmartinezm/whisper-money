@@ -977,6 +977,31 @@ describe('editing the forecast', () => {
         expect(row.querySelector('[data-test^="forecast-cell-"]')).toBeNull();
     });
 
+    it('labels the other account of a usual transfer while its name is encrypted on the device (sync adaptation)', () => {
+        const usual = line({
+            id: 'usual-transfer',
+            name: '',
+            kind: 'transfer',
+            source: 'estimate',
+            direction: 'out',
+            counterpartyName: '',
+            amounts: { '2026-12': -50000, '2027-01': -50000 },
+            occurrenceDates: {},
+            current: { planned: null, real: null, date: null, status: 'none' },
+        });
+        renderPage(
+            editable({
+                plan: { income: [], expenses: [home], transfers: [usual] },
+            }),
+            editingInput(),
+        );
+
+        const row = document.querySelector<HTMLElement>(
+            '[data-test="forecast-row-line:usual-transfer"]',
+        )!;
+        expect(row).toHaveTextContent('→ Encrypted account');
+    });
+
     it('offers no drift update on a line any more: a category covers what repeats', () => {
         renderPage(editable(), editingInput());
 
