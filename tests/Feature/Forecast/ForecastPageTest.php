@@ -336,3 +336,22 @@ describe('in a shared space (sync adaptation)', function () {
         }
     });
 });
+
+describe('today (sync adaptation)', function () {
+    it('is the owner\'s, on either side of UTC at their midnight', function (string $timezone, string $utcNow, string $today, string $month) {
+        $this->user->update(['timezone' => $timezone]);
+        $this->travelTo($utcNow);
+
+        $this->actingAs($this->user)->get(route('forecast.index'))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('forecast.today', $today)
+                ->where('forecast.months.0', ['month' => $month, 'status' => 'current'])
+                ->where('forecast.past.2.month', $month)
+                ->where('projectionInput.startDate', $today));
+    })->with([
+        'east of UTC, just past its midnight' => ['Pacific/Auckland', '2026-11-30 11:30:00', '2026-12-01', '2026-12'],
+        'east of UTC, just before its midnight' => ['Pacific/Auckland', '2026-11-30 10:30:00', '2026-11-30', '2026-11'],
+        'west of UTC, just before its midnight' => ['America/Los_Angeles', '2026-12-01 07:30:00', '2026-11-30', '2026-11'],
+        'west of UTC, just past its midnight' => ['America/Los_Angeles', '2026-12-01 08:30:00', '2026-12-01', '2026-12'],
+    ]);
+});
