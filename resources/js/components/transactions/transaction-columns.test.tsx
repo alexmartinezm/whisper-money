@@ -352,7 +352,8 @@ describe('createTransactionColumns description mark', () => {
             markOf,
         }).find(
             (column) =>
-                'accessorKey' in column && column.accessorKey === 'decryptedDescription',
+                'accessorKey' in column &&
+                column.accessorKey === 'decryptedDescription',
         );
 
         render(
