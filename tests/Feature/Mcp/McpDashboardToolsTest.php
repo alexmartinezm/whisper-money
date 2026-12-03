@@ -186,9 +186,13 @@ describe('widget reference', function () {
             'only work from a click',
             '{ account: accountId }',
             '{ budget: budgetId }',
-            '{ transactions: { categoryIds, accountIds, labelIds, dateFrom, dateTo, search } }',
+            '{ transactions: { categoryIds, categoryTypes, accountIds, labelIds, dateFrom, dateTo, cashflowBlock, amountMin, amountMax, creditorName, debtorName, categorySource, search } }',
             'YYYY-MM-DD',
+            'needs both dateFrom and dateTo',
+            'minor units',
             'Never a URL',
+        )->not->toContain(
+            'need currency',
         );
     });
 

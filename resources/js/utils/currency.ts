@@ -3,7 +3,7 @@
  * unit (cents), whatever the currency: the server and every importer agree on
  * that scale.
  */
-const MINOR_UNITS_PER_MAJOR = 100;
+export const MINOR_UNITS_PER_MAJOR = 100;
 
 /**
  * A major-unit amount as the integer the server stores, e.g. 3.99 to 399. The
