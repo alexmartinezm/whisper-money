@@ -1,7 +1,13 @@
 import { type ForecastRecurringCharge } from '@/types/forecast';
 import { type ServerTransaction } from '@/types/transaction';
-import { act, fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import {
+    act,
+    cleanup,
+    fireEvent,
+    render,
+    screen,
+} from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useRecurringChargesPanel } from './use-recurring-charges-panel';
 
 vi.mock('@/hooks/use-locale', () => ({ useLocale: () => 'en' }));
@@ -44,12 +50,15 @@ function renderMarks(
     ids: string[],
     charges: ForecastRecurringCharge[] | null = [spotify],
     enabled = true,
+    today = '2026-11-26',
 ) {
     const onRowClick = vi.fn();
 
     function Rows() {
         const panel = useRecurringChargesPanel(
-            charges ? { charges, totals: [], unreviewedCount: 1 } : undefined,
+            charges
+                ? { charges, totals: [], unreviewedCount: 1, today }
+                : undefined,
             enabled,
         );
 
@@ -90,6 +99,10 @@ function renderMarks(
 function panel(): DOMStringMap {
     return screen.getByTestId('panel').dataset;
 }
+
+afterEach(() => {
+    vi.useRealTimers();
+});
 
 describe('useRecurringChargesPanel', () => {
     it('marks only the rows a charge was detected from', () => {
@@ -139,6 +152,24 @@ describe('useRecurringChargesPanel', () => {
                 .getByTestId('recurring-charge-mark')
                 .getAttribute('aria-label'),
         ).toContain('expected on Jan 5');
+    });
+
+    it('tells a late charge by the owner’s day the server sent, not the browser’s clock (sync adaptation)', () => {
+        const due = { ...spotify, nextChargeOn: '2026-12-05' };
+        const label = () =>
+            screen
+                .getByTestId('recurring-charge-mark')
+                .getAttribute('aria-label');
+        // The browser's clock sits between the two owners' days.
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2026-12-05T12:00:00Z'));
+
+        renderMarks(['tx-1'], [due], true, '2026-12-04');
+        expect(label()).toContain('next on Dec 5');
+
+        cleanup();
+        renderMarks(['tx-1'], [due], true, '2026-12-06');
+        expect(label()).toContain('expected on Dec 5');
     });
 
     it('opens the panel on the charge, without opening the row', () => {

@@ -42,6 +42,7 @@ export function useRecurringChargesPanel(
         () => chargesByTransactionId(recurringCharges?.charges ?? []),
         [recurringCharges],
     );
+    const today = recurringCharges?.today;
 
     const openOn = useCallback((charge: ForecastRecurringCharge) => {
         setHighlightedKey(charge.key);
@@ -52,11 +53,16 @@ export function useRecurringChargesPanel(
         (transaction: ServerTransaction) => {
             const charge = byTransactionId.get(transaction.id);
 
-            return charge ? (
-                <RecurringChargeMark charge={charge} onOpen={openOn} />
+            // A charge only exists once the charges came, with their day.
+            return charge && today !== undefined ? (
+                <RecurringChargeMark
+                    charge={charge}
+                    today={today}
+                    onOpen={openOn}
+                />
             ) : null;
         },
-        [byTransactionId, openOn],
+        [byTransactionId, today, openOn],
     );
 
     return {

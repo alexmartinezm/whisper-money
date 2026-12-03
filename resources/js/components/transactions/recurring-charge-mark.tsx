@@ -19,9 +19,12 @@ import { Repeat } from 'lucide-react';
  */
 export function RecurringChargeMark({
     charge,
+    today,
     onOpen,
 }: {
     charge: ForecastRecurringCharge;
+    /** The owner's day the charges came with: see `nextChargeLabel`. */
+    today: string;
     onOpen: (charge: ForecastRecurringCharge) => void;
 }) {
     const locale = useLocale();
@@ -35,7 +38,7 @@ export function RecurringChargeMark({
         }),
         // A charge being dropped has no next one to look forward to.
         charge.drop === null
-            ? nextChargeLabel(charge, locale)
+            ? nextChargeLabel(charge, locale, today)
             : __('Dropped from :month', {
                   month: monthWithYear(charge.drop.month, locale),
               }),

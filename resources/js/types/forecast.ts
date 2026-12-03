@@ -458,4 +458,10 @@ export interface ForecastRecurringCharges {
     totals: { currencyCode: string; monthly: number; yearly: number }[];
     /** The charges neither kept nor dropped yet. */
     unreviewedCount: number;
+    /**
+     * `YYYY-MM-DD`: the owner's day the charges were detected on, which
+     * tells a late charge from one still to come (sync adaptation: never
+     * the browser's clock).
+     */
+    today: string;
 }

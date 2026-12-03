@@ -4,7 +4,7 @@ import {
     type ForecastRecurringCharges,
 } from '@/types/forecast';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RecurringChargesPanel } from './recurring-charges-panel';
 
 const router = vi.hoisted(() => ({ visit: vi.fn(), reload: vi.fn() }));
@@ -51,6 +51,7 @@ function data(charges: ForecastRecurringCharge[]): ForecastRecurringCharges {
         charges,
         totals: [{ currencyCode: 'EUR', monthly: 104710, yearly: 1256520 }],
         unreviewedCount: charges.length,
+        today: '2026-11-26',
     };
 }
 
@@ -112,6 +113,10 @@ const charges = [
 beforeEach(() => {
     router.visit.mockReset();
     mobile.value = false;
+});
+
+afterEach(() => {
+    vi.useRealTimers();
 });
 
 describe('RecurringChargesPanel', () => {
@@ -257,6 +262,36 @@ describe('RecurringChargesPanel', () => {
         expect(rows()).toHaveLength(5);
         expect(rowOf('Spotify').dataset.highlighted).toBe('true');
         expect(rowOf('Loan').dataset.highlighted).toBeUndefined();
+    });
+
+    it('labels a charge and an account whose names are still encrypted on the device (sync adaptation)', () => {
+        renderPanel(data([charge({ key: 'gym', name: '', accountName: '' })]));
+
+        const row = rows()[0];
+
+        expect(within(row).getByText('Unnamed line')).toBeTruthy();
+        expect(row.textContent).toContain('Monthly · Encrypted account ·');
+        expect(
+            within(row).getByRole('button', {
+                name: 'I’m dropping Unnamed line',
+            }),
+        ).toBeTruthy();
+        expect(
+            within(row).getByRole('button', { name: 'Keep Unnamed line' }),
+        ).toBeTruthy();
+    });
+
+    it('tells a late charge by the owner’s day the server sent, not the browser’s clock (sync adaptation)', () => {
+        // The browser is already past the due date; the owner is not.
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2026-12-10T12:00:00Z'));
+
+        renderPanel({
+            ...data([charge({ key: 'Spotify', nextChargeOn: '2026-12-05' })]),
+            today: '2026-12-04',
+        });
+
+        expect(rowOf('Spotify').textContent).toContain('next on Dec 5');
     });
 
     it('is a bottom drawer on the phone', () => {

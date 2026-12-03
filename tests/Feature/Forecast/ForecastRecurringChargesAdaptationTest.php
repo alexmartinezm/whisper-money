@@ -2,6 +2,7 @@
 
 use App\Enums\AccountType;
 use App\Features\Forecast;
+use App\Features\RecurringChargesInTransactions;
 use App\Models\Account;
 use App\Models\AccountBalance;
 use App\Models\ForecastEstimateAdjustment;
@@ -13,10 +14,12 @@ use Inertia\Testing\AssertableInertia;
 use Laravel\Pennant\Feature;
 
 /*
- * The "Recurring transactions" card on this fork (sync adaptation): what
- * it shows and the key it names a charge by never come from a field still
- * encrypted on the owner's device, and "next month", where a drop starts, is
- * the owner's.
+ * The "Recurring transactions" card, and the Transactions page's "Recurring
+ * charges" panel that reads the same payload, on this fork (sync
+ * adaptation): what they show and the key a charge is named by never come
+ * from a field still encrypted on the owner's device, and "next month",
+ * where a drop starts, and "today", which tells a late charge, are the
+ * owner's.
  */
 
 /**
@@ -80,4 +83,40 @@ it('starts a drop on the month after the owner\'s today, at a moment when UTC is
 })->with([
     'Auckland, already 1 December there' => ['Pacific/Auckland', '2026-11-30 11:30:00', '2027-01-01'],
     'Los Angeles, still 30 November there' => ['America/Los_Angeles', '2026-12-01 07:30:00', '2026-12-01'],
+]);
+
+it('sends the Transactions page panel no ciphertext either', function () {
+    $this->travelTo('2026-11-26 12:00:00');
+    $user = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
+    Feature::for($user)->activate([Forecast::class, RecurringChargesInTransactions::class]);
+    recurringAdaptationGym(
+        $user,
+        ['name' => 'U2FsdGVkX1+cipherAccount==', 'name_iv' => 'iv-account'],
+        ['description' => 'U2FsdGVkX1+cipherGym==', 'description_iv' => 'iv-gym', 'creditor_name' => null],
+    );
+
+    $this->actingAs($user)->get(route('transactions.index'))->assertInertia(fn (AssertableInertia $page) => $page
+        ->loadDeferredProps('recurring-charges', function (AssertableInertia $reload) {
+            $reload->where('recurringCharges.charges.0.name', '')
+                ->where('recurringCharges.charges.0.accountName', '');
+
+            expect(json_encode($reload->toArray()['props']['recurringCharges']))->not->toContain('cipher');
+        }));
+});
+
+it('sends the panel the owner\'s today, which tells a late charge, at a moment when UTC is on another day', function (string $timezone, string $now, string $today) {
+    $this->travelTo($now);
+    $user = User::factory()->onboarded()->create(['currency_code' => 'EUR', 'timezone' => $timezone]);
+    Feature::for($user)->activate([Forecast::class, RecurringChargesInTransactions::class]);
+    recurringAdaptationGym($user);
+
+    $this->actingAs($user)->get(route('transactions.index'))->assertInertia(fn (AssertableInertia $page) => $page
+        ->loadDeferredProps('recurring-charges', fn (AssertableInertia $reload) => $reload
+            ->where('recurringCharges.today', $today)
+            ->where('recurringCharges.charges.0.nextChargeOn', '2026-12-02')));
+})->with([
+    // Late for the owner, not yet for UTC.
+    'Auckland, already 3 December there' => ['Pacific/Auckland', '2026-12-02 11:30:00', '2026-12-03'],
+    // Not late for the owner, already for UTC.
+    'Los Angeles, still 2 December there' => ['America/Los_Angeles', '2026-12-03 07:30:00', '2026-12-02'],
 ]);

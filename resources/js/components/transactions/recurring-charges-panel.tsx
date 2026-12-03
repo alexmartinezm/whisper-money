@@ -212,7 +212,7 @@ function PanelBody({
                             charge={charge}
                             details={chargeDetails(
                                 charge,
-                                nextChargeLabel(charge, locale),
+                                nextChargeLabel(charge, locale, data.today),
                                 formatAmount,
                             )}
                             busy={busy}

@@ -35,11 +35,16 @@ class RecurringChargesPresenter
     ) {}
 
     /**
-     * @return array{charges: list<array<string, mixed>>, totals: list<array{currencyCode: string, monthly: int, yearly: int}>, unreviewedCount: int}
+     * `today` is the owner's day the charges were detected on, which the
+     * Transactions page's panel tells a late charge by (sync adaptation:
+     * never the browser's clock).
+     *
+     * @return array{charges: list<array<string, mixed>>, totals: list<array{currencyCode: string, monthly: int, yearly: int}>, unreviewedCount: int, today: string}
      */
     public function present(User $user, string $spaceId): array
     {
-        $charges = $this->charges->for($user, $spaceId);
+        $today = $user->localToday()->toDateString();
+        $charges = $this->charges->for($user, $spaceId, $today);
         $accounts = Account::query()->whereKey(array_unique(array_map(fn (RecurringCharge $charge): string => $charge->accountId, $charges)))->get(['id', 'name', 'name_iv'])
             ->mapWithKeys(fn (Account $account): array => [$account->id => $account->readableName()]);
         $expenseCategoryIds = $this->drops->expenseCategoryIds($user);
@@ -51,6 +56,7 @@ class RecurringChargesPresenter
             'charges' => $presented,
             'totals' => $this->totals($charges),
             'unreviewedCount' => count(array_filter($presented, fn (array $charge): bool => $charge['drop'] === null && ! $charge['kept'])),
+            'today' => $today,
         ];
     }
 

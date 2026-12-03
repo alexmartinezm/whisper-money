@@ -34,7 +34,12 @@ function data(
     charges: ForecastRecurringCharge[],
     totals = [{ currencyCode: 'EUR', monthly: 16099, yearly: 193188 }],
 ): ForecastRecurringCharges {
-    return { charges, totals, unreviewedCount: charges.length };
+    return {
+        charges,
+        totals,
+        unreviewedCount: charges.length,
+        today: '2026-11-26',
+    };
 }
 
 /** The last request sent: its url, method and data. */
