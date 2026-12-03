@@ -230,10 +230,10 @@ it('loads each chunk\'s categories and labels in one query instead of one per tr
 
     // One load for the chunk, under its row locks. Re-reading each locked row
     // with its relations fired one category and one label query per row,
-    // which is the N+1 Sentry flagged upstream. The labels are read twice:
-    // once by the job's own eager load, once fresh under the locks.
+    // which is the N+1 Sentry flagged upstream. The job does not load them
+    // itself: the service only trusts what it reads under the locks.
     expect($categoryEagerLoadQueries)->toHaveCount(1)
-        ->and($labelEagerLoadQueries)->toHaveCount(2);
+        ->and($labelEagerLoadQueries)->toHaveCount(1);
 
     foreach ($transactions as $transaction) {
         expect(budgetsOf($transaction))->toBe([$this->catchAllPeriod->id]);

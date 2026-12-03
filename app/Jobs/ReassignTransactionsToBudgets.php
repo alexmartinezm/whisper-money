@@ -40,13 +40,14 @@ class ReassignTransactionsToBudgets implements ShouldQueue
     {
         Transaction::query()
             ->whereIn('id', $this->transactionIds)
-            // Both relations {@see BudgetTransactionService::assignTransaction()}
-            // reaches for, so a 200-row chunk does not turn into 200 account
-            // lookups: the service reuses the account loaded here. Trashed
+            // The account, so a 200-row chunk does not turn into 200 account
+            // lookups: {@see BudgetTransactionService::assignTransactions()}
+            // reuses the one loaded here. Its labels and category it re-reads
+            // under the row locks, so loading them here would be wasted. Trashed
             // accounts are included to match the load there — without them a
             // trashed account would be loaded as null, which the service does
             // not reuse, so the lookup per row would come back.
-            ->with(['labels', 'account' => fn ($query) => $query->withTrashed()])
+            ->with(['account' => fn ($query) => $query->withTrashed()])
             // Assigned as a batch, so the category tree, the periods covering
             // each date and the catch-all's claimants are read once per chunk
             // rather than once for every transaction.

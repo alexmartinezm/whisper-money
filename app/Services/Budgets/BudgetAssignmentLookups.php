@@ -281,8 +281,8 @@ class BudgetAssignmentLookups
     private function livePeriods(string $userId, ?string $spaceId): Builder
     {
         return BudgetPeriod::query()
-            // An archived budget stops taking in new data from the day it
-            // was archived; what it already counted stays as it was.
+            // An archived budget takes in nothing new, whatever the
+            // transaction's date; what it already counted stays as it was.
             // Spelled out rather than via Budget::scopeNotArchived: inside
             // a whereHas closure the builder is not typed to the model.
             ->whereHas('budget', fn ($query) => $query

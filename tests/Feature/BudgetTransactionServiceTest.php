@@ -15,6 +15,7 @@ use App\Services\BudgetNotificationService;
 use App\Services\Budgets\BudgetAssignmentLookups;
 use App\Services\BudgetTransactionService;
 use App\Services\CategoryTree;
+use App\Services\TransactionSplitter;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
@@ -1236,8 +1237,10 @@ test('reassigning a mixed batch lands every transaction where assigning it alone
     $held = $make($this->user, $untracked, 3);
 
     $expected = [
-        // Before and after the archive day: only the running budget takes it in.
+        // Before, on and after the archive day: only the running budget takes
+        // it in (upstream's archived budget still counts what predates the day).
         [$make($this->user, $child, 10), [$categoryPeriod->id]],
+        [$make($this->user, $child, 5), [$categoryPeriod->id]],
         [$make($this->user, $child, 2), [$categoryPeriod->id]],
         // Tracked by label and by category at once.
         [$make($this->user, $parent, 2, $label), [$categoryPeriod->id, $labelPeriod->id]],
@@ -1276,6 +1279,86 @@ test('reassigning a mixed batch lands every transaction where assigning it alone
     foreach ($expected as [$transaction, $periodIds]) {
         expect(periodIdsOf($transaction))->toEqualCanonicalizing($periodIds)
             ->and(periodIdsOf($transaction))->toEqualCanonicalizing($alone[$transaction->id]);
+    }
+});
+
+test('reassigning a batch skips a row trashed or split since it was loaded, and still assigns the rest', function () {
+    $category = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Expense]);
+    $period = periodTracking($category);
+    $stalePeriod = periodTracking(Category::factory()->create(['user_id' => $this->user->id]));
+
+    [$trashed, $split, $kept] = Transaction::factory()->forUser($this->user)->count(3)->create([
+        'user_id' => $this->user->id,
+        'category_id' => $category->id,
+        'transaction_date' => now()->subDays(2),
+        'amount' => -1000,
+    ])->all();
+    // Creating them assigned them already; start from the row below.
+    BudgetTransaction::query()->delete();
+    $staleRow = BudgetTransaction::factory()->create(['transaction_id' => $trashed->id, 'budget_period_id' => $stalePeriod->id, 'amount' => 1000]);
+
+    // Loaded by the job, then deleted and split before the batch locks its
+    // rows. Deleted quietly: the delete queues its own unassignment, which
+    // has not run yet.
+    $loaded = Transaction::query()->whereKey([$trashed->id, $split->id, $kept->id])->get();
+    $trashed->deleteQuietly();
+    app(TransactionSplitter::class)->split($split, [['amount' => -600], ['amount' => -400]]);
+
+    $this->service->assignTransactions($loaded, notify: false);
+
+    expect(periodIdsOf($trashed))->toBe([$stalePeriod->id])
+        ->and($staleRow->fresh()->amount)->toBe(1000)
+        ->and(periodIdsOf($split))->toBe([])
+        ->and(periodIdsOf($kept))->toBe([$period->id]);
+});
+
+test('reassigning a batch ignores an archived budget of another space or owner holding one of its rows', function () {
+    $otherUser = User::factory()->create();
+    $otherSpace = Space::factory()->create(['owner_id' => $this->user->id]);
+    $untracked = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Expense]);
+    $catchAll = catchAllPeriodOf($this->user);
+
+    $archivedPeriodOf = fn (User $user, ?Space $space): BudgetPeriod => BudgetPeriod::factory()->create([
+        'budget_id' => Budget::factory()->forCategories(Category::factory()->create([
+            'user_id' => $user->id,
+            'space_id' => $space?->id,
+            'type' => CategoryType::Expense,
+        ]))->create([
+            'user_id' => $user->id,
+            'space_id' => $space?->id,
+            'archived_at' => now()->subDays(5),
+        ])->id,
+        'start_date' => now()->subDays(30),
+        'end_date' => now()->addDays(30),
+    ]);
+    $otherSpacePeriod = $archivedPeriodOf($this->user, $otherSpace);
+    $otherOwnerPeriod = $archivedPeriodOf($otherUser, null);
+
+    [$heldInOtherSpace, $heldByOtherOwner] = Transaction::factory()->forUser($this->user)->count(2)->create([
+        'user_id' => $this->user->id,
+        'category_id' => $untracked->id,
+        'transaction_date' => now()->subDays(2),
+        'amount' => -1000,
+    ])->all();
+
+    $reset = function () use ($heldInOtherSpace, $heldByOtherOwner, $otherSpacePeriod, $otherOwnerPeriod): void {
+        BudgetTransaction::query()->delete();
+        BudgetTransaction::factory()->create(['transaction_id' => $heldInOtherSpace->id, 'budget_period_id' => $otherSpacePeriod->id, 'amount' => 1000]);
+        BudgetTransaction::factory()->create(['transaction_id' => $heldByOtherOwner->id, 'budget_period_id' => $otherOwnerPeriod->id, 'amount' => 1000]);
+    };
+
+    // Only this space's own archived budgets claim a transaction away from its
+    // catch-all, on the chunk's path as on the one-at-a-time one. The foreign
+    // rows are left as they are: archived budgets keep what they counted.
+    foreach ([
+        fn () => (new ReassignTransactionsToBudgets([$heldInOtherSpace->id, $heldByOtherOwner->id], notify: false))->handle($this->service),
+        fn () => collect([$heldInOtherSpace, $heldByOtherOwner])->each(fn (Transaction $transaction) => $this->service->assignTransaction($transaction->fresh(), notify: false)),
+    ] as $assign) {
+        $reset();
+        $assign();
+
+        expect(periodIdsOf($heldInOtherSpace))->toEqualCanonicalizing([$otherSpacePeriod->id, $catchAll->id])
+            ->and(periodIdsOf($heldByOtherOwner))->toEqualCanonicalizing([$otherOwnerPeriod->id, $catchAll->id]);
     }
 });
 
