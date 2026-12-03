@@ -2,19 +2,9 @@ import {
     Amount,
     Button,
     ChartTooltip,
-    Dialog,
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuLabel,
-    DropdownMenuSeparator,
-    DropdownMenuTrigger,
     formatMoney,
     Input,
     Label,
-    Popover,
-    PopoverContent,
-    PopoverTrigger,
     Select,
     SelectItem,
     Switch,
@@ -24,7 +14,7 @@ import {
     useWidgetEnv,
     wm,
 } from '@whisper-money/widget-sdk';
-import { Info, MoreHorizontal } from 'lucide-react';
+import { Download, Info } from 'lucide-react';
 import { useState } from 'react';
 import { Bar, BarChart, ResponsiveContainer, XAxis } from 'recharts';
 
@@ -46,51 +36,19 @@ export default function Rent() {
                 <h3 className="text-sm font-medium text-muted-foreground">
                     Alquiler
                 </h3>
-                <div className="flex items-center gap-1">
-                    <Popover>
-                        <PopoverTrigger
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label="Qué es"
-                        >
-                            <Info size={16} />
-                        </PopoverTrigger>
-                        <PopoverContent size="sm" className="text-sm">
-                            <p>Cobros con la etiqueta Alquiler.</p>
-                        </PopoverContent>
-                    </Popover>
-                    <DropdownMenu>
-                        <DropdownMenuTrigger
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label="Más opciones"
-                        >
-                            <MoreHorizontal size={16} />
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent>
-                            <DropdownMenuLabel>Este mes</DropdownMenuLabel>
-                            <DropdownMenuItem
-                                onSelect={() => setIsExpected(!isExpected)}
-                            >
-                                {isExpected
-                                    ? 'Marcar como no esperado'
-                                    : 'Marcar como esperado'}
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onSelect={() => setOpen(true)}>
-                                Ver detalle
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                                onSelect={() =>
-                                    wm.download('alquiler', buckets)
-                                }
-                            >
-                                Descargar CSV
-                            </DropdownMenuItem>
-                        </DropdownMenuContent>
-                    </DropdownMenu>
-                </div>
+                <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Descargar CSV"
+                    onClick={() => wm.download('alquiler', buckets)}
+                >
+                    <Download size={16} />
+                </Button>
             </div>
+            <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                <Info size={12} />
+                Cobros con la etiqueta Alquiler.
+            </p>
             {last ? (
                 <Amount
                     amount={last.sum}
@@ -102,16 +60,10 @@ export default function Rent() {
                 {isExpected ? 'Esperado' : 'No esperado'} · {committed} € el día{' '}
                 {day}
             </p>
-            <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-                Ver más
+            <Button variant="outline" size="sm" onClick={() => setOpen(!open)}>
+                {open ? 'Ver menos' : 'Ver más'}
             </Button>
-            <Dialog
-                open={open}
-                onOpenChange={setOpen}
-                title="Alquiler"
-                description="Cobros de los últimos meses"
-                size="lg"
-            >
+            {open ? (
                 <Tabs
                     tabs={[
                         { value: 'history', label: 'Historial' },
@@ -136,24 +88,13 @@ export default function Rent() {
                                             ? ' · revisado'
                                             : ''}
                                     </span>
-                                    <DropdownMenu>
-                                        <DropdownMenuTrigger
-                                            variant="ghost"
-                                            size="icon-sm"
-                                            aria-label={`Opciones de ${bucket.month}`}
-                                        >
-                                            <MoreHorizontal size={16} />
-                                        </DropdownMenuTrigger>
-                                        <DropdownMenuContent>
-                                            <DropdownMenuItem
-                                                onSelect={() =>
-                                                    setPicked(bucket.month)
-                                                }
-                                            >
-                                                Marcar como revisado
-                                            </DropdownMenuItem>
-                                        </DropdownMenuContent>
-                                    </DropdownMenu>
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() => setPicked(bucket.month)}
+                                    >
+                                        Marcar como revisado
+                                    </Button>
                                 </li>
                             ))}
                         </ul>
@@ -222,7 +163,7 @@ export default function Rent() {
                         </Button>
                     </TabsContent>
                 </Tabs>
-            </Dialog>
+            ) : null}
         </div>
     );
 }

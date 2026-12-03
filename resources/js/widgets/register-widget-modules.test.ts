@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { registerWidgetModules } from './load-widget-module';
+import {
+    loadWidgetModule,
+    registerWidgetModules,
+    WidgetModuleError,
+} from './load-widget-module';
 import { widgetSdkModule } from './runtime/widget-runtime';
 import * as sdk from './sdk';
 import { SDK_MODULE } from './validator/allowlist';
@@ -21,9 +25,8 @@ vi.mock('./runtime/harden-intrinsics', () => ({
     },
 }));
 
-/** The SDK's interactive primitives (upstream #1483), components and all. */
+/** The SDK's interactive controls (upstream #1483) a widget links against. */
 const INTERACTIVE_EXPORTS = [
-    'Dialog',
     'Input',
     'Label',
     'Switch',
@@ -31,6 +34,14 @@ const INTERACTIVE_EXPORTS = [
     'SelectItem',
     'Tabs',
     'TabsContent',
+] as const;
+
+/**
+ * Upstream #1483's overlays a widget would control: built and tested
+ * (dialog.tsx, menus.tsx) but never in the registry.
+ */
+const WITHHELD_OVERLAYS = [
+    'Dialog',
     'DropdownMenu',
     'DropdownMenuTrigger',
     'DropdownMenuContent',
@@ -72,9 +83,29 @@ describe('registerWidgetModules with the interactive primitives', () => {
         }
 
         expect(() => {
-            (sdk.Dialog as unknown as { displayName: string }).displayName =
+            (sdk.Tabs as unknown as { displayName: string }).displayName =
                 'Evil';
         }).toThrow(TypeError);
+    });
+
+    it('has none of the withheld overlays, so a compiled widget cannot link one', async () => {
+        registerWidgetModules({
+            [SDK_MODULE]: widgetSdkModule(sdk),
+        } as unknown as Parameters<typeof registerWidgetModules>[0]);
+
+        const registry = (globalThis as unknown as Record<symbol, unknown>)[
+            Symbol.for('whisper-money.widget-modules')
+        ] as Record<string, Record<string, unknown>>;
+
+        for (const name of WITHHELD_OVERLAYS) {
+            expect(Object.hasOwn(registry[SDK_MODULE], name), name).toBe(false);
+            await expect(
+                loadWidgetModule(
+                    `import{${name} as O}from"${SDK_MODULE}";export default function W(){return O}`,
+                ),
+                name,
+            ).rejects.toThrow(WidgetModuleError);
+        }
     });
 
     it('hands the new components frozen element props', () => {

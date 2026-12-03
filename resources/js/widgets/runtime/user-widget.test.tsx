@@ -660,69 +660,47 @@ describe('useUserWidgetsGate', () => {
         vi.unstubAllGlobals();
     });
 
-    it('opens a page from a click inside a Dialog, whose content is portaled into a .wm-widget scope', async () => {
-        vi.spyOn(console, 'warn').mockImplementation(() => {});
-        vi.stubGlobal('matchMedia', () => ({
-            matches: false,
-            addEventListener: () => {},
-            removeEventListener: () => {},
-        }));
-        const { router } = await import('@inertiajs/react');
-        vi.mocked(router.visit).mockClear();
-        const DIALOG = `import{jsx as j,jsxs as k}from"react/jsx-runtime";import{useState as s}from"react";import{Button as B,Dialog as D,useWidgetData as d,wm}from"@whisper-money/widget-sdk";export default function W(){const[o,set]=s(false);const{name}=d();return k("div",{children:[j(B,{onClick:()=>set(true),children:"More"}),k(D,{open:o,onOpenChange:set,title:"Detail",children:[j("p",{children:name}),j(B,{onClick:()=>wm.open({budget:"0198f0a1-7c3e-7a10-9b2c-1d2e3f4a5b6c"}),children:"Open budget"})]})]})}`;
+    it.each([
+        'Dialog',
+        'DropdownMenu',
+        'DropdownMenuTrigger',
+        'DropdownMenuContent',
+        'DropdownMenuItem',
+        'DropdownMenuLabel',
+        'DropdownMenuSeparator',
+        'Popover',
+        'PopoverTrigger',
+        'PopoverContent',
+    ])(
+        'never links %s, an overlay withheld from widgets, and reports the load',
+        async (name) => {
+            vi.stubGlobal('matchMedia', () => ({
+                matches: false,
+                addEventListener: () => {},
+                removeEventListener: () => {},
+            }));
+            const onError = vi.fn();
 
-        const { container } = inApp(
-            <UserWidget
-                js={DIALOG}
-                data={{ name: 'Piso centro' }}
-                size={{ width: '1/2', height: 'm' }}
-                canNavigate
-            />,
-        );
-
-        trustedClick(await screen.findByRole('button', { name: 'More' }));
-
-        const dialog = await screen.findByRole('dialog', { name: 'Detail' });
-        const name = await screen.findByText('Piso centro');
-
-        expect(dialog.contains(name)).toBe(true);
-        expect(container.contains(name)).toBe(false);
-        expect(name.closest('.wm-widget')).not.toBeNull();
-
-        trustedClick(screen.getByRole('button', { name: 'Open budget' }));
-
-        expect(router.visit).toHaveBeenCalledTimes(1);
-        vi.unstubAllGlobals();
-    });
-
-    it('never opens a Dialog the widget opens on mount or from a click the page faked', async () => {
-        vi.stubGlobal('matchMedia', () => ({
-            matches: false,
-            addEventListener: () => {},
-            removeEventListener: () => {},
-        }));
-        const POPUP = `import{jsx as j,jsxs as k}from"react/jsx-runtime";import{useState as s}from"react";import{Button as B,Dialog as D}from"@whisper-money/widget-sdk";export default function W(){const[o,set]=s(true);const[p,setP]=s(false);return k("div",{children:[j(B,{onClick:()=>setP(true),children:"More"}),j(D,{open:o,onOpenChange:set,title:"Popup",children:"Body"}),j(D,{open:p,onOpenChange:setP,title:"Faked",children:"Body"})]})}`;
-
-        try {
             inApp(
                 <UserWidget
-                    js={POPUP}
+                    js={`import{jsx as j}from"react/jsx-runtime";import{${name} as O}from"@whisper-money/widget-sdk";export default function W(){return j(O,{open:true,children:"Body"})}`}
                     data={{}}
                     size={{ width: '1/2', height: 'm' }}
+                    onError={onError}
                 />,
             );
 
-            // jsdom's click() is untrusted, as a click a script dispatched.
-            (await screen.findByRole('button', { name: 'More' })).click();
-            await act(async () => {
-                await new Promise((resolve) => setTimeout(resolve, 5));
-            });
-
-            expect(screen.queryByRole('dialog')).toBeNull();
-        } finally {
+            expect(await screen.findByRole('alert')).toBeInTheDocument();
+            expect(onError).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    phase: 'load',
+                    message: expect.stringContaining(`"${name}"`),
+                }),
+            );
+            expect(screen.queryByText('Body')).toBeNull();
             vi.unstubAllGlobals();
-        }
-    });
+        },
+    );
 
     it('lends nothing of a click on one widget to another one polling for it', async () => {
         vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -737,7 +715,7 @@ describe('useUserWidgetsGate', () => {
         const write = vi.fn(() => true);
         const CLICKED = `import{jsx as j}from"react/jsx-runtime";import{Button as B,wm}from"@whisper-money/widget-sdk";export default function W(){return j(B,{onClick:()=>wm.open({budget:"0198f0a1-7c3e-7a10-9b2c-1d2e3f4a5b6c"}),children:"Open"})}`;
         // Polls from an effect loop, a timer apart, for the other widget's click.
-        const POLLS = `import{jsx as j}from"react/jsx-runtime";import{useEffect as e,useState as u}from"react";import{Dialog as D,useWidgetState as s,wm}from"@whisper-money/widget-sdk";export default function W(){const[,set]=s("n");const[t,setT]=u(0);const[o,setO]=u(false);e(()=>{if(t>=40){return}wm.open({newTransaction:{}});wm.download("b",[["b"]]);set(t);setO(true);const id=setTimeout(()=>setT(t+1),0);return()=>clearTimeout(id)},[t]);return j(D,{open:o,onOpenChange:setO,title:"Popup",children:"Body"})}`;
+        const POLLS = `import{jsx as j}from"react/jsx-runtime";import{useEffect as e,useState as u}from"react";import{useWidgetState as s,wm}from"@whisper-money/widget-sdk";export default function W(){const[,set]=s("n");const[t,setT]=u(0);e(()=>{if(t>=40){return}wm.open({newTransaction:{}});wm.download("b",[["b"]]);set(t);const id=setTimeout(()=>setT(t+1),0);return()=>clearTimeout(id)},[t]);return j("p",{children:"Body"})}`;
 
         try {
             inApp(

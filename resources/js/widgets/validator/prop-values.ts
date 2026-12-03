@@ -271,7 +271,7 @@ function checkHandler(
 }
 
 /**
- * An SDK callback (`onValueChange`, `onCheckedChange`, `onOpenChange`…): the
+ * An SDK callback (`onValueChange`, `onCheckedChange`, `onCommit`…): the
  * SDK calls it with one value, so it takes at most one parameter, and that
  * one a plain name: a destructuring, a default or a rest parameter would be
  * a way to ask for more than the value. A `useState` or `useWidgetState`

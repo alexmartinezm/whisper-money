@@ -7,12 +7,17 @@ import { open } from './open';
  * React, Recharts and lucide. The validator holds the contract
  * (validator/sdk-spec.ts) and sdk.test.ts checks this module exports exactly
  * that, no more and no less.
+ *
+ * The overlays a widget would control (Dialog in dialog.tsx; DropdownMenu,
+ * Popover and their parts in menus.tsx) are built and tested but are not part
+ * of the SDK a widget links against: a widget must not control an overlay
+ * over the app until one user action can open at most one and a user's close
+ * always holds.
  */
 export { Amount } from './amount';
 export { BankLogo } from './bank-logo';
 export { ChartTooltip } from './chart-tooltip';
 export { useWidgetData, useWidgetEnv } from './context';
-export { Dialog } from './dialog';
 export {
     Input,
     Label,
@@ -25,17 +30,6 @@ export {
 export { formatMoney } from './format-money';
 export { get } from './get';
 export { useLazyWidgetData } from './lazy-data';
-export {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuLabel,
-    DropdownMenuSeparator,
-    DropdownMenuTrigger,
-    Popover,
-    PopoverContent,
-    PopoverTrigger,
-} from './menus';
 export {
     Badge,
     Button,

@@ -237,8 +237,11 @@ themselves.
   data, not code: `get_widget` returns its current values, `set_widget_state`
   writes them (no new revision), and an `update_widget` that drops a key or
   changes its type drops what was stored in it, listed in
-  `state_dropped_keys`. A data call only a detail view needs (a "See more"
-  Dialog with a longer history) is marked `lazy: true`: the dashboard leaves
+  `state_dropped_keys`. A widget has no dialog, popover or menu of its own: it
+  shows a detail inline, in a tab (`<Tabs>`) or a section the user expands,
+  and takes a few settings with `<Input>`, `<Switch>` and `<Select>`. A data
+  call only a detail view needs (a longer history in a "History" tab or a
+  "See more" section) is marked `lazy: true`: the dashboard leaves
   it out of `useWidgetData()` and the widget loads it with
   `useLazyWidgetData(key).load(params?)`, optionally with other params its
   endpoint takes (see `get_widget_sdk`); the preview answers it with the

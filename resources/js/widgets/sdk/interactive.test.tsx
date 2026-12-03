@@ -24,6 +24,7 @@ import {
 } from '../testing/trusted-events';
 import { useWidgetCallback } from './callbacks';
 import { type WidgetEnv, WidgetSdkProvider } from './context';
+import * as dialog from './dialog';
 import {
     createWidgetFrameToken,
     currentWidgetGesture,
@@ -32,7 +33,8 @@ import {
     type WidgetFrameToken,
     type WidgetGestureOptions,
 } from './gesture';
-import * as sdk from './index';
+import * as sdkIndex from './index';
+import * as menus from './menus';
 import { MAX_WIDGET_TEXT_LENGTH } from './props';
 import { type WidgetStateHost } from './state';
 import {
@@ -42,6 +44,13 @@ import {
     useWidgetFrameGestures,
     WidgetGestureHost,
 } from './user-gesture';
+
+/**
+ * The SDK with the overlays a widget would control next to what it exports:
+ * Dialog, the menus and the popovers are withheld from widgets (sdk/index.ts)
+ * but their code stays guarded here for when they are enabled.
+ */
+const sdk = { ...sdkIndex, ...dialog, ...menus };
 
 const { saveBlob } = vi.hoisted(() => ({ saveBlob: vi.fn() }));
 

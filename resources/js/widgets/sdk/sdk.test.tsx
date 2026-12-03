@@ -106,6 +106,39 @@ describe('the SDK module', () => {
             expect(Object.keys(widgetSdkModule(sdk))).not.toContain(name);
         }
     });
+
+    it('withholds the overlays a widget would control, and keeps the inline controls', () => {
+        const module = widgetSdkModule(sdk);
+
+        for (const name of [
+            'Dialog',
+            'DropdownMenu',
+            'DropdownMenuTrigger',
+            'DropdownMenuContent',
+            'DropdownMenuItem',
+            'DropdownMenuLabel',
+            'DropdownMenuSeparator',
+            'Popover',
+            'PopoverTrigger',
+            'PopoverContent',
+        ]) {
+            expect(Object.hasOwn(sdk, name), name).toBe(false);
+            expect(Object.hasOwn(module, name), name).toBe(false);
+            expect(Object.hasOwn(SDK_COMPONENTS, name), name).toBe(false);
+        }
+
+        for (const name of [
+            'Tabs',
+            'TabsContent',
+            'Input',
+            'Switch',
+            'Select',
+            'SelectItem',
+            'Label',
+        ]) {
+            expect(typeof module[name], name).toBe('function');
+        }
+    });
 });
 
 describe('get', () => {

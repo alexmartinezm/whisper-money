@@ -282,21 +282,20 @@ describe('widget reference', function () {
         expect($compilation->ok)->toBeTrue(json_encode($compilation->errors) ?: '');
     });
 
-    it('documents <Dialog> and the interactive primitives: every Dialog prop, and an example that compiles', function () {
+    it('documents <Tabs> and the inline controls: every Tabs prop, and an example that compiles', function () {
         $json = dashboardToolJson(callDashboardTool(User::factory()->create(), GetWidgetSdk::class)->assertOk());
-        $docs = $json['component_docs']['Dialog'];
+        $docs = $json['component_docs']['Tabs'];
         $components = $json['modules']['@whisper-money/widget-sdk']['components'];
-        $props = array_values(array_diff(array_keys($components['Dialog']), ['key']));
+        $props = array_values(array_diff(array_keys($components['Tabs']), ['key']));
         $rules = implode("\n", $json['rules']);
 
-        expect($rules)->toContain('<Dialog>', 'never an event', 'component_docs.Dialog', 'only opens from a user action', 'never autofilled', 'until the user\'s next action on the widget', '"Custom widget" badge')
+        expect($rules)->toContain('<Tabs>', 'never an event', 'component_docs.Tabs', 'never autofilled', 'no dialog, popover or menu for a widget', 'a section the user expands')
             ->and(array_keys($docs['props']))->toEqualCanonicalizing($props)
             ->and($components['Input']['onCommit'])->toBe('callback')
             ->and($components['Input']['type'])->toBe('inputType')
-            ->and($components['DropdownMenuItem']['onSelect'])->toBe('handler')
-            ->and($docs['example']['source'])->toContain('<Dialog', '<Tabs', '<TabsContent', 'BarChart', '<DropdownMenuItem', '<Input');
+            ->and($docs['example']['source'])->toContain('<Tabs', '<TabsContent', 'BarChart', '<Input', '<Select', '<Switch', '<Label');
 
-        foreach (['DropdownMenu', 'DropdownMenuTrigger', 'DropdownMenuContent', 'DropdownMenuItem', 'Popover', 'PopoverTrigger', 'PopoverContent', 'Tabs', 'TabsContent', 'Input', 'Switch', 'Select', 'SelectItem', 'Label'] as $component) {
+        foreach (['Tabs', 'TabsContent', 'Input', 'Switch', 'Select', 'SelectItem', 'Label'] as $component) {
             expect($docs['summary'])->toContain("<{$component}");
         }
 
@@ -307,6 +306,27 @@ describe('widget reference', function () {
         $compilation = app(WidgetCompiler::class)->compile($docs['example']['source']);
 
         expect($compilation->ok)->toBeTrue(json_encode($compilation->errors) ?: '');
+    });
+
+    it('never offers the overlays withheld from widgets, in get_widget_sdk nor in the server instructions', function () {
+        $answer = (string) json_encode(dashboardToolJson(callDashboardTool(User::factory()->create(), GetWidgetSdk::class)->assertOk()));
+        $instructions = (new ReflectionClass(WhisperMoneyServer::class))->getAttributes(Instructions::class)[0]->getArguments()[0];
+
+        expect($answer)->not->toContain('Dialog', 'DropdownMenu', 'Popover')
+            ->and($instructions)->not->toContain('Dialog', 'DropdownMenu', 'Popover')
+            ->and($instructions)->toContain('no dialog, popover or menu of its own');
+
+        $refused = app(WidgetCompiler::class)->compile(<<<'TSX'
+            import { Dialog } from '@whisper-money/widget-sdk';
+
+            export default function Detail() {
+                return <Dialog open title="Detalle" />;
+            }
+            TSX);
+
+        expect($refused->ok)->toBeFalse()
+            ->and($refused->errors[0]['code'])->toBe('import')
+            ->and($refused->errors[0]['message'])->toContain('"Dialog" is not exported by @whisper-money/widget-sdk');
     });
 });
 

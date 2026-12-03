@@ -16,7 +16,7 @@ import { get, cn } from '@whisper-money/widget-sdk';
 `;
 
 const interactiveImports = `import { useState } from 'react';
-import { Dialog, DropdownMenuItem, Input, Select, Switch, Tabs } from '@whisper-money/widget-sdk';
+import { Input, Select, Switch, Tabs } from '@whisper-money/widget-sdk';
 `;
 
 /** Like widget(), with the SDK's interactive primitives imported. */
@@ -248,7 +248,7 @@ const EVASIONS: [name: string, source: string, code: string][] = [
     [
         'SDK callback from an array pattern that is not useState',
         interactiveWidget(
-            '<Dialog open onOpenChange={setOpen} />',
+            '<Switch checked onCheckedChange={setOpen} />',
             'const [open, setOpen] = x;',
         ),
         'handler',
@@ -259,13 +259,8 @@ const EVASIONS: [name: string, source: string, code: string][] = [
         'jsx-attribute',
     ],
     [
-        'menu item onSelect reading the event',
-        interactiveWidget('<DropdownMenuItem onSelect={(e) => e.view} />'),
-        'handler',
-    ],
-    [
-        'Dialog render prop',
-        interactiveWidget('<Dialog open title={() => <div />} />'),
+        'Select render prop',
+        interactiveWidget('<Select placeholder={() => <div />} />'),
         'component-prop',
     ],
     ['spread on a native element', widget('<div {...x} />'), 'jsx-spread'],
@@ -719,7 +714,7 @@ describe('validateWidget valid widgets', () => {
         [
             'SDK callbacks: a useState setter, one parameter, a local function',
             interactiveWidget(
-                '<Dialog open={open} onOpenChange={setOpen} title="Detalle" size="lg"><Tabs tabs={[{ value: "a", label: "A" }]} onValueChange={(tab) => setOpen(tab === "a")} /><Input onValueChange={change} onCommit={() => setOpen(false)} /><DropdownMenuItem onSelect={() => setOpen(true)} /></Dialog>',
+                '<><Switch checked={open} onCheckedChange={setOpen} /><Tabs tabs={[{ value: "a", label: "A" }]} onValueChange={(tab) => setOpen(tab === "a")} /><Input onValueChange={change} onCommit={() => setOpen(false)} /></>',
                 'const [open, setOpen] = useState(false); const change = (value) => setOpen(value === "");',
             ),
         ],

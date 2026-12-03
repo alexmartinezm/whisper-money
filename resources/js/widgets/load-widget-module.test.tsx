@@ -105,7 +105,7 @@ describe('loadWidgetModule', () => {
     let compiled: Map<string, string>;
 
     beforeAll(async () => {
-        // The rent fixture's Dialog asks whether it is on a phone.
+        // jsdom has no matchMedia, which the app's components ask on a phone.
         vi.stubGlobal('matchMedia', () => ({
             matches: false,
             addEventListener: () => {},

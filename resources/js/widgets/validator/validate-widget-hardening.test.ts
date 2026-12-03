@@ -28,18 +28,24 @@ ${code}
 export default function Widget() { return <div />; }`;
 }
 
+/** A source of tests/Fixtures/widgets/rejected: validator input only. */
+function rejectedFixture(file: string): string {
+    return readFileSync(
+        path.resolve(
+            __dirname,
+            '../../../../tests/Fixtures/widgets/rejected',
+            file,
+        ),
+        'utf8',
+    );
+}
+
 /**
  * The chain the hardening closes, kept as validator input only: a widget that
  * swaps `Array.from` at load, waits for the app to call it with a NodeList and
  * writes HTML through the node. It is never compiled or run.
  */
-const CHAIN_FIXTURE = readFileSync(
-    path.resolve(
-        __dirname,
-        '../../../../tests/Fixtures/widgets/rejected/array-from-chain.tsx',
-    ),
-    'utf8',
-);
+const CHAIN_FIXTURE = rejectedFixture('array-from-chain.tsx');
 
 const WRITES: [name: string, source: string][] = [
     ['static method of Array', topLevel('Array.from = (x) => [];')],
@@ -517,7 +523,7 @@ describe('validateWidget: RegExp is constructor-only', () => {
 });
 
 const interactiveImports = `import { useMemo, useState } from 'react';
-import { Dialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, get, Input, Label, Popover, PopoverContent, PopoverTrigger, Select, SelectItem, Switch, Tabs, TabsContent, useWidgetData, useWidgetState, wm } from '@whisper-money/widget-sdk';
+import { get, Input, Label, Select, SelectItem, Switch, Tabs, TabsContent, useWidgetData, useWidgetState, wm } from '@whisper-money/widget-sdk';
 `;
 
 /** A widget with the SDK's interactive primitives, rendering `jsx` after `setup`. */
@@ -532,7 +538,6 @@ export default function Widget() {
 }
 
 const INTERACTIVE_COMPONENTS = [
-    'Dialog',
     'Input',
     'Label',
     'Switch',
@@ -540,15 +545,6 @@ const INTERACTIVE_COMPONENTS = [
     'SelectItem',
     'Tabs',
     'TabsContent',
-    'DropdownMenu',
-    'DropdownMenuTrigger',
-    'DropdownMenuContent',
-    'DropdownMenuItem',
-    'DropdownMenuLabel',
-    'DropdownMenuSeparator',
-    'Popover',
-    'PopoverTrigger',
-    'PopoverContent',
 ];
 
 /**
@@ -591,7 +587,7 @@ const INTERACTIVE_REFUSED: [name: string, source: string, code: string][] = [
     [
         'second parameter',
         interactive(
-            '<Dialog open={open} onOpenChange={(next, event) => setOpen(next)} />',
+            '<Switch checked={open} onCheckedChange={(next, event) => setOpen(next)} />',
         ),
         'handler',
     ],
@@ -608,13 +604,6 @@ const INTERACTIVE_REFUSED: [name: string, source: string, code: string][] = [
         interactive(
             '<Input onCommit={capture} />',
             'function capture(this: unknown) { setOpen(true); }',
-        ),
-        'handler',
-    ],
-    [
-        'menu item onSelect with a parameter',
-        interactive(
-            '<DropdownMenuItem onSelect={(event) => setOpen(!!event)} />',
         ),
         'handler',
     ],
@@ -666,7 +655,7 @@ const INTERACTIVE_REFUSED: [name: string, source: string, code: string][] = [
     ],
     [
         'a function from data',
-        interactive('<Popover onOpenChange={data.onOpenChange} />'),
+        interactive('<Tabs onValueChange={data.onValueChange} />'),
         'handler',
     ],
     // Setters that are not React's or the SDK's
@@ -715,7 +704,7 @@ const INTERACTIVE_REFUSED: [name: string, source: string, code: string][] = [
     ],
     [
         'a null callback',
-        interactive('<Dialog open={open} onOpenChange={null} />'),
+        interactive('<Switch checked={open} onCheckedChange={null} />'),
         'handler',
     ],
     [
@@ -761,53 +750,11 @@ const INTERACTIVE_REFUSED: [name: string, source: string, code: string][] = [
     ['bare type', interactive('<Input type />'), 'jsx-attribute'],
     // Props the components do not take
     [
-        'Dialog container',
-        interactive('<Dialog container={data.node} />'),
+        'Select portal container',
+        interactive('<Select container={data.node} />'),
         'component-prop',
     ],
-    ['Dialog asChild', interactive('<Dialog asChild />'), 'component-prop'],
-    ['Dialog ref', interactive('<Dialog ref={data.ref} />'), 'component-prop'],
-    [
-        'Dialog forceMount',
-        interactive('<Dialog forceMount />'),
-        'component-prop',
-    ],
-    ['Dialog modal', interactive('<Dialog modal={false} />'), 'component-prop'],
-    [
-        'Dialog style',
-        interactive('<Dialog style={{ zIndex: 1 }} />'),
-        'component-prop',
-    ],
-    [
-        'Dialog escape handler',
-        interactive('<Dialog onEscapeKeyDown={() => setOpen(true)} />'),
-        'component-prop',
-    ],
-    [
-        'Dialog dangerouslySetInnerHTML',
-        interactive('<Dialog dangerouslySetInnerHTML={{ __html: "x" }} />'),
-        'component-prop',
-    ],
-    [
-        'PopoverContent portal container',
-        interactive('<PopoverContent container={data.node} />'),
-        'component-prop',
-    ],
-    [
-        'PopoverContent forceMount',
-        interactive('<PopoverContent forceMount />'),
-        'component-prop',
-    ],
-    [
-        'DropdownMenu modal',
-        interactive('<DropdownMenu modal={false} />'),
-        'component-prop',
-    ],
-    [
-        'DropdownMenuTrigger asChild',
-        interactive('<DropdownMenuTrigger asChild />'),
-        'component-prop',
-    ],
+    ['Tabs asChild', interactive('<Tabs asChild />'), 'component-prop'],
     ['Input id', interactive('<Input id="email" />'), 'component-prop'],
     ['Input name', interactive('<Input name="password" />'), 'component-prop'],
     ['Input form', interactive('<Input form="login" />'), 'component-prop'],
@@ -838,11 +785,6 @@ const INTERACTIVE_REFUSED: [name: string, source: string, code: string][] = [
         'component-prop',
     ],
     ['Select name', interactive('<Select name="x" />'), 'component-prop'],
-    [
-        'Dialog title as a function',
-        interactive('<Dialog title={() => "x"} />'),
-        'component-prop',
-    ],
     // Native form tags stay out
     ['native input', interactive('<input />'), 'jsx-tag'],
     ['native select', interactive('<select />'), 'jsx-tag'],
@@ -870,7 +812,7 @@ describe('validateWidget: interactive primitives', () => {
         [
             'useState and useWidgetState setters',
             interactive(
-                '<><Dialog open={open} onOpenChange={setOpen} title="Detalle" /><Input onCommit={setRent} /></>',
+                '<><Switch checked={open} onCheckedChange={setOpen} /><Input onCommit={setRent} /></>',
                 'const [rent, setRent] = useWidgetState("rent");',
             ),
         ],
@@ -890,10 +832,87 @@ describe('validateWidget: interactive primitives', () => {
         [
             'every new component with its listed props',
             interactive(
-                '<><DropdownMenu open={open} onOpenChange={setOpen}><DropdownMenuTrigger variant="ghost" size="icon-sm" aria-label="Más">…</DropdownMenuTrigger><DropdownMenuContent align="end" side="bottom"><DropdownMenuLabel>Mes</DropdownMenuLabel><DropdownMenuItem variant="destructive" onSelect={() => setOpen(false)}>Quitar</DropdownMenuItem><DropdownMenuSeparator /></DropdownMenuContent></DropdownMenu><Popover><PopoverTrigger variant="outline">Info</PopoverTrigger><PopoverContent size="sm" align="start" side="top"><p>Texto</p></PopoverContent></Popover><Tabs tabs={[{ value: "a", label: "A" }]} defaultValue="a"><TabsContent value="a">A</TabsContent></Tabs><Label>Día<Select value="1" placeholder="Día"><SelectItem value="1">1</SelectItem></Select></Label></>',
+                '<><Tabs tabs={[{ value: "a", label: "A" }]} defaultValue="a"><TabsContent value="a">A</TabsContent></Tabs><Label>Día<Select value="1" placeholder="Día"><SelectItem value="1">1</SelectItem></Select></Label></>',
             ),
         ],
     ])('accepts %s', (_name, source) => {
         expect(validateWidget(source)).toEqual([]);
+    });
+});
+
+/**
+ * The overlays a widget would control (upstream #1483's Dialog, DropdownMenu,
+ * Popover and their parts) stay in the tree but out of the SDK: a widget that
+ * imports one is refused like any name the SDK does not export.
+ */
+const WITHHELD_OVERLAYS = [
+    'Dialog',
+    'DropdownMenu',
+    'DropdownMenuTrigger',
+    'DropdownMenuContent',
+    'DropdownMenuItem',
+    'DropdownMenuLabel',
+    'DropdownMenuSeparator',
+    'Popover',
+    'PopoverTrigger',
+    'PopoverContent',
+] as const;
+
+/** The refusal of an import of `name` from the SDK, as the validator words it. */
+const notExported = (name: string) =>
+    `"${name}" is not exported by @whisper-money/widget-sdk.`;
+
+describe('validateWidget: overlays withheld from widgets', () => {
+    it.each(WITHHELD_OVERLAYS)('rejects an import of %s', (name) => {
+        const errors = validateWidget(
+            `import { ${name} } from '@whisper-money/widget-sdk';\nexport default function W() { return <${name} />; }`,
+        );
+
+        expect(errors[0].code).toBe('import');
+        expect(errors[0].message).toContain(notExported(name));
+    });
+
+    it.each(WITHHELD_OVERLAYS)('rejects %s under an alias', (name) => {
+        const errors = validateWidget(
+            `import { ${name} as Overlay } from '@whisper-money/widget-sdk';\nexport default function W() { return <Overlay />; }`,
+        );
+
+        expect(errors[0].code).toBe('import');
+        expect(errors[0].message).toContain(notExported(name));
+    });
+
+    it('rejects the rent widget as it was written with them, import by import', () => {
+        const imports = validateWidget(
+            rejectedFixture('rent-detail-overlays.tsx'),
+        ).filter((error) => error.code === 'import');
+
+        expect(imports.map((error) => error.message)).toEqual(
+            [...WITHHELD_OVERLAYS]
+                .sort()
+                .map((name) => expect.stringContaining(notExported(name))),
+        );
+    });
+
+    it('never lists them among the names it offers', () => {
+        const [error] = validateWidget(
+            `import { Dialog } from '@whisper-money/widget-sdk';\nexport default function W() { return <div />; }`,
+        );
+        const offered = error.message.split('Available: ')[1];
+
+        for (const name of WITHHELD_OVERLAYS) {
+            expect(offered.split(', ')).not.toContain(name);
+        }
+
+        expect(offered.split(', ')).toEqual(
+            expect.arrayContaining([
+                'Tabs',
+                'TabsContent',
+                'Input',
+                'Switch',
+                'Select',
+                'SelectItem',
+                'Label',
+            ]),
+        );
     });
 });
