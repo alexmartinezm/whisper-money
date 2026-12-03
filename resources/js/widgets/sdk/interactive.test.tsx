@@ -66,39 +66,49 @@ class Boundary extends Component<
     }
 }
 
+/** React handlers of the page around the widget's cell. */
+type HostHandlers = Pick<
+    React.HTMLAttributes<HTMLDivElement>,
+    'onClick' | 'onFocus' | 'onBlur' | 'onPointerDown'
+>;
+
 /**
  * Mounted like the runtime does: inside `.wm-widget`, the SDK context and
  * the host's gesture options, with a click on it opening a gesture the way
- * `<UserWidget>` does for a real (trusted) click. jsdom's own events are
- * untrusted, so nothing else opens one.
+ * `<UserWidget>` does for a real (trusted) click, inside the page's element
+ * with `host`'s handlers. jsdom's own events are untrusted, so nothing else
+ * opens one.
  */
 function renderInWidget(
     children: ReactNode,
     state: WidgetStateHost = { values: {} },
+    host: HostHandlers = {},
 ) {
     return render(
-        <div
-            className="wm-widget"
-            data-testid="widget"
-            onClickCapture={() => beginWidgetGesture()}
-            onClick={endWidgetGesture}
-        >
-            <Boundary>
-                <WidgetSdkProvider
-                    value={{
-                        data: { name: 'Piso centro' },
-                        env,
-                        accounts: {},
-                        categories: [],
-                        labels: [],
-                        state,
-                    }}
-                >
-                    <WidgetGestureHost canNavigate={false}>
-                        {children}
-                    </WidgetGestureHost>
-                </WidgetSdkProvider>
-            </Boundary>
+        <div data-testid="page" {...host}>
+            <div
+                className="wm-widget"
+                data-testid="widget"
+                onClickCapture={() => beginWidgetGesture()}
+                onClick={endWidgetGesture}
+            >
+                <Boundary>
+                    <WidgetSdkProvider
+                        value={{
+                            data: { name: 'Piso centro' },
+                            env,
+                            accounts: {},
+                            categories: [],
+                            labels: [],
+                            state,
+                        }}
+                    >
+                        <WidgetGestureHost canNavigate={false}>
+                            {children}
+                        </WidgetGestureHost>
+                    </WidgetSdkProvider>
+                </Boundary>
+            </div>
         </div>,
     );
 }
@@ -388,6 +398,82 @@ describe('<Dialog>', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Inside' }));
 
         expect(onRowClick).not.toHaveBeenCalled();
+    });
+
+    it('never bubbles focus inside it to the widget element around it', () => {
+        const onRowFocus = vi.fn();
+        const onRowBlur = vi.fn();
+
+        renderInWidget(
+            <div onFocus={onRowFocus} onBlur={onRowBlur}>
+                <Opener
+                    render={(open) => (
+                        <sdk.Dialog
+                            open={open}
+                            title="Rent"
+                            onOpenChange={() => {}}
+                        >
+                            <sdk.Button>Inside</sdk.Button>
+                        </sdk.Dialog>
+                    )}
+                />
+            </div>,
+        );
+        clickOpen();
+        onRowFocus.mockClear();
+        onRowBlur.mockClear();
+        const inside = screen.getByRole('button', { name: 'Inside' });
+
+        fireEvent.focus(inside);
+        fireEvent.blur(inside);
+
+        expect(onRowFocus).not.toHaveBeenCalled();
+        expect(onRowBlur).not.toHaveBeenCalled();
+    });
+
+    it("never lets a click or focus inside it reach the page's React handlers above the cell, only the document", () => {
+        const host = {
+            onClick: vi.fn(),
+            onFocus: vi.fn(),
+            onBlur: vi.fn(),
+        };
+        const onDocumentClick = vi.fn();
+
+        renderInWidget(
+            <Opener
+                render={(open) => (
+                    <sdk.Dialog
+                        open={open}
+                        title="Rent"
+                        onOpenChange={() => {}}
+                    >
+                        <sdk.Button>Inside</sdk.Button>
+                    </sdk.Dialog>
+                )}
+            />,
+            { values: {} },
+            host,
+        );
+        clickOpen();
+        Object.values(host).forEach((handler) => handler.mockClear());
+        document.addEventListener('click', onDocumentClick);
+
+        try {
+            const inside = screen.getByRole('button', { name: 'Inside' });
+            fireEvent.click(inside);
+            fireEvent.doubleClick(inside);
+            fireEvent.focus(inside);
+            fireEvent.blur(inside);
+
+            expect(host.onClick).not.toHaveBeenCalled();
+            expect(host.onFocus).not.toHaveBeenCalled();
+            expect(host.onBlur).not.toHaveBeenCalled();
+            // The native click still reaches the document, where Radix
+            // listens for taps outside its layers.
+            expect(onDocumentClick).toHaveBeenCalledTimes(1);
+        } finally {
+            document.removeEventListener('click', onDocumentClick);
+        }
     });
 
     it('is a bottom drawer on a phone', () => {
@@ -792,6 +878,101 @@ describe('a Dialog opened from a menu item', () => {
 
         await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
         expect(dialog.contains(document.activeElement)).toBe(true);
+    });
+});
+
+/**
+ * A finger on a touch screen: Radix waits for the click that follows a touch
+ * pointerdown, on the document, before it treats it as outside a layer.
+ */
+function tap(element: Element) {
+    const pointerDown = new Event('pointerdown', {
+        bubbles: true,
+        cancelable: true,
+    });
+
+    Object.defineProperty(pointerDown, 'pointerType', { value: 'touch' });
+    fireEvent(element, pointerDown);
+    fireEvent.click(element);
+}
+
+describe('a menu or popover opened inside a Dialog', () => {
+    // vaul captures the pointer of a press on the drawer; jsdom has no capture.
+    beforeEach(() => {
+        Element.prototype.setPointerCapture ??= () => {};
+        Element.prototype.releasePointerCapture ??= () => {};
+    });
+
+    /** The dialog opens from a click, as the fork's SDK requires. */
+    function DetailWithMenus() {
+        return (
+            <Opener
+                render={(open, setOpen) => (
+                    <sdk.Dialog open={open} onOpenChange={setOpen} title="Rent">
+                        <sdk.DropdownMenu>
+                            <sdk.DropdownMenuTrigger aria-label="Row menu">
+                                ...
+                            </sdk.DropdownMenuTrigger>
+                            <sdk.DropdownMenuContent>
+                                <sdk.DropdownMenuItem>
+                                    Mark as reviewed
+                                </sdk.DropdownMenuItem>
+                            </sdk.DropdownMenuContent>
+                        </sdk.DropdownMenu>
+                        <sdk.Popover>
+                            <sdk.PopoverTrigger>Info</sdk.PopoverTrigger>
+                            <sdk.PopoverContent>
+                                <p>Details</p>
+                            </sdk.PopoverContent>
+                        </sdk.Popover>
+                    </sdk.Dialog>
+                )}
+            />
+        );
+    }
+
+    it.each([
+        ['a phone', true],
+        ['a computer', false],
+    ])(
+        'closes the menu, and only the menu, on a tap outside it on %s',
+        async (_, phone) => {
+            stubViewport({ phone });
+            renderInWidget(<DetailWithMenus />);
+            clickOpen();
+            const dialog = screen.getByRole('dialog', { name: 'Rent' });
+
+            fireEvent.keyDown(
+                within(dialog).getByRole('button', { name: 'Row menu' }),
+                { key: 'Enter' },
+            );
+            await screen.findByRole('menu');
+            await nextTick();
+
+            tap(within(dialog).getByText('Rent'));
+
+            await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+            // Hidden elements are left out of queryByRole.
+            expect(
+                screen.queryByRole('dialog', { name: 'Rent' }),
+            ).not.toBeNull();
+        },
+    );
+
+    it('closes the popover, and only the popover, on a tap outside it', async () => {
+        stubViewport({ phone: true });
+        renderInWidget(<DetailWithMenus />);
+        clickOpen();
+        const dialog = screen.getByRole('dialog', { name: 'Rent' });
+
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Info' }));
+        await screen.findByText('Details');
+        await nextTick();
+
+        tap(within(dialog).getByText('Rent'));
+
+        await waitFor(() => expect(screen.queryByText('Details')).toBeNull());
+        expect(screen.queryByRole('dialog', { name: 'Rent' })).not.toBeNull();
     });
 });
 
