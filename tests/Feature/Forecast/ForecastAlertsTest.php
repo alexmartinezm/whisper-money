@@ -233,6 +233,9 @@ it('is one of the hourly refresh steps', function () {
 it('never raises an alert for a credit card without a wanted minimum, by the page\'s rule', function () {
     $user = alertsUser();
     alertsAccount($user)->update(['type' => AccountType::CreditCard]);
+    // A card is left out by default (upstream #1441), which alone would raise
+    // nothing: include it, so the rule itself is what keeps it quiet (sync adaptation).
+    ForecastAccountSetting::factory()->create(['account_id' => alertsAccount($user)->id, 'included' => true]);
 
     $this->artisan('forecast:refresh')->assertSuccessful();
 
