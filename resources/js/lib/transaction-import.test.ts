@@ -721,6 +721,32 @@ describe('importTransactions', () => {
         expect(create).toHaveBeenCalledTimes(1);
         expect(fetchMock).not.toHaveBeenCalled();
     });
+
+    it("leaves the rows' balances to a caller that writes them itself", async () => {
+        await run(
+            [row('Coffee', { transaction_date: '2026-03-02', balance: 9550 })],
+            { writeRowBalances: false },
+        );
+
+        expect(create).toHaveBeenCalledTimes(1);
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("sends a broker row's own id and currency, and a mapped row neither", async () => {
+        await run([
+            row('Card payment', { external_id: 'tr-1', currency_code: 'USD' }),
+            row('Coffee'),
+        ]);
+
+        const [broker, mapped] = sent();
+
+        expect(broker).toMatchObject({
+            external_transaction_id: 'tr-1',
+            currency_code: 'USD',
+        });
+        expect(mapped).not.toHaveProperty('external_transaction_id');
+        expect(mapped.currency_code).toBe('EUR');
+    });
 });
 
 describe('storeBalancesInBulk', () => {

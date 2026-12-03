@@ -24,7 +24,7 @@ import { formatDateMedium } from '@/utils/date';
 import { __ } from '@/utils/i18n';
 import axios from 'axios';
 import { ChevronDown } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 
 interface ImportStepPreviewProps {
     transactions: ParsedTransaction[];
@@ -35,6 +35,8 @@ interface ImportStepPreviewProps {
     onSelectionChange: (index: number, selected: boolean) => void;
     onSelectAll: (selected: boolean) => void;
     isImporting: boolean;
+    /** Shown above the rows, e.g. where a broker's accounts will stand. */
+    summary?: ReactNode;
 }
 
 export function ImportStepPreview({
@@ -46,6 +48,7 @@ export function ImportStepPreview({
     onSelectionChange,
     onSelectAll,
     isImporting,
+    summary,
 }: ImportStepPreviewProps) {
     const locale = useLocale();
     const [existingTransactions, setExistingTransactions] = useState<
@@ -112,6 +115,8 @@ export function ImportStepPreview({
 
     return (
         <div className="flex flex-col gap-6">
+            {summary}
+
             <div className="flex gap-4 rounded-lg border bg-muted/50 p-4">
                 <div className="flex-1">
                     <p className="text-sm text-muted-foreground">

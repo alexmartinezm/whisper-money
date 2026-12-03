@@ -15,6 +15,17 @@ import {
     suggestedTransactionMapping,
     TRANSACTION_FIELDS,
 } from '@/lib/ai-import-mapping';
+import {
+    brokerCashAccountId,
+    brokerCurrency,
+    brokerPreviewRows,
+    readBrokerImport,
+    runBrokerImport,
+    withBrokerAccountCreated,
+    withBrokerCashAccount,
+    type BrokerAccountRole,
+    type BrokerImport,
+} from '@/lib/broker-imports/broker-import';
 import { describeColumns } from '@/lib/column-shape';
 import { convertRowsToTransactions } from '@/lib/file-parser';
 import { saveImportConfig } from '@/lib/import-config-storage';
@@ -23,11 +34,16 @@ import {
     applyTransactionSuggestion,
     importTransactions,
     parseImportFile,
+    type ImportOutcome,
     type ImportRowError,
 } from '@/lib/transaction-import';
 import { transactionSyncService } from '@/services/transaction-sync';
 import { type SharedData } from '@/types';
-import { type Account, type Bank } from '@/types/account';
+import {
+    filterTransactionalAccounts,
+    type Account,
+    type Bank,
+} from '@/types/account';
 import { type AutomationRule } from '@/types/automation-rule';
 import { type Category } from '@/types/category';
 import {
@@ -36,13 +52,20 @@ import {
     type ColumnMapping,
     type ImportState,
     type ParsedRow,
+    type ParsedTransaction,
 } from '@/types/import';
 import { type UUID } from '@/types/uuid';
 import { __ } from '@/utils/i18n';
 import { router, usePage } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ImportStepAccount } from './import-step-account';
+import {
+    BrokerFileNotice,
+    BrokerImportSummary,
+    brokerStepInfo,
+    ImportStepBroker,
+} from './import-step-broker';
 import { ImportStepMapping } from './import-step-mapping';
 import { ImportStepPreview } from './import-step-preview';
 import { ImportStepUpload } from './import-step-upload';
@@ -55,6 +78,22 @@ import { ImportStepUpload } from './import-step-upload';
  */
 function withoutCurrencyColumn(mapping: ColumnMapping): ColumnMapping {
     return { ...mapping, currency: null };
+}
+
+/** The rows as the preview takes them: one the account already holds starts unselected. */
+async function withDuplicateFlags(
+    accountId: UUID | null,
+    rows: ParsedTransaction[],
+): Promise<ParsedTransaction[]> {
+    const duplicateFlags = accountId
+        ? await transactionSyncService.checkDuplicates(accountId, rows)
+        : rows.map(() => false);
+
+    return rows.map((transaction, index) => ({
+        ...transaction,
+        isDuplicate: duplicateFlags[index],
+        selected: !duplicateFlags[index],
+    }));
 }
 
 interface ImportTransactionsDrawerProps {
@@ -79,7 +118,8 @@ export function ImportTransactionsDrawer({
     onImportComplete,
     autoSelectSingleAccount = false,
 }: ImportTransactionsDrawerProps) {
-    const { locale } = usePage<SharedData>().props;
+    const { locale, features } = usePage<SharedData>().props;
+    const brokerImportsEnabled = features?.brokerImports === true;
     const [isImporting, setIsImporting] = useState(false);
     const [importProgress, setImportProgress] = useState(0);
     const [importTotal, setImportTotal] = useState(0);
@@ -90,6 +130,18 @@ export function ImportTransactionsDrawer({
     const [selectedAccount, setSelectedAccount] = useState<Account | null>(
         null,
     );
+    // A recognised broker file, imported through its own step. Only ever set
+    // with the broker imports flag on.
+    const [broker, setBroker] = useState<BrokerImport | null>(null);
+    // Accounts this import made, kept so a retry reuses them.
+    const [createdAccounts, setCreatedAccounts] = useState<Account[]>([]);
+    const knownAccounts = useMemo(
+        () => [...accounts, ...createdAccounts],
+        [accounts, createdAccounts],
+    );
+    // Bumped on every file change, so a slow broker read cannot land over a
+    // file picked (or removed) after it.
+    const brokerRead = useRef(0);
     const ai = useAiColumnSuggestion();
     const { begin: resetAi } = ai;
     // A credit card has no balance, so the import neither asks for one nor
@@ -161,17 +213,95 @@ export function ImportTransactionsDrawer({
             setError(null);
             setWasSingleAccountAutoSelected(false);
             setSelectedAccount(null);
+            setBroker(null);
+            setCreatedAccounts([]);
             resetAi();
         }
     }, [open, resetAi]);
 
     const handleAccountSelect = (accountId: UUID) => {
         setState((prev) => ({ ...prev, selectedAccountId: accountId }));
+        // A broker file already read follows the account picked for it.
+        setBroker((prev) => prev && withBrokerCashAccount(prev, accountId));
     };
 
     const handleSingleAccountAutoSelect = (accountId: UUID) => {
         setWasSingleAccountAutoSelected(true);
         handleAccountSelect(accountId);
+    };
+
+    const handleImportWithoutAccount = () => {
+        setError(null);
+        setSelectedAccount(null);
+        // A file read for the account picked before is read again without it.
+        setBroker(null);
+        brokerRead.current++;
+        setState((prev) => ({
+            ...prev,
+            selectedAccountId: null,
+            file: null,
+            step: ImportStep.UploadFile,
+        }));
+    };
+
+    /**
+     * Take the file through its broker's step when it is a broker export.
+     * True when the file is dealt with here: a broker file, or any other file
+     * picked with no account to import it into, which sends the user back to
+     * pick one. A broker file is read in the browser and never goes to the
+     * AI column suggestion: it returns before the file is parsed for mapping.
+     */
+    const handleBrokerFile = async (file: File): Promise<boolean> => {
+        const read = brokerRead.current;
+
+        try {
+            const recognised = await readBrokerImport(
+                file,
+                accounts,
+                state.selectedAccountId,
+            );
+
+            if (read !== brokerRead.current) {
+                return true;
+            }
+
+            if (recognised) {
+                setError(null);
+                setBroker(recognised);
+                setState((prev) => ({ ...prev, file }));
+
+                return true;
+            }
+        } catch (err) {
+            // Not a file the broker reader understands: the column mapping
+            // reads it, or says why it cannot. Only the message is logged:
+            // console output lands in Sentry breadcrumbs.
+            console.warn(
+                'Broker file detection failed:',
+                err instanceof Error ? err.message : 'unknown error',
+            );
+        }
+
+        if (state.selectedAccountId) {
+            return false;
+        }
+
+        setState((prev) => ({
+            ...prev,
+            file: null,
+            step: ImportStep.SelectAccount,
+        }));
+        setError(
+            filterTransactionalAccounts(accounts).length === 0
+                ? __(
+                      'Only a Trade Republic file can be imported without an account. Create the account this file belongs to first, then import it.',
+                  )
+                : __(
+                      'Only a Trade Republic file can be imported without an account. Pick the account this file belongs to, then upload it again.',
+                  ),
+        );
+
+        return true;
     };
 
     /**
@@ -238,6 +368,8 @@ export function ImportTransactionsDrawer({
     };
 
     const handleFileSelect = async (file: File) => {
+        setBroker(null);
+        brokerRead.current++;
         const token = ai.begin();
 
         if (!file) {
@@ -248,6 +380,10 @@ export function ImportTransactionsDrawer({
                 columnHeaders: [],
                 columnOptions: [],
             }));
+            return;
+        }
+
+        if (brokerImportsEnabled && (await handleBrokerFile(file))) {
             return;
         }
 
@@ -368,22 +504,14 @@ export function ImportTransactionsDrawer({
                     : { ...transaction, balance: null },
             );
 
-            const duplicateFlags = await transactionSyncService.checkDuplicates(
+            const transactions = await withDuplicateFlags(
                 account.id,
                 parsedTransactions,
             );
 
-            const transactionsWithDuplicateCheck = parsedTransactions.map(
-                (transaction, index) => ({
-                    ...transaction,
-                    isDuplicate: duplicateFlags[index],
-                    selected: !duplicateFlags[index],
-                }),
-            );
-
             setState((prev) => ({
                 ...prev,
-                transactions: transactionsWithDuplicateCheck,
+                transactions,
                 step: ImportStep.Preview,
             }));
         } catch (err) {
@@ -393,6 +521,104 @@ export function ImportTransactionsDrawer({
                     : 'Failed to process transactions',
             );
         }
+    };
+
+    const handleBrokerPreview = async () => {
+        if (!broker) {
+            return;
+        }
+
+        const transactions = await withDuplicateFlags(
+            brokerCashAccountId(broker),
+            brokerPreviewRows(broker),
+        );
+
+        setState((prev) => ({
+            ...prev,
+            transactions,
+            step: ImportStep.Preview,
+        }));
+    };
+
+    /** An account the broker import just made now stands in for "create" in its plan. */
+    const handleBrokerAccountCreated = (
+        role: BrokerAccountRole,
+        account: Account,
+    ) => {
+        setCreatedAccounts((prev) => [...prev, account]);
+        setBroker(
+            (prev) => prev && withBrokerAccountCreated(prev, role, account),
+        );
+    };
+
+    const importBrokerRows = async (
+        current: BrokerImport,
+        rows: ParsedTransaction[],
+    ): Promise<ImportOutcome | null> => {
+        try {
+            const { outcome, balancesFailed } = await runBrokerImport(current, {
+                rows,
+                accounts: knownAccounts,
+                categories,
+                banks,
+                automationRules,
+                onProgress: setImportProgress,
+                onAccountCreated: handleBrokerAccountCreated,
+            });
+
+            if (balancesFailed) {
+                toast.error(
+                    __(
+                        "The transactions are in, but the accounts' daily balances could not be saved",
+                    ),
+                );
+            }
+
+            return outcome;
+        } catch (err) {
+            setError(
+                err instanceof Error
+                    ? err.message
+                    : __('Failed to create account. Please try again.'),
+            );
+
+            return null;
+        }
+    };
+
+    const importMappedRows = async (
+        rows: ParsedTransaction[],
+    ): Promise<ImportOutcome | null> => {
+        if (!selectedAccount) {
+            setError('Selected account not found');
+            return null;
+        }
+
+        const outcome = await importTransactions({
+            account: selectedAccount,
+            rows,
+            categories,
+            accounts,
+            banks,
+            automationRules,
+            onProgress: setImportProgress,
+        });
+
+        // Only a mapping that actually brought rows in is worth remembering:
+        // an abandoned or failed import would leave a bad layout behind.
+        if (outcome.successCount > 0) {
+            void saveImportConfig(selectedAccount.id, {
+                columnMapping: state.columnMapping,
+                dateFormat: state.dateFormat,
+                aiSuggested: ai.importedWith(
+                    state.columnMapping,
+                    'account_drawer',
+                    'transaction',
+                ),
+            });
+        }
+
+        return outcome;
     };
 
     const handleConfirmImport = async () => {
@@ -412,22 +638,16 @@ export function ImportTransactionsDrawer({
         setImportTotal(total);
         setImportProgress(0);
 
-        if (!selectedAccount) {
-            setError('Selected account not found');
+        const outcome = broker
+            ? await importBrokerRows(broker, newTransactions)
+            : await importMappedRows(newTransactions);
+
+        if (!outcome) {
             setIsImporting(false);
             return;
         }
 
-        const { imported, errors, successCount, uncategorizedCount } =
-            await importTransactions({
-                account: selectedAccount,
-                rows: newTransactions,
-                categories,
-                accounts,
-                banks,
-                automationRules,
-                onProgress: setImportProgress,
-            });
+        const { imported, errors, successCount, uncategorizedCount } = outcome;
 
         const importedIndexes = new Set(
             selectedIndexes.filter((_, position) => imported[position]),
@@ -449,20 +669,6 @@ export function ImportTransactionsDrawer({
 
         setImportErrors(errors);
         setIsImporting(false);
-
-        // Only a mapping that actually brought rows in is worth remembering:
-        // an abandoned or failed import would leave a bad layout behind.
-        if (successCount > 0) {
-            void saveImportConfig(selectedAccount.id, {
-                columnMapping: state.columnMapping,
-                dateFormat: state.dateFormat,
-                aiSuggested: ai.importedWith(
-                    state.columnMapping,
-                    'account_drawer',
-                    'transaction',
-                ),
-            });
-        }
 
         const errorCount = errors.length;
 
@@ -549,6 +755,13 @@ export function ImportTransactionsDrawer({
                         'Match your file columns to transaction fields',
                     ),
                 };
+            case ImportStep.Broker:
+                return broker
+                    ? brokerStepInfo(broker)
+                    : {
+                          title: __('Import Transactions'),
+                          description: '',
+                      };
             case ImportStep.Preview:
                 return {
                     title: __('Preview Transactions'),
@@ -573,6 +786,14 @@ export function ImportTransactionsDrawer({
         }
     };
 
+    // A broker file's rows go to the account its step picked, which may not
+    // exist until the import makes it.
+    const brokerAccountId = broker ? brokerCashAccountId(broker) : null;
+    const previewAccount = broker
+        ? (knownAccounts.find((account) => account.id === brokerAccountId) ??
+          null)
+        : selectedAccount;
+
     const renderStep = () => {
         switch (state.step) {
             case ImportStep.SelectAccount:
@@ -582,10 +803,16 @@ export function ImportTransactionsDrawer({
                         selectedAccountId={state.selectedAccountId}
                         onAccountSelect={handleAccountSelect}
                         onNext={() => {
+                            setError(null);
                             moveToStep(ImportStep.UploadFile);
                         }}
                         autoSelectSingleAccount={autoSelectSingleAccount}
                         onAutoSelect={handleSingleAccountAutoSelect}
+                        onImportWithoutAccount={
+                            brokerImportsEnabled
+                                ? handleImportWithoutAccount
+                                : undefined
+                        }
                     />
                 );
 
@@ -595,11 +822,29 @@ export function ImportTransactionsDrawer({
                         file={state.file}
                         onFileSelect={handleFileSelect}
                         onNext={() => {
-                            moveToStep(ImportStep.MapColumns);
+                            moveToStep(
+                                broker
+                                    ? ImportStep.Broker
+                                    : ImportStep.MapColumns,
+                            );
                         }}
                         onBack={() => moveToStep(ImportStep.SelectAccount)}
                         showBackButton={!wasSingleAccountAutoSelected}
+                        notice={broker && <BrokerFileNotice broker={broker} />}
                     />
+                );
+
+            case ImportStep.Broker:
+                return (
+                    broker && (
+                        <ImportStepBroker
+                            broker={broker}
+                            accounts={knownAccounts}
+                            onBrokerChange={setBroker}
+                            onNext={handleBrokerPreview}
+                            onBack={() => moveToStep(ImportStep.UploadFile)}
+                        />
+                    )
                 );
 
             case ImportStep.MapColumns:
@@ -643,13 +888,25 @@ export function ImportTransactionsDrawer({
                 return (
                     <ImportStepPreview
                         transactions={state.transactions}
-                        currencyCode={selectedAccount?.currency_code || 'USD'}
-                        accountId={selectedAccount?.id || ''}
+                        currencyCode={
+                            previewAccount?.currency_code ??
+                            (broker ? brokerCurrency(broker) : 'USD')
+                        }
+                        accountId={previewAccount?.id || ''}
                         onConfirm={handleConfirmImport}
-                        onBack={() => moveToStep(ImportStep.MapColumns)}
+                        onBack={() =>
+                            moveToStep(
+                                broker
+                                    ? ImportStep.Broker
+                                    : ImportStep.MapColumns,
+                            )
+                        }
                         onSelectionChange={handleSelectionChange}
                         onSelectAll={handleSelectAll}
                         isImporting={isImporting}
+                        summary={
+                            broker && <BrokerImportSummary broker={broker} />
+                        }
                     />
                 );
 

@@ -14,6 +14,7 @@ const {
     loadImportConfig,
     saveImportConfig,
     autoDetectColumns,
+    readBrokerGrid,
 } = vi.hoisted(() => ({
     create: vi.fn(),
     checkDuplicates: vi.fn(),
@@ -24,7 +25,12 @@ const {
     loadImportConfig: vi.fn(async () => null),
     saveImportConfig: vi.fn(),
     autoDetectColumns: vi.fn(() => ({})),
+    readBrokerGrid: vi.fn(),
 }));
+
+// With the broker imports flag off (these tests' shared props carry no
+// flags), the drawer must not read a file a second time to look for a broker.
+vi.mock('@/lib/broker-imports/read', () => ({ readBrokerGrid }));
 
 vi.mock('@/services/transaction-sync', () => ({
     transactionSyncService: { create, checkDuplicates },
@@ -472,6 +478,72 @@ describe('ImportTransactionsDrawer', () => {
                     (call) => (call[0] as { balance?: number }).balance,
                 ),
             ).not.toContain(259550);
+        });
+    });
+
+    describe('with the broker imports flag off', () => {
+        it('keeps the account step as it was: no way on without an account', async () => {
+            render(
+                <ImportTransactionsDrawer
+                    open
+                    onOpenChange={vi.fn()}
+                    accounts={[account]}
+                />,
+            );
+
+            await screen.findByRole('radio');
+
+            expect(
+                screen.queryByText("Upload the file and we'll create it"),
+            ).toBeNull();
+        });
+
+        it('still dead-ends with no accounts at all', async () => {
+            render(
+                <ImportTransactionsDrawer
+                    open
+                    onOpenChange={vi.fn()}
+                    accounts={[]}
+                />,
+            );
+
+            expect(
+                await screen.findByText(
+                    'No accounts found. Please create an account first.',
+                ),
+            ).not.toBeNull();
+            expect(
+                screen.queryByText("Upload the file and we'll create it"),
+            ).toBeNull();
+        });
+
+        it('reads a picked file only once and maps its columns', async () => {
+            parseFile.mockResolvedValue({
+                headers: ['Date'],
+                data: [],
+                rowNumbers: [],
+                columns: [[]],
+                headerRowIndex: 0,
+            });
+
+            render(
+                <ImportTransactionsDrawer
+                    open
+                    onOpenChange={vi.fn()}
+                    accounts={[account]}
+                />,
+            );
+
+            fireEvent.click(await screen.findByRole('radio'));
+            fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+            fireEvent.click(await screen.findByText('pick file'));
+
+            await waitFor(() => expect(parseFile).toHaveBeenCalledTimes(1));
+
+            fireEvent.click(screen.getByText('leave upload'));
+
+            expect(await screen.findByText('leave mapping')).not.toBeNull();
+            expect(readBrokerGrid).not.toHaveBeenCalled();
         });
     });
 });
