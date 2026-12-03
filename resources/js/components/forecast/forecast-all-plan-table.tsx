@@ -29,7 +29,12 @@ import {
     shortAccountCount,
     type AllPlanRow,
 } from '@/lib/forecast/all-accounts';
-import { balanceTone, isShort, monthLongName } from '@/lib/forecast/format';
+import {
+    accountLabel,
+    balanceTone,
+    isShort,
+    monthLongName,
+} from '@/lib/forecast/format';
 import { cn } from '@/lib/utils';
 import {
     type ForecastAccountForecast,
@@ -190,7 +195,7 @@ function RowHeader({
                         .filter((account) => (account.annualRateBps ?? 0) > 0)
                         .map((account) =>
                             __(':account · +:rate% a year', {
-                                account: account.name,
+                                account: accountLabel(account.name),
                                 rate: (account.annualRateBps ?? 0) / 100,
                             }),
                         )
@@ -202,7 +207,7 @@ function RowHeader({
         case 'account':
             return (
                 <TitleWithHint
-                    name={row.account.name}
+                    name={accountLabel(row.account.name)}
                     hint={
                         row.account.minimumBalance === null
                             ? undefined
@@ -528,7 +533,11 @@ export function ForecastAllPlanTable({
         return {
             forecast,
             locale,
-            accountName: (id) => (id ? (accounts.get(id)?.name ?? '') : ''),
+            accountName: (id) => {
+                const account = id ? accounts.get(id) : undefined;
+
+                return account === undefined ? '' : accountLabel(account.name);
+            },
             accountCurrency: (id) =>
                 accounts.get(id)?.currencyCode ?? forecast.currencyCode,
             cellContext: (accountId) => ({

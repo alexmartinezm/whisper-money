@@ -8,8 +8,10 @@ use App\Models\AccountBalance;
 use App\Models\ExchangeRate;
 use App\Models\ForecastAccountSetting;
 use App\Models\ForecastItem;
+use App\Models\Space;
 use App\Models\User;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Laravel\Pennant\Feature;
 
@@ -271,3 +273,94 @@ describe('without a subscription (sync adaptation)', function () {
             ->and($forecast['alert'])->toMatchArray(['level' => 'split', 'month' => '2027-04']);
     });
 });
+
+/*
+ * Upstream has no data encrypted on the device; this instance may (sync
+ * adaptation). Every place the view names an account (tabs, the account
+ * rows and growth of the plan, the warnings, the other side of a transfer)
+ * gets Account::readableName(), empty for one still encrypted, which the page
+ * labels "Encrypted account"; a line without a readable name reads "Unnamed
+ * line". The shared `accounts` prop keeps the ciphertext for the browser to
+ * decrypt, as on every page, so the forecast and its projection input are
+ * what is checked.
+ */
+describe('data encrypted on the device (sync adaptation)', function () {
+    it('never sends an account name or a description still encrypted', function () {
+        $this->savings->update(['name' => 'U2FsdGVkX1+cipherSavings==', 'name_iv' => 'iv-savings', 'encrypted' => true]);
+        ForecastAccountSetting::factory()->create(['account_id' => $this->savings->id, 'annual_rate_bps' => 1200]);
+        allForecastLine($this->user, $this->checking, 'To savings', -50000, '2026-01-02', attributes: ['destination_account_id' => $this->savings->id]);
+        allForecastLine($this->user, $this->savings, '', -10000, '2026-01-12');
+        forecastCharge($this->savings, '2026-11-02', -4500, 'U2FsdGVkX1+cipherCharge==', attributes: ['description_iv' => 'iv-charge']);
+        $this->user->update(['locale' => 'en']);
+
+        $props = allForecastProps($this->actingAs($this->user)->get(route('forecast.index', ['account' => 'all'])));
+        $forecast = $props['forecast'];
+        $unnamed = collect($forecast['plan']['expenses'])->flatMap(fn (array $group): array => $group['items'])->firstWhere('accountId', $this->savings->id);
+
+        expect(collect($forecast['accounts'])->firstWhere('id', $this->savings->id)['name'])->toBe('')
+            ->and(allForecastAccountProjection($forecast, $this->savings)['name'])->toBe('')
+            ->and($forecast['plan']['transfers'][0]['counterpartyName'])->toBe('Checking')
+            ->and($unnamed['name'])->toBe('Unnamed line')
+            ->and(json_encode([$props['forecast'], $props['projectionInput']]))->not->toContain('cipher');
+    });
+
+    it('sends no ciphertext when the transfer comes from the encrypted account', function () {
+        $this->checking->update(['name' => 'U2FsdGVkX1+cipherChecking==', 'name_iv' => 'iv-checking', 'encrypted' => true]);
+        allForecastLine($this->user, $this->checking, 'To savings', -50000, '2026-01-02', attributes: ['destination_account_id' => $this->savings->id]);
+
+        $props = allForecastProps($this->actingAs($this->user)->get(route('forecast.index', ['account' => 'all'])));
+
+        expect($props['forecast']['plan']['transfers'][0]['counterpartyName'])->toBeNull()
+            ->and($props['forecast']['alert']['accountId'])->toBe($this->checking->id)
+            ->and(json_encode([$props['forecast'], $props['projectionInput']]))->not->toContain('cipher');
+    });
+});
+
+/*
+ * In a shared space the view adds up the user's own accounts there, like the
+ * one-account view: another member's accounts, lines and charges are never
+ * read (sync adaptation, ForecastAccounts::included()).
+ */
+it('adds up only the user\'s own accounts of the shared space they are in', function () {
+    $owner = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
+    $household = Space::factory()->create(['owner_id' => $owner->id]);
+    $household->members()->attach($this->user->id, ['id' => (string) Str::uuid(), 'role' => 'member']);
+    $this->user->forceFill(['current_space_id' => $household->id])->save();
+    $mine = Account::factory()->create(['user_id' => $this->user->id, 'space_id' => $household->id, 'name' => 'Shared checking', 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
+    AccountBalance::factory()->create(['account_id' => $mine->id, 'balance_date' => '2026-11-20', 'balance' => 50000]);
+    $theirs = Account::factory()->create(['user_id' => $owner->id, 'space_id' => $household->id, 'name' => 'Owner checking', 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
+    AccountBalance::factory()->create(['account_id' => $theirs->id, 'balance_date' => '2026-11-20', 'balance' => 7000000]);
+    ForecastItem::factory()->amount(-300000)->create(['user_id' => $owner->id, 'space_id' => $household->id, 'account_id' => $theirs->id, 'name' => 'Owner rent', 'anchor_date' => '2026-01-05']);
+
+    $props = allForecastProps($this->actingAs($this->user->fresh())->get(route('forecast.index', ['account' => 'all'])));
+    $forecast = $props['forecast'];
+
+    expect(array_column($forecast['accounts'], 'id'))->toBe([$mine->id])
+        ->and(array_column($forecast['accountForecasts'], 'id'))->toBe([$mine->id])
+        ->and($forecast['kpis']['balanceToday'])->toBe(50000)
+        ->and($forecast['kpis']['accountCount'])->toBe(1)
+        ->and(json_encode([$props['forecast'], $props['projectionInput']]))->not->toContain('Owner')
+        ->and(json_encode([$props['forecast'], $props['projectionInput']]))->not->toContain($theirs->id);
+});
+
+/*
+ * The view's months are the owner's (sync adaptation): the month in
+ * progress, the real months before it and the rate date, at a moment when
+ * UTC is on another day and another month.
+ */
+it('reads the months on the owner\'s today, on either side of UTC', function (string $timezone, string $now, string $today, array $past) {
+    $this->user->update(['timezone' => $timezone]);
+    $this->travelTo($now);
+
+    $forecast = allForecast($this->user->fresh());
+
+    expect($forecast['today'])->toBe($today)
+        ->and($forecast['months'][0])->toBe(['month' => substr($today, 0, 7), 'status' => 'current'])
+        ->and(array_column($forecast['past'], 'month'))->toBe($past)
+        ->and($forecast['projection'][0]['month'])->toBe(substr($today, 0, 7));
+})->with([
+    // 30 Nov in UTC, already 1 Dec in Auckland.
+    'ahead of UTC' => ['Pacific/Auckland', '2026-11-30 12:00:00', '2026-12-01', ['2026-10', '2026-11', '2026-12']],
+    // 1 Dec in UTC, still 30 Nov in Los Angeles.
+    'behind UTC' => ['America/Los_Angeles', '2026-12-01 05:00:00', '2026-11-30', ['2026-09', '2026-10', '2026-11']],
+]);

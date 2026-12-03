@@ -293,11 +293,13 @@ describe('the shared props', function () {
 describe('the forecast page', function () {
     it('answers 404 and builds, stores and turns on nothing for a user with a line but no flag', function () {
         [$user, $account] = forecastFlagOffOwner();
-        $user->forceFill(['onboarded_at' => now()->subDays(3)])->save();
+        // In the account's currency, so the all-accounts view needs no exchange rate.
+        $user->forceFill(['onboarded_at' => now()->subDays(3), 'currency_code' => 'EUR'])->save();
         Transaction::withoutEvents(fn () => forecastCharge($account, '2026-11-01', -90000, 'ALQUILER'));
 
         $this->actingAs($user)->get(route('forecast.index'))->assertNotFound();
         $this->actingAs($user)->get(route('forecast.index', ['account' => $account->id, 'horizon' => 6]))->assertNotFound();
+        $this->actingAs($user)->get(route('forecast.index', ['account' => 'all']))->assertNotFound();
 
         expect(ForecastSnapshot::query()->count())->toBe(0)
             ->and(ForecastMatch::query()->count())->toBe(0)
@@ -307,6 +309,7 @@ describe('the forecast page', function () {
         // With the flag the same request opens the page: the 404 is the flag's.
         Feature::for($user)->activate(Forecast::class);
         $this->actingAs($user)->get(route('forecast.index'))->assertOk();
+        $this->actingAs($user)->get(route('forecast.index', ['account' => 'all']))->assertOk();
     });
 });
 

@@ -40,7 +40,9 @@ final readonly class ForecastContext
     }
 
     /**
-     * An account as the page names it, with the balance its warnings read against.
+     * An account as the page names it, with the balance its warnings read
+     * against. A name still encrypted on the owner's device goes out empty,
+     * never as ciphertext (sync adaptation: Account::readableName()).
      *
      * @return array{id: string, name: string, type: mixed, currencyCode: string, minimumBalance: int|null, annualRateBps: int|null, alertThreshold: int|null}
      */
@@ -48,7 +50,7 @@ final readonly class ForecastContext
     {
         return [
             'id' => $account->id,
-            'name' => $account->name,
+            'name' => $account->readableName(),
             'type' => $account->type,
             'currencyCode' => $account->currency_code,
             'minimumBalance' => $this->projected[$account->id]['minimumBalance'],

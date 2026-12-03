@@ -6,7 +6,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
-import { monthLongName } from '@/lib/forecast/format';
+import { accountLabel, monthLongName } from '@/lib/forecast/format';
 import { cn } from '@/lib/utils';
 import { type ForecastAllData } from '@/types/forecast';
 import { __ } from '@/utils/i18n';
@@ -40,12 +40,12 @@ function AccountShortAlert({ forecast }: { forecast: ForecastAllData }) {
         (candidate) => candidate.id === transfer?.fromAccountId,
     );
     const values = {
-        account: account.name,
+        account: accountLabel(account.name),
         amount: formatAmount(alert.min, account.currencyCode, {
             fractionDigits: 0,
         }),
         month: monthLongName(alert.month, locale),
-        lender: lender?.name ?? '',
+        lender: lender === undefined ? '' : accountLabel(lender.name),
     };
 
     return (

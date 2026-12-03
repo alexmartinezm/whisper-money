@@ -1187,4 +1187,33 @@ describe('the "All accounts" view', () => {
             document.querySelector('[data-test="forecast-all-alert-ok"]'),
         ).not.toBeNull();
     });
+
+    it('labels an account whose name is still encrypted on the device (sync adaptation)', () => {
+        const base = all();
+        renderPage(
+            all({
+                accounts: base.accounts.map((account) =>
+                    account.id === 'savings'
+                        ? { ...account, name: '' }
+                        : account,
+                ),
+                accountForecasts: base.accountForecasts.map((account) =>
+                    account.id === 'savings'
+                        ? { ...account, name: '' }
+                        : account,
+                ),
+            }),
+        );
+
+        expect(
+            document.querySelector('[data-test="forecast-all-alert-split"]'),
+        ).toHaveTextContent('You have enough in Encrypted account to cover it');
+        expect(row('growth')).toHaveTextContent(
+            'Encrypted account · +12% a year',
+        );
+        expect(row('line:to-savings')).toHaveTextContent(
+            'Checking → Encrypted account',
+        );
+        expect(row('account:savings')).toHaveTextContent('Encrypted account');
+    });
 });
