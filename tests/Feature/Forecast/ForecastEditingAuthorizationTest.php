@@ -88,6 +88,23 @@ function forecastAuthzWrites(): array
     ];
 }
 
+/**
+ * Takes one of the user's accounts out of the forecast: archived, or left
+ * out in its forecast settings.
+ */
+function forecastAuthzSetAside(Account $account, string $state): void
+{
+    if ($state === 'archived') {
+        $account->forceFill(['archived_at' => now()])->save();
+
+        return;
+    }
+
+    ForecastAccountSetting::query()->updateOrCreate(['account_id' => $account->id], ['included' => false]);
+}
+
+dataset('set-aside accounts', ['archived' => 'archived', 'left out of the forecast' => 'excluded']);
+
 beforeEach(function () {
     $this->travelTo('2026-11-26 12:00:00');
 
@@ -220,3 +237,15 @@ it('refuses a deleted category of the user\'s own', function (Closure $request) 
 
     expect(forecastAuthzWrites())->toBe($before);
 })->with('body categories');
+
+it('reads a spike on an account of the user\'s own that is archived or left out of the forecast as missing, and writes nothing', function (string $state, string $answer) {
+    $account = $this->rows['mine']['account'];
+    forecastAuthzSetAside($account, $state);
+    $before = forecastAuthzWrites();
+
+    $this->actingAs($this->user)
+        ->post(route('forecast.spikes.store', $this->rows['mine']['transaction']), ['answer' => $answer])
+        ->assertNotFound();
+
+    expect(forecastAuthzWrites())->toBe($before);
+})->with('set-aside accounts')->with(['one_off', 'repeats']);

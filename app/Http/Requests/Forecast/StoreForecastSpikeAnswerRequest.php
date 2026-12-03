@@ -10,7 +10,10 @@ use Illuminate\Validation\Rule;
 
 /**
  * The answer to "¿Fue puntual o se repite?" about one of the user's
- * transactions in the space they are in.
+ * transactions in the space they are in, on an account the forecast
+ * includes (sync adaptation): a charge of an archived account, or of one
+ * left out of the forecast, would add a line or an exclusion the forecast
+ * never shows, so it reads as missing.
  */
 class StoreForecastSpikeAnswerRequest extends FormRequest
 {
@@ -19,6 +22,7 @@ class StoreForecastSpikeAnswerRequest extends FormRequest
     public function authorize(): bool
     {
         $this->abortUnlessOwned($this->transaction(), $this->transaction()->space_id);
+        abort_unless(in_array($this->transaction()->account_id, $this->includedAccountIds(), true), 404);
 
         return true;
     }

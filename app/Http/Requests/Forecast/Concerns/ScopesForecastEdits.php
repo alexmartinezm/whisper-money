@@ -45,7 +45,18 @@ trait ScopesForecastEdits
 
     protected function includedAccount(): In
     {
-        return Rule::in(app(ForecastAccounts::class)->included($this->user(), $this->user()->activeSpace()->id)->modelKeys());
+        return Rule::in($this->includedAccountIds());
+    }
+
+    /**
+     * The accounts the user's forecast in the active space includes: theirs,
+     * live, and not left out.
+     *
+     * @return list<string>
+     */
+    protected function includedAccountIds(): array
+    {
+        return array_values(app(ForecastAccounts::class)->included($this->user(), $this->user()->activeSpace()->id)->modelKeys());
     }
 
     /**
