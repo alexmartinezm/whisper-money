@@ -16,7 +16,7 @@ import {
     waitFor,
 } from '@testing-library/react';
 import type React from 'react';
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EditTransactionDialog } from './edit-transaction-dialog';
@@ -2468,18 +2468,39 @@ describe('the row actions in the edit dialog', () => {
         it('gives its entry back silently when it closes for a split', async () => {
             const go = vi.spyOn(window.history, 'go');
             const rowActions = rowActionHandlers();
-            const onOpenChange = vi.fn();
-            const { unmount } = renderDialog({ rowActions, onOpenChange });
+            const onSuccess = vi.fn();
+
+            // The page's own state closes the dialog, as a real page's does:
+            // the pop comes from Split closing it, not from an unmount.
+            function Page() {
+                const [open, setOpen] = useState(true);
+
+                return (
+                    <EditTransactionDialog
+                        transaction={rowTransaction}
+                        categories={[]}
+                        accounts={[]}
+                        banks={[]}
+                        labels={[]}
+                        open={open}
+                        onOpenChange={setOpen}
+                        onSuccess={onSuccess}
+                        rowActions={rowActions}
+                        mode="edit"
+                    />
+                );
+            }
+
+            render(<Page />);
+            expect(go).not.toHaveBeenCalled();
 
             openMoreActions();
             fireEvent.click(
                 await screen.findByRole('menuitem', { name: 'Split' }),
             );
-            expect(onOpenChange).toHaveBeenCalledWith(false);
             expect(rowActions.onSplit).toHaveBeenCalledWith(rowTransaction);
-            unmount();
 
-            expect(go).toHaveBeenCalledWith(-1);
+            await waitFor(() => expect(go).toHaveBeenCalledWith(-1));
             await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
             expect(history.page).not.toHaveBeenCalled();
         });
