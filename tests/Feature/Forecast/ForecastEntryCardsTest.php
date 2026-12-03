@@ -26,9 +26,8 @@ use function Pest\Laravel\actingAs;
  */
 beforeEach(function () {
     $this->travelTo('2026-11-26 12:00:00');
-    config(['subscriptions.enabled' => true]);
 
-    $this->user = User::factory()->onboarded()->paywallSeen()->subscribed()->create(['currency_code' => 'EUR', 'timezone' => 'Europe/Madrid']);
+    $this->user = User::factory()->onboarded()->create(['currency_code' => 'EUR', 'timezone' => 'Europe/Madrid']);
     Feature::for($this->user)->activate(Forecast::class);
 
     $this->checking = entryCardsAccount($this->user, 'Checking', AccountType::Checking, 100000);
@@ -158,17 +157,15 @@ describe('the dashboard card', function () {
         expect(dashboardForecastAlert($this->user)['remindOn'])->toBeNull();
     });
 
-    it('covers only next month without Pro', function () {
-        $free = User::factory()->onboarded()->paywallSeen()->create(['currency_code' => 'EUR']);
-        Feature::for($free)->activate(Forecast::class);
-        $account = entryCardsAccount($free, 'Main', AccountType::Checking, 1000);
-        entryCardsAlert($free, $account, '2027-01');
+    it('covers the month in progress and the twelve after it for everyone, with no plan to ask about (sync adaptation)', function () {
+        $unsubscribed = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
+        Feature::for($unsubscribed)->activate(Forecast::class);
+        $account = entryCardsAccount($unsubscribed, 'Main', AccountType::Checking, 1000);
+        entryCardsAlert($unsubscribed, $account, '2027-11');
 
-        expect(dashboardForecastAlert($free))->toBeNull();
-
-        entryCardsAlert($free, $account, '2026-12');
-
-        expect(dashboardForecastAlert($free)['month'])->toBe('2026-12');
+        // Upstream showed only next month without Pro: this is eleven past it.
+        expect($unsubscribed->subscribed())->toBeFalse()
+            ->and(dashboardForecastAlert($unsubscribed)['month'])->toBe('2027-11');
     });
 
     it('never shows another user\'s alert', function () {
@@ -215,7 +212,7 @@ describe('snoozing', function () {
     });
 
     it('is refused for another user\'s alert', function () {
-        $other = User::factory()->onboarded()->paywallSeen()->create();
+        $other = User::factory()->onboarded()->create();
         Feature::for($other)->activate(Forecast::class);
         $alert = entryCardsAlert($this->user, $this->checking, '2027-04');
 

@@ -32,8 +32,9 @@ class ForecastAlertService
 {
     /**
      * The month in progress and the twelve after it, as the page shows them.
+     * The dashboard's card reads the same months.
      */
-    private const MONTHS = 13;
+    public const MONTHS = 13;
 
     /**
      * A problem that comes back within this many days of going away is the

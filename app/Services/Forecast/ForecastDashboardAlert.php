@@ -12,8 +12,9 @@ use Illuminate\Database\Eloquent\Builder;
  * The forecast warning the dashboard opens with: the soonest month an
  * account of the active space falls short in, from the stored alerts, so the
  * dashboard never projects the forecast. Only a strong alert that is open,
- * not snoozed, and in a month the user's plan shows counts (the month in
- * progress and the twelve after it with Pro, the next one without).
+ * not snoozed, and in a month the forecast covers counts: the month in
+ * progress and the twelve after it, for every user (sync adaptation: there
+ * is no free-plan state).
  *
  * Snoozing ("remind me in March") hides the card until the first day of the
  * month before the problem one. It covers the account's problem from that
@@ -93,7 +94,7 @@ class ForecastDashboardAlert
     private function visible(User $user, Carbon $today): Builder
     {
         $firstMonth = $today->copy()->startOfMonth();
-        $lastMonth = $firstMonth->copy()->addMonthsNoOverflow(ForecastAlertService::monthsFor($user) - 1);
+        $lastMonth = $firstMonth->copy()->addMonthsNoOverflow(ForecastAlertService::MONTHS - 1);
 
         return ForecastAlert::query()
             ->where('user_id', $user->id)
