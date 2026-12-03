@@ -522,7 +522,7 @@ describe('every forecast route', function () {
                 in_array('DELETE', $route->methods(), true) => 1,
                 default => 0,
             };
-            // The Forecast flag's routes: the panel's one answers to its own
+            // The Forecast flag's routes: the panel's three answer to its own
             // flag (the case above and RecurringChargesInTransactionsFlagOffTest).
             $routes = forecastFlagOffRoutes()->filter(fn (Illuminate\Routing\Route $route): bool => in_array(EnsureFeaturesAreActive::using(Forecast::class), $route->gatherMiddleware(), true));
 

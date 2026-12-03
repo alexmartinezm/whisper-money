@@ -57,7 +57,7 @@ export interface Features {
     forecast: boolean;
     /**
      * The Transactions page shows the "Recurring charges" button, panel and
-     * row marks. Only true when `forecast` is too.
+     * row marks. Its own flag: it does not need `forecast`.
      */
     recurringInTransactions: boolean;
 }
