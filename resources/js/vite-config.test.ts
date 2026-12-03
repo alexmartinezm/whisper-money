@@ -46,6 +46,15 @@ function sentryOptions(): Record<string, unknown> {
     return sentryVitePlugin.mock.calls[0][0];
 }
 
+/**
+ * What a build that uploads has in its environment.
+ */
+function stubUploadEnvironment(): void {
+    vi.stubEnv('SENTRY_AUTH_TOKEN', 'token');
+    vi.stubEnv('SENTRY_ORG', 'my-org');
+    vi.stubEnv('SENTRY_PROJECT', 'my-project');
+}
+
 describe('vite.config.ts and Sentry source maps', () => {
     beforeEach(() => {
         sentryVitePlugin.mockClear();
@@ -63,8 +72,19 @@ describe('vite.config.ts and Sentry source maps', () => {
         expect(sentryVitePlugin).not.toHaveBeenCalled();
     });
 
-    it('emits hidden source maps and deletes them after the upload with a token', async () => {
-        vi.stubEnv('SENTRY_AUTH_TOKEN', 'token');
+    it('never exposes the auth token to the client bundle', async () => {
+        const config = await loadConfig();
+
+        expect(config.envPrefix).toEqual(['VITE_', 'SENTRY_LARAVEL_DSN']);
+        expect(
+            [config.envPrefix].flat().filter((prefix) => {
+                return 'SENTRY_AUTH_TOKEN'.startsWith(String(prefix));
+            }),
+        ).toEqual([]);
+    });
+
+    it('emits hidden source maps and deletes them after the upload', async () => {
+        stubUploadEnvironment();
 
         const config = await loadConfig();
 
@@ -75,33 +95,48 @@ describe('vite.config.ts and Sentry source maps', () => {
         });
     });
 
-    it('uploads to the upstream Sentry project unless the build names another', async () => {
-        vi.stubEnv('SENTRY_AUTH_TOKEN', 'token');
+    it('uploads to the organization and project the build names, in the EU region unless it names another', async () => {
+        stubUploadEnvironment();
 
         await loadConfig();
 
         expect(sentryOptions()).toMatchObject({
             url: 'https://de.sentry.io/',
-            org: 'whisper-money',
-            project: 'php-laravel',
+            org: 'my-org',
+            project: 'my-project',
         });
 
         sentryVitePlugin.mockClear();
         vi.stubEnv('SENTRY_URL', 'https://sentry.example.test/');
-        vi.stubEnv('SENTRY_ORG', 'my-org');
-        vi.stubEnv('SENTRY_PROJECT', 'my-project');
 
         await loadConfig();
 
         expect(sentryOptions()).toMatchObject({
             url: 'https://sentry.example.test/',
-            org: 'my-org',
-            project: 'my-project',
         });
     });
 
+    it.each(['SENTRY_ORG', 'SENTRY_PROJECT'])(
+        'uploads nothing and says so when the token comes without %s',
+        async (missing) => {
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+            stubUploadEnvironment();
+            vi.stubEnv(missing, '');
+
+            const config = await loadConfig();
+
+            expect(config.build?.sourcemap).toBe(false);
+            expect(sentryVitePlugin).not.toHaveBeenCalled();
+            expect(warn).toHaveBeenCalledWith(
+                'SENTRY_AUTH_TOKEN is set but SENTRY_ORG or SENTRY_PROJECT is empty: source maps are not uploaded.',
+            );
+
+            warn.mockRestore();
+        },
+    );
+
     it('names the release after SENTRY_RELEASE and never creates it or sets its commits', async () => {
-        vi.stubEnv('SENTRY_AUTH_TOKEN', 'token');
+        stubUploadEnvironment();
         vi.stubEnv('SENTRY_RELEASE', 'whisper-money@abc123');
 
         await loadConfig();
@@ -115,7 +150,7 @@ describe('vite.config.ts and Sentry source maps', () => {
     });
 
     it('leaves the release name to the plugin when SENTRY_RELEASE is empty', async () => {
-        vi.stubEnv('SENTRY_AUTH_TOKEN', 'token');
+        stubUploadEnvironment();
 
         await loadConfig();
 
@@ -123,7 +158,7 @@ describe('vite.config.ts and Sentry source maps', () => {
     });
 
     it('lets a failed upload pass by default', async () => {
-        vi.stubEnv('SENTRY_AUTH_TOKEN', 'token');
+        stubUploadEnvironment();
 
         await loadConfig();
 
@@ -131,7 +166,7 @@ describe('vite.config.ts and Sentry source maps', () => {
     });
 
     it('fails the build on a failed upload when the upload is required', async () => {
-        vi.stubEnv('SENTRY_AUTH_TOKEN', 'token');
+        stubUploadEnvironment();
         vi.stubEnv('SENTRY_UPLOAD_REQUIRED', 'true');
 
         await loadConfig();
@@ -150,6 +185,16 @@ describe('vite.config.ts and Sentry source maps', () => {
 
         await expect(loadConfig()).rejects.toThrow(
             'SENTRY_UPLOAD_REQUIRED is set but SENTRY_AUTH_TOKEN is empty',
+        );
+    });
+
+    it('refuses to load when the upload is required and the token comes without its project', async () => {
+        stubUploadEnvironment();
+        vi.stubEnv('SENTRY_PROJECT', '');
+        vi.stubEnv('SENTRY_UPLOAD_REQUIRED', 'true');
+
+        await expect(loadConfig()).rejects.toThrow(
+            'SENTRY_AUTH_TOKEN is set but SENTRY_ORG or SENTRY_PROJECT is empty',
         );
     });
 });
