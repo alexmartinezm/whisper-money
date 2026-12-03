@@ -32,6 +32,11 @@ const ALLOWED: readonly string[] = [
     // Full-screen flow outside the app shell; its "All done" screen is a
     // celebration, not a page title.
     'pages/transactions/categorize.tsx',
+    // Fork: where an iOS PWA's bank redirect lands, a standalone screen
+    // outside the app shell (no sidebar, no header bar) in a browser the
+    // bank picks. Upstream's version draws its title through onboarding's
+    // StepScreen, which the fork does not have.
+    'pages/open-banking/connection-complete.tsx',
 ];
 
 const FORBIDDEN: readonly ForbiddenPattern[] = [

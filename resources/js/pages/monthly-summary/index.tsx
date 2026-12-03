@@ -3,7 +3,7 @@ import {
     index,
     store,
 } from '@/actions/App/Http/Controllers/MonthlySummaryController';
-import HeadingSmall from '@/components/heading-small';
+import { PageHeader } from '@/components/page-header';
 import { SignedAmount } from '@/components/savings-goals/monthly/monthly-goal-figures';
 import { AmountDisplay } from '@/components/ui/amount-display';
 import { Badge } from '@/components/ui/badge';
@@ -129,19 +129,20 @@ export default function MonthlySummaryPage({
             <Head title={__('Month in review')} />
 
             <div className="flex flex-col gap-6 p-4">
-                <div className="flex flex-wrap items-end justify-between gap-3">
-                    <HeadingSmall
-                        title={monthLabel(period)}
-                        description={__(
-                            'A reading of one closed month. The figures are frozen the first time you ask, so the month keeps saying the same thing.',
-                        )}
-                    />
-                    {summary && !summary.complete && (
-                        <Badge variant="secondary">
-                            {__('Still settling')}
-                        </Badge>
+                <PageHeader
+                    title={monthLabel(period)}
+                    description={__(
+                        'A reading of one closed month. The figures are frozen the first time you ask, so the month keeps saying the same thing.',
                     )}
-                </div>
+                    actions={
+                        summary &&
+                        !summary.complete && (
+                            <Badge variant="secondary">
+                                {__('Still settling')}
+                            </Badge>
+                        )
+                    }
+                />
 
                 {summary === null ? (
                     <EmptyState>

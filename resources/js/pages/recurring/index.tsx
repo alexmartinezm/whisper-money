@@ -3,7 +3,7 @@ import {
     status,
 } from '@/actions/App/Http/Controllers/RecurringDetectionController';
 import { index } from '@/actions/App/Http/Controllers/RecurringSeriesController';
-import HeadingSmall from '@/components/heading-small';
+import { PageHeader } from '@/components/page-header';
 import { BudgetPaceNotice } from '@/components/recurring/budget-pace';
 import { CashflowForecastCard } from '@/components/recurring/cashflow-forecast';
 import { RecurringOutlook } from '@/components/recurring/recurring-outlook';
@@ -166,26 +166,26 @@ export default function RecurringIndex({
             <Head title={__('Recurring')} />
 
             <div className="space-y-8 p-6">
-                <div className="flex items-start justify-between gap-2">
-                    <HeadingSmall
-                        title={__('Recurring')}
-                        description={__(
-                            'Subscriptions and bills detected from your transactions',
-                        )}
-                    />
-                    <Button
-                        variant="outline"
-                        onClick={() => void rescan()}
-                        disabled={scanning}
-                    >
-                        {scanning ? (
-                            <Spinner className="size-4" />
-                        ) : (
-                            <RefreshCw className="size-4" />
-                        )}
-                        {scanning ? __('Scanning…') : __('Scan again')}
-                    </Button>
-                </div>
+                <PageHeader
+                    title={__('Recurring')}
+                    description={__(
+                        'Subscriptions and bills detected from your transactions',
+                    )}
+                    actions={
+                        <Button
+                            variant="outline"
+                            onClick={() => void rescan()}
+                            disabled={scanning}
+                        >
+                            {scanning ? (
+                                <Spinner className="size-4" />
+                            ) : (
+                                <RefreshCw className="size-4" />
+                            )}
+                            {scanning ? __('Scanning…') : __('Scan again')}
+                        </Button>
+                    }
+                />
 
                 {series.length === 0 ? (
                     <EmptyState className="p-10">
