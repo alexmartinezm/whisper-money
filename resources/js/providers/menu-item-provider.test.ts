@@ -44,4 +44,33 @@ describe('menu item provider', () => {
                 .map((item) => item.mobileTitle),
         ).toEqual(['Inicio', 'Cashflow', 'Cuentas', 'Movim.', 'Plan']);
     });
+
+    it('keeps the mobile bar as it is with Recurring on too (sync adaptation)', () => {
+        const items = getMainNavItems(
+            features({ forecast: true, recurringTransactions: true }),
+            'fr',
+        );
+
+        expect(items.map((item) => item.title)).toEqual([
+            'Dashboard',
+            'Cashflow',
+            'Forecast',
+            'Accounts',
+            'Transactions',
+            'Planning',
+            'Recurring',
+        ]);
+        expect(
+            items
+                .filter((item) => item.mobile !== false)
+                .map((item) => item.mobileTitle),
+        ).toEqual([
+            'Accueil',
+            'Cashflow',
+            'Comptes',
+            'Mouv.',
+            'Plan',
+            'Récur.',
+        ]);
+    });
 });

@@ -14,6 +14,7 @@ use App\Models\Space;
 use App\Models\User;
 use App\Services\Forecast\ForecastPresenter;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia;
 use Laravel\Pennant\Feature;
@@ -306,6 +307,32 @@ describe('an account name still encrypted on the device (sync adaptation)', func
 
             expect($page)->not->toContain('cipherSavings')
                 ->and($page)->not->toContain('iv-savings');
+        }
+    });
+});
+
+describe('in a shared space (sync adaptation)', function () {
+    it('shows a member only their own accounts there, and treats the owner\'s and another space\'s as missing', function () {
+        $household = Space::factory()->create(['owner_id' => $this->user->id]);
+        $member = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
+        $household->members()->attach($member->id, ['id' => (string) Str::uuid(), 'role' => 'member']);
+        $member->forceFill(['current_space_id' => $household->id])->save();
+        Feature::for($member)->activate(Forecast::class);
+
+        $ownersShared = Account::factory()->create(['user_id' => $this->user->id, 'space_id' => $household->id, 'name' => 'Owner joint', 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
+        forecastPageLine($this->user, $ownersShared, 'Owner rent', -50000, '2026-01-05');
+        $membersShared = Account::factory()->create(['user_id' => $member->id, 'space_id' => $household->id, 'name' => 'Member wallet', 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
+        $membersPersonal = Account::factory()->create(['user_id' => $member->id, 'space_id' => Space::factory()->create(['owner_id' => $member->id])->id, 'type' => AccountType::Checking]);
+        $strangers = Account::factory()->create(['user_id' => User::factory()->create()->id, 'space_id' => Space::factory()->create()->id, 'type' => AccountType::Checking]);
+
+        $props = forecastPageProps($this->actingAs($member)->get(route('forecast.index'))->assertOk());
+
+        expect(array_column($props['forecast']['accounts'], 'id'))->toBe([$membersShared->id])
+            ->and($props['forecast']['account']['id'])->toBe($membersShared->id)
+            ->and(json_encode(Arr::only($props, ['forecast', 'projectionInput'])))->not->toContain('Owner rent');
+
+        foreach ([$ownersShared, $this->checking, $membersPersonal, $strangers] as $notShown) {
+            $this->actingAs($member)->get(route('forecast.index', ['account' => $notShown->id]))->assertNotFound();
         }
     });
 });

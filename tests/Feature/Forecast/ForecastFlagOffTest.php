@@ -5,6 +5,7 @@ use App\Features\Forecast;
 use App\Jobs\MatchTransactionsToForecast;
 use App\Listeners\MatchTransactionToForecast;
 use App\Models\Account;
+use App\Models\ForecastAlert;
 use App\Models\ForecastItem;
 use App\Models\ForecastMatch;
 use App\Models\ForecastSnapshot;
@@ -236,6 +237,26 @@ describe('the shared props', function () {
             ->assertInertia(fn (Assert $page) => $page
                 ->where('features.forecast', true)
                 ->where('features.fullImportSettings', true));
+    });
+});
+
+describe('the forecast page', function () {
+    it('answers 404 and builds, stores and turns on nothing for a user with a line but no flag', function () {
+        [$user, $account] = forecastFlagOffOwner();
+        $user->forceFill(['onboarded_at' => now()->subDays(3)])->save();
+        Transaction::withoutEvents(fn () => forecastCharge($account, '2026-11-01', -90000, 'ALQUILER'));
+
+        $this->actingAs($user)->get(route('forecast.index'))->assertNotFound();
+        $this->actingAs($user)->get(route('forecast.index', ['account' => $account->id, 'horizon' => 6]))->assertNotFound();
+
+        expect(ForecastSnapshot::query()->count())->toBe(0)
+            ->and(ForecastMatch::query()->count())->toBe(0)
+            ->and(ForecastAlert::query()->count())->toBe(0)
+            ->and(DB::table('features')->where('name', Forecast::class)->where('value', '!=', 'false')->count())->toBe(0);
+
+        // With the flag the same request opens the page: the 404 is the flag's.
+        Feature::for($user)->activate(Forecast::class);
+        $this->actingAs($user)->get(route('forecast.index'))->assertOk();
     });
 });
 
