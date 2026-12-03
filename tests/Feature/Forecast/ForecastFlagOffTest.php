@@ -536,6 +536,8 @@ describe('every forecast route', function () {
                 foreach (array_diff($route->methods(), ['HEAD']) as $method) {
                     $status = $this->actingAs($user)->json($method, route($route->getName(), $parameters), $body)->status();
 
+                    // Never a server error either way: a 500 would read as "not a 404".
+                    expect($status)->toBeLessThan(500, "{$method} {$route->uri()} answered {$status}");
                     expect($status === 404)->toBe(! $flagOn, "{$method} {$route->uri()} answered {$status}");
                 }
             }

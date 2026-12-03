@@ -236,6 +236,8 @@ it('answers 404 on every route the flag opens and writes nothing without it', fu
             foreach (array_diff($route->methods(), ['HEAD']) as $method) {
                 $response = $this->actingAs($this->user)->json($method, route($name, $parameters), $body);
 
+                // Never a server error either way: a 500 would read as "not a 404".
+                expect($response->status())->toBeLessThan(500, "{$method} {$route->uri()} answered {$response->status()}");
                 expect($response->status() === 404)->toBe(! $flagOn, "{$method} {$route->uri()} answered {$response->status()}");
 
                 if (! $flagOn) {

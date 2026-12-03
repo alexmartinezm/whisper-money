@@ -430,7 +430,17 @@ it('reads a charge on an account of the user\'s own that is archived or left out
 
     $this->actingAs($this->user)->put(route('forecast.recurring-charges.kinds.update'), ['key' => $key, 'kind' => 'fixed'])->assertNotFound();
 
-    expect(forecastAuthzWrites())->toBe($before);
+    $opened = $this->actingAs($this->user)->getJson(route('forecast.recurring-charges.show', $key))->assertNotFound();
+
+    $marked = $this->actingAs($this->user)->from(route('transactions.index'))
+        ->post(route('forecast.recurring-charges.views.store'), ['keys' => [$key]]);
+
+    expect($opened->json())->not->toHaveKeys(['months', 'transactions'])
+        ->and($opened->getContent())->not->toContain('GYM')
+        ->and([$marked->status(), $marked->headers->get('Location')])->toBe([302, route('transactions.index')])
+        ->and(forecastAuthzWrites())->toBe($before)
+        ->and(ForecastRecurringKind::query()->count())->toBe(0)
+        ->and(ForecastRecurringView::query()->count())->toBe(0);
 })->with('set-aside accounts');
 
 /*
