@@ -168,6 +168,22 @@ describe('the dashboard card', function () {
             ->and(dashboardForecastAlert($unsubscribed)['month'])->toBe('2027-11');
     });
 
+    it('drops an account the moment it is left out of the forecast, and keeps the ones still in it (sync adaptation)', function () {
+        $savings = entryCardsAccount($this->user, 'Savings', AccountType::Savings, 1000);
+        entryCardsAlert($this->user, $this->checking, '2027-02');
+        entryCardsAlert($this->user, $savings, '2027-04');
+
+        actingAs($this->user)->patch(route('forecast.accounts.update', $this->checking), ['included' => false])->assertRedirect();
+
+        // Its alert stays open until the next refresh, but the card moves on to the account still included.
+        expect(ForecastAlert::query()->where('account_id', $this->checking->id)->sole()->resolved_at)->toBeNull()
+            ->and(dashboardForecastAlert($this->user))->accountId->toBe($savings->id)->month->toBe('2027-04');
+
+        actingAs($this->user)->patch(route('forecast.accounts.update', $savings), ['included' => false])->assertRedirect();
+
+        expect(dashboardForecastAlert($this->user))->toBeNull();
+    });
+
     it('never shows another user\'s alert', function () {
         $other = User::factory()->onboarded()->create();
         entryCardsAlert($other, entryCardsAccount($other, 'Theirs', AccountType::Checking, 1000), '2027-04');

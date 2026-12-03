@@ -16,6 +16,10 @@ use Illuminate\Database\Eloquent\Builder;
  * progress and the twelve after it, for every user (sync adaptation: there
  * is no free-plan state).
  *
+ * Only an account the forecast still includes counts (sync adaptation): one
+ * left out of the forecast, or archived, keeps its open alerts until the next
+ * refresh resolves them, and "See forecast" would open a page that is gone.
+ *
  * Snoozing ("remind me in March") hides the card until the first day of the
  * month before the problem one. It covers the account's problem from that
  * month on, so the months after it, usually short for the same reason, do not
@@ -23,6 +27,8 @@ use Illuminate\Database\Eloquent\Builder;
  */
 class ForecastDashboardAlert
 {
+    public function __construct(private ForecastAccounts $accounts) {}
+
     /**
      * @return array{id: string, accountId: string, accountName: string, currencyCode: string, month: string, lowestBalance: int|null, lowestOn: string|null, causes: list<array{name: string, amount: int}>, remindOn: string|null}|null
      */
@@ -96,14 +102,15 @@ class ForecastDashboardAlert
     {
         $firstMonth = $today->copy()->startOfMonth();
         $lastMonth = $firstMonth->copy()->addMonthsNoOverflow(ForecastAlertService::MONTHS - 1);
+        $spaceId = $user->activeSpace()->id;
 
         return ForecastAlert::query()
             ->where('user_id', $user->id)
-            ->forSpace($user->activeSpace()->id)
+            ->forSpace($spaceId)
             ->where('level', ForecastAlertLevel::Strong)
             ->whereNull('resolved_at')
             ->whereBetween('month', [$firstMonth->toDateString(), $lastMonth->toDateString()])
             ->where(fn (Builder $query) => $query->whereNull('snoozed_until')->orWhere('snoozed_until', '<=', $today->toDateString()))
-            ->whereHas('account', fn (Builder $query) => $query->whereNull('archived_at'));
+            ->whereIn('account_id', $this->accounts->included($user, $spaceId)->modelKeys());
     }
 }
