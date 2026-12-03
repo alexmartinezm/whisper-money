@@ -105,7 +105,7 @@ it('detects a recurring charge one of whose charges was split, from its parts', 
         ['amount' => -500, 'category_id' => null],
     ]);
 
-    // What the recurring detector reads (the "What you pay every month"
+    // What the recurring detector reads (the "Recurring transactions"
     // card): since #1432 the review suggests yearly payments only.
     $transactions = app(ForecastHistory::class)->transactions($this->user, $this->user->current_space_id, '2025-05-01', '2026-11-26');
     $candidates = collect(app(RecurringDetector::class)->detect(app(DescriptionFingerprint::class)->groups($transactions), app(TransferPairer::class)->pair($transactions), '2026-11-26'))

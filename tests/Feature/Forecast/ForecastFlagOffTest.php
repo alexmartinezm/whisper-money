@@ -465,7 +465,7 @@ describe('every forecast route', function () {
         $charge = Transaction::withoutEvents(fn () => forecastCharge($account, '2026-11-01', -90000, 'ALQUILER', attributes: ['space_id' => $account->space_id]));
         // An open alert, as one left from when the flag was on would be.
         $alert = ForecastAlert::factory()->create(['user_id' => $user->id, 'account_id' => $account->id, 'month' => '2027-04-01']);
-        // A gym paid every month, for the "What you pay every month" card to
+        // A gym paid every month, for the "Recurring transactions" card to
         // drop and keep, and a drop of another charge to undo.
         foreach (['2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11'] as $month) {
             Transaction::withoutEvents(fn () => forecastCharge($account, "{$month}-02", -4500, 'GYM', attributes: ['space_id' => $account->space_id, 'creditor_name' => 'Basic Fit']));

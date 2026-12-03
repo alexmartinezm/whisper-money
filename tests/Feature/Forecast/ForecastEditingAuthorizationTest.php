@@ -388,7 +388,7 @@ it('starts over only the user\'s own forecast in the active space, and keeps som
 })->with('foreign rows');
 
 /*
- * The "What you pay every month" card names a charge by its key in the body,
+ * The "Recurring transactions" card names a charge by its key in the body,
  * and a drop to undo by id in the URL (sync adaptation). A key is looked up
  * among the charges the user pays in their active space, on the accounts the
  * forecast includes, so one of someone else's, of another space or of an

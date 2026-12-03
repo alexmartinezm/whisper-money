@@ -13,7 +13,7 @@ use Inertia\Testing\AssertableInertia;
 use Laravel\Pennant\Feature;
 
 /*
- * The "What you pay every month" card on this fork (sync adaptation): what
+ * The "Recurring transactions" card on this fork (sync adaptation): what
  * it shows and the key it names a charge by never come from a field still
  * encrypted on the owner's device, and "next month", where a drop starts, is
  * the owner's.
