@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\AccountType;
 use App\Models\Account;
 use App\Models\Transaction;
 use App\Models\User;
@@ -49,7 +50,7 @@ function encryptedForecastCandidates(User $user): array
 
 beforeEach(function () {
     $this->user = User::factory()->create(['currency_code' => 'EUR']);
-    $this->account = Account::factory()->create(['user_id' => $this->user->id, 'currency_code' => 'EUR']);
+    $this->account = Account::factory()->create(['user_id' => $this->user->id, 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
 });
 
 it('reads no fingerprint from an encrypted description', function () {

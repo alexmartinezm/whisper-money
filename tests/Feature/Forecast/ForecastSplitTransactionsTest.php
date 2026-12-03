@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\AccountType;
 use App\Enums\ForecastConfidence;
 use App\Enums\ForecastFrequency;
 use App\Features\Forecast;
@@ -31,7 +32,7 @@ use Laravel\Pennant\Feature;
 
 beforeEach(function () {
     $this->user = User::factory()->create(['currency_code' => 'EUR']);
-    $this->account = Account::factory()->create(['user_id' => $this->user->id, 'currency_code' => 'EUR']);
+    $this->account = Account::factory()->create(['user_id' => $this->user->id, 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
     $this->food = forecastExpenseCategory($this->user);
     $this->groceries = forecastExpenseCategory($this->user, $this->food);
     $this->home = forecastExpenseCategory($this->user);
