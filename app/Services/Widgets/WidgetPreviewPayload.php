@@ -2,7 +2,6 @@
 
 namespace App\Services\Widgets;
 
-use App\Enums\WidgetOrigin;
 use App\Models\Account;
 use App\Models\Label;
 use App\Models\User;
@@ -13,9 +12,16 @@ use App\Services\Widgets\Gateway\DashboardVariables;
  * What the widget preview MCP App (App\Mcp\Resources\WidgetPreview) needs to
  * draw a widget as the dashboard would: its compiled module, its data
  * resolved through the gateway as the user for their current month (each
- * call's body, as the dashboard hands it over), the calls the API refused,
- * and the user's currency, locale, chart colors, accounts, categories and
+ * call's body, as the dashboard hands it over), its lazy calls read with the
+ * manifest's own params (what useLazyWidgetData().load() answers in the
+ * preview, whatever params it is given: the preview reads nothing on
+ * demand), the calls the API refused, and the user's currency, locale, chart colors, accounts, categories and
  * labels.
+ *
+ * The lazy calls are read in the same resolution as the rest, so the
+ * preview reads no more rows than one load of widget data may
+ * (`widgets.gateway.max_rows_per_resolution`), and the data and the lazy
+ * data each stay under MaxDataBytes or are left out.
  *
  * A widget saved under older widget rules is checked again first, and one
  * that no longer passes them is served as an inert module
@@ -38,7 +44,7 @@ class WidgetPreviewPayload
     public function __construct(private WidgetDefinitionService $widgets) {}
 
     /**
-     * @return array{widget_id: string, name: string, revision: int, js: string, size: array{width: string, height: string}, frame: 'card'|'none', data: array<string, mixed>|null, data_too_large: bool, state: object, failures: list<array{key: string, status: int, message: string}>, currency: string, locale: string, chart_color_scheme: string, accounts: array<string, array{type: string, bankName: string|null, bankLogo: string|null}>, categories: list<array<string, mixed>>, labels: list<array{id: string, name: string, color: string}>}
+     * @return array{widget_id: string, name: string, revision: int, js: string, size: array{width: string, height: string}, frame: 'card'|'none', data: array<string, mixed>|null, lazy_data: object|null, lazy_data_too_large: bool, data_too_large: bool, state: object, failures: list<array{key: string, status: int, message: string, lazy: bool}>, currency: string, locale: string, chart_color_scheme: string, accounts: array<string, array{type: string, bankName: string|null, bankLogo: string|null}>, categories: list<array<string, mixed>>, labels: list<array{id: string, name: string, color: string}>}
      */
     public function for(User $user, WidgetDefinition $widget): array
     {
@@ -46,11 +52,12 @@ class WidgetPreviewPayload
         // leaves the server; one that fails is served inert.
         $this->widgets->recheck($widget);
 
-        $answers = $this->widgets
-            ->data($user, [$widget], DashboardVariables::currentMonthOf($user), WidgetOrigin::Mcp)[$widget->id];
+        $answers = $this->widgets->previewData($user, $widget, DashboardVariables::currentMonthOf($user));
 
-        $data = array_map(fn (array $answer): mixed => $answer['body'], $answers);
-        $tooLarge = strlen((string) json_encode($data)) > self::MaxDataBytes;
+        $data = array_map(fn (array $answer): mixed => $answer['body'], $answers['data']);
+        $lazyData = $this->bodies($answers['lazy']);
+        $tooLarge = $this->tooLarge($data);
+        $lazyTooLarge = $this->tooLarge($lazyData);
         $size = $widget->defaultSize();
 
         return [
@@ -61,10 +68,12 @@ class WidgetPreviewPayload
             'size' => ['width' => $size['width']->value, 'height' => $size['height']->value],
             'frame' => $widget->frame()->value,
             'data' => $tooLarge ? null : $data,
+            'lazy_data' => $lazyTooLarge ? null : (object) $lazyData,
+            'lazy_data_too_large' => $lazyTooLarge,
             'data_too_large' => $tooLarge,
             // Drawn as the user left it; the preview never writes it.
             'state' => (object) $widget->stateValues(),
-            'failures' => $this->failures($answers),
+            'failures' => [...$this->failures($answers['data'], lazy: false), ...$this->failures($answers['lazy'], lazy: true)],
             'currency' => $user->currency_code ?? 'EUR',
             'locale' => $user->formatLocale(),
             'chart_color_scheme' => $user->setting?->chart_color_scheme->value ?? 'colorful',
@@ -85,13 +94,37 @@ class WidgetPreviewPayload
     }
 
     /**
-     * The calls the API refused, which the dashboard shows in the widget's
-     * place instead of drawing it.
+     * Past MaxDataBytes, the data and the lazy data each on its own: a large
+     * lazy call never keeps the rest of the widget from drawing.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function tooLarge(array $data): bool
+    {
+        return strlen((string) json_encode($data)) > self::MaxDataBytes;
+    }
+
+    /**
+     * The body of each call that answered, by key: a refused one fails the
+     * load() instead ({@see self::failures()}).
      *
      * @param  array<string, array{status: int, body: array<mixed>}>  $answers
-     * @return list<array{key: string, status: int, message: string}>
+     * @return array<string, mixed>
      */
-    private function failures(array $answers): array
+    private function bodies(array $answers): array
+    {
+        return array_map(fn (array $answer): mixed => $answer['body'], array_filter($answers, fn (array $answer): bool => $answer['status'] < 400));
+    }
+
+    /**
+     * The calls the API refused. The dashboard shows a refused call in the
+     * widget's place instead of drawing it; a refused lazy call only fails
+     * its load().
+     *
+     * @param  array<string, array{status: int, body: array<mixed>}>  $answers
+     * @return list<array{key: string, status: int, message: string, lazy: bool}>
+     */
+    private function failures(array $answers, bool $lazy): array
     {
         $failures = [];
 
@@ -102,6 +135,7 @@ class WidgetPreviewPayload
                     'key' => (string) $key,
                     'status' => $answer['status'],
                     'message' => is_string($message) ? $message : "The call failed with status {$answer['status']}.",
+                    'lazy' => $lazy,
                 ];
             }
         }

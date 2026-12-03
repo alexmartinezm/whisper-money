@@ -70,7 +70,7 @@ function listedOverMcp(User $user, string $method, string $key): array
 describe('web routes', function () {
     it('finds the routes it guards', function () {
         expect(collect(customDashboardRoutes())->map(fn (RoutingRoute $route): ?string => $route->getName())->all())
-            ->toContain('dashboards.store', 'dashboards.update', 'dashboards.default.update', 'dashboards.widgets.store', 'dashboards.widgets.data', 'widgets.data', 'widgets.errors.store', 'widgets.revert', 'widgets.state.update');
+            ->toContain('dashboards.store', 'dashboards.update', 'dashboards.default.update', 'dashboards.widgets.store', 'dashboards.widgets.data', 'widgets.data', 'widgets.data.lazy', 'widgets.errors.store', 'widgets.revert', 'widgets.state.update');
     });
 
     it('refuses every dashboards and widgets route to a verified user without the flag', function () {
@@ -89,6 +89,8 @@ describe('web routes', function () {
                     $parameter->getName() => $models[$parameter->getType()?->getName()] ?? throw new LogicException("No model for {$route->uri()} {{$parameter->getName()}}: add one to this test."),
                 ])
                 ->all();
+            // The one parameter that is no model: a lazy call's key.
+            $parameters += array_intersect_key(['key' => 'rows'], array_flip($route->parameterNames()));
             $method = collect($route->methods())->reject(fn (string $verb): bool => $verb === 'HEAD')->first();
             $status = $this->actingAs($user)->json($method, route($route->getName(), $parameters), [
                 'name' => 'Spending',

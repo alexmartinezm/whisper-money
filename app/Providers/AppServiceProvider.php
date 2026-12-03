@@ -185,6 +185,15 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(120)->by((string) $request->user()?->getAuthIdentifier());
         });
 
+        // The lazy data calls user widgets load on demand
+        // (useLazyWidgetData().load()), each a resolution of its own with its
+        // own row budget: per user, not per widget, so the widgets of a
+        // dashboard share it, and a widget that loads in a loop reads at most
+        // this many times widgets.gateway.max_rows_per_resolution rows a minute.
+        RateLimiter::for('widget-lazy-data', function (Request $request): Limit {
+            return Limit::perMinute((int) config('widgets.lazy.loads_per_minute'))->by((string) $request->user()?->getAuthIdentifier());
+        });
+
         // AI column-mapping suggestions are asked once per imported file, so 20
         // a minute per user is plenty. A named limiter keeps its own bucket: a
         // plain `throttle:20,1` would share (and double-count) the key of the

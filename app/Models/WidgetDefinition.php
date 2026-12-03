@@ -26,7 +26,7 @@ use Illuminate\Support\Carbon;
  * @property string $id
  * @property string $user_id
  * @property string $name
- * @property array{name: string, size: array{width: string, height: string, allowed_widths?: list<string>, allowed_heights?: list<string>}, frame?: 'card'|'none', data: array<string, array{endpoint: string, params?: array<string, mixed>, paginate?: 'all'}>, state?: array<string, array{type: string, of?: string, default?: mixed}>} $manifest
+ * @property array{name: string, size: array{width: string, height: string, allowed_widths?: list<string>, allowed_heights?: list<string>}, frame?: 'card'|'none', data: array<string, array{endpoint: string, params?: array<string, mixed>, paginate?: 'all', lazy?: bool}>, state?: array<string, array{type: string, of?: string, default?: mixed}>} $manifest
  * @property array<string, array{value: mixed, updated_at: string}>|null $state the state keys written so far, each with its latest value
  * @property string $source
  * @property string $compiled_js

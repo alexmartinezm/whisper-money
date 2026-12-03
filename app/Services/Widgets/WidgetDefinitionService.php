@@ -15,6 +15,7 @@ use App\Policies\WidgetDefinitionPolicy;
 use App\Services\Widgets\Gateway\DashboardVariables;
 use App\Services\Widgets\Gateway\ManifestValidator;
 use App\Services\Widgets\Gateway\WidgetDataGateway;
+use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -316,15 +317,79 @@ class WidgetDefinitionService
     }
 
     /**
-     * The data each of $widgets reads, resolved as $user through the gateway,
-     * by widget id. All their calls go in one resolution, so two widgets that
-     * read the same thing cost one call. $origin says who asked: the
-     * dashboard, or the agent's preview.
+     * The data each of $widgets reads with the dashboard, resolved as $user
+     * through the gateway, by widget id: every call but the lazy ones, which
+     * the widget loads itself ({@see self::loadLazy()}). All their calls go
+     * in one resolution, so two widgets that read the same thing cost one
+     * call. $origin says who asked: the dashboard, or the agent's preview.
      *
      * @param  iterable<WidgetDefinition>  $widgets
      * @return array<string, array<string, array{status: int, body: array<mixed>}>>
      */
     public function data(User $user, iterable $widgets, DashboardVariables $variables, WidgetOrigin $origin): array
+    {
+        return $this->resolveCalls($user, $widgets, $variables, $origin, fn (array $call): bool => ! self::isLazy($call));
+    }
+
+    /**
+     * Every call of $widget, its lazy ones read with the manifest's own
+     * params, in one resolution and so under one row budget: what the
+     * agent's preview draws, and hands to useLazyWidgetData() whatever params
+     * load() is given.
+     *
+     * @return array{data: array<string, array{status: int, body: array<mixed>}>, lazy: array<string, array{status: int, body: array<mixed>}>}
+     */
+    public function previewData(User $user, WidgetDefinition $widget, DashboardVariables $variables): array
+    {
+        $answers = $this->resolveCalls($user, [$widget], $variables, WidgetOrigin::Mcp, fn (): bool => true)[$widget->id];
+        $calls = $widget->manifest['data'];
+
+        return [
+            'data' => array_filter($answers, fn (string $key): bool => ! self::isLazy($calls[$key]), ARRAY_FILTER_USE_KEY),
+            'lazy' => array_filter($answers, fn (string $key): bool => self::isLazy($calls[$key]), ARRAY_FILTER_USE_KEY),
+        ];
+    }
+
+    /**
+     * One lazy call of $widget, loaded from the dashboard by the widget
+     * (useLazyWidgetData()) with $params merged over the manifest's own. The
+     * endpoint stays the manifest's, the merged params go through the checks
+     * a saved manifest goes through ({@see ManifestValidator::validateCall()}),
+     * and the call is then resolved like any other: the endpoint's own rules,
+     * the dashboard variables, the owner's own rows, the gateway's limiter
+     * and a row budget of its own (one resolution per load).
+     *
+     * @param  array<string, mixed>  $params
+     * @return array{status: int, body: array<mixed>}
+     *
+     * @throws ValidationException when $key names no lazy call, or the params do not fit its endpoint
+     */
+    public function loadLazy(User $user, WidgetDefinition $widget, string $key, array $params, DashboardVariables $variables): array
+    {
+        $call = $widget->manifest['data'][$key] ?? null;
+
+        if (! is_array($call) || ! self::isLazy($call)) {
+            throw ValidationException::withMessages(['key' => "The widget's manifest declares no lazy data call named \"{$key}\"."]);
+        }
+
+        // Only params: the endpoint and paginate stay the manifest's.
+        $call['params'] = [...$call['params'] ?? [], ...$params];
+        $this->manifests->validateCall($key, $call);
+
+        $answers = $this->gateway->resolve($user, [$key => $call], $variables);
+        $this->logGatewayUsage(WidgetOrigin::Web, 1, $answers);
+
+        return $answers[$key];
+    }
+
+    /**
+     * The calls of $widgets that $include takes, in one resolution.
+     *
+     * @param  iterable<WidgetDefinition>  $widgets
+     * @param  Closure(array<string, mixed>): bool  $include
+     * @return array<string, array<string, array{status: int, body: array<mixed>}>>
+     */
+    private function resolveCalls(User $user, iterable $widgets, DashboardVariables $variables, WidgetOrigin $origin, Closure $include): array
     {
         $calls = [];
         $result = [];
@@ -333,8 +398,14 @@ class WidgetDefinitionService
             $result[$widget->id] = [];
 
             foreach ($widget->manifest['data'] as $key => $call) {
-                $calls["{$widget->id}.{$key}"] = $call;
+                if ($include($call)) {
+                    $calls["{$widget->id}.{$key}"] = $call;
+                }
             }
+        }
+
+        if ($calls === []) {
+            return $result;
         }
 
         $answers = $this->gateway->resolve($user, $calls, $variables);
@@ -347,6 +418,14 @@ class WidgetDefinitionService
         $this->logGatewayUsage($origin, count($result), $answers);
 
         return $result;
+    }
+
+    /**
+     * @param  array<string, mixed>  $call
+     */
+    private static function isLazy(array $call): bool
+    {
+        return ($call['lazy'] ?? false) === true;
     }
 
     /**

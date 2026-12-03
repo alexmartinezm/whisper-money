@@ -369,6 +369,32 @@ describe('widgets', function () {
             ->and(dashboardToolResult($response)['_meta']['whisper-money/widget-preview']['failures'])->toBe($failures);
     });
 
+    it('lists a lazy call the API refuses with the manifest\'s own params among the data failures', function () {
+        $user = User::factory()->create();
+        $manifest = mcpWidgetManifest(['data' => [
+            'accounts' => ['endpoint' => 'GET /accounts'],
+            'year' => ['endpoint' => 'GET /analytics/aggregate', 'params' => ['group_by' => ['nonsense']], 'lazy' => true],
+        ]]);
+
+        $response = callDashboardTool($user, CreateWidget::class, ['manifest' => $manifest, 'source' => mcpWidgetSource()])->assertOk();
+        $failures = dashboardToolJson($response)['data_failures'];
+
+        expect($failures)->toHaveCount(1)
+            ->and($failures[0])->toMatchArray(['key' => 'year', 'status' => 422, 'lazy' => true])
+            ->and(dashboardToolResult($response)['_meta']['whisper-money/widget-preview']['data'])->toHaveKey('accounts')->not->toHaveKey('year');
+    });
+
+    it('documents lazy data as the gateway and the SDK take it', function () {
+        $json = dashboardToolJson(callDashboardTool(User::factory()->create(), GetWidgetSdk::class)->assertOk());
+        $example = $json['manifest']['example_with_lazy_data'];
+
+        expect($json['modules']['@whisper-money/widget-sdk']['values'])->toContain('useLazyWidgetData')
+            ->and($json['manifest']['shape'])->toContain('lazy?')
+            ->and($json['limits']['lazy_loads_per_minute'])->toBe(30)
+            ->and(implode("\n", $json['rules']))->toContain('useLazyWidgetData', 'lazy: true', 'never another endpoint')->not->toContain('render_widget')
+            ->and(app(ManifestValidator::class)->validate($example)['data'])->toBe($example['data']);
+    });
+
     it('saves a fix as a new revision, keeping what was not passed, and clears the old error', function () {
         $user = User::factory()->create();
         $widget = savedMcpWidget($user);

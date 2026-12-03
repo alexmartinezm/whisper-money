@@ -47,6 +47,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null;
 }
 
+/** Why a call failed: the message its body gives, else its status. */
+export function callFailureMessage(body: unknown, status: number): string {
+    return isRecord(body) && typeof body.message === 'string'
+        ? body.message
+        : `HTTP ${status}`;
+}
+
 /**
  * A widget's answers when they were read for the revision on screen. Answers
  * read for another revision (the request repeats after a revert or an update)
@@ -85,11 +92,11 @@ export function resolveWidgetData(
 
     for (const [key, { status, body }] of Object.entries(answers)) {
         if (status >= 400) {
-            const message =
-                isRecord(body) && typeof body.message === 'string'
-                    ? body.message
-                    : `HTTP ${status}`;
-            resolved.failures.push({ key, status, message });
+            resolved.failures.push({
+                key,
+                status,
+                message: callFailureMessage(body, status),
+            });
             continue;
         }
 
