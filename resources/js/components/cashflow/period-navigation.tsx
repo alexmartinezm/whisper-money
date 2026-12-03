@@ -49,6 +49,12 @@ interface CustomPeriodProps {
 type PeriodNavigationProps = {
     currentDate: Date;
     onDateChange: (date: Date) => void;
+    /**
+     * The data owner's today, on their calendar: it decides the current
+     * period, where the label jumps to and how far the arrows go. The
+     * browser's today when left out.
+     */
+    today?: Date;
 } & (CalendarPeriodProps | CustomPeriodProps);
 
 const periodTypeOptions: Array<{
@@ -68,6 +74,7 @@ export function PeriodNavigation({
     onPeriodTypeChange,
     customRange,
     onCustomRangeChange,
+    today = new Date(),
 }: PeriodNavigationProps) {
     const options = onCustomRangeChange
         ? periodTypeOptions
@@ -105,12 +112,14 @@ export function PeriodNavigation({
                 <CustomRangeStepper
                     range={customRange}
                     onChange={onCustomRangeChange}
+                    today={today}
                 />
             ) : periodType !== 'custom' ? (
                 <CalendarPeriodStepper
                     currentDate={currentDate}
                     periodType={periodType}
                     onDateChange={onDateChange}
+                    today={today}
                 />
             ) : null}
         </div>
@@ -122,14 +131,15 @@ function CalendarPeriodStepper({
     currentDate,
     periodType,
     onDateChange,
+    today,
 }: {
     currentDate: Date;
     periodType: PeriodType;
     onDateChange: (date: Date) => void;
+    today: Date;
 }) {
     const locale = useLocale();
-    const now = new Date();
-    const isCurrentPeriod = samePeriod(currentDate, now, periodType);
+    const isCurrentPeriod = samePeriod(currentDate, today, periodType);
 
     const handlePreviousPeriod = () => {
         onDateChange(shiftPeriod(currentDate, periodType, -1));
@@ -140,7 +150,7 @@ function CalendarPeriodStepper({
     };
 
     const handleCurrentPeriod = () => {
-        onDateChange(now);
+        onDateChange(today);
     };
 
     return (
@@ -182,9 +192,11 @@ function CalendarPeriodStepper({
 function CustomRangeStepper({
     range,
     onChange,
+    today,
 }: {
     range: DateRange;
     onChange: (range: DateRange) => void;
+    today: Date;
 }) {
     const locale = useLocale();
     const step = (direction: -1 | 1) => onChange(stepRange(range, direction));
@@ -210,7 +222,7 @@ function CustomRangeStepper({
                 variant="outline"
                 size="icon"
                 onClick={() => step(1)}
-                disabled={range.to >= startOfDay(new Date())}
+                disabled={range.to >= startOfDay(today)}
                 aria-label={__('Next period')}
             >
                 <ChevronRight className="size-4" />

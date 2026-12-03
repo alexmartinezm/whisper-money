@@ -2,7 +2,7 @@ import { CASHFLOW_BLOCKS } from '@/lib/cashflow-block';
 import { type CashflowBlock } from '@/types/transaction';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { type ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import CashflowPage from './index';
 
 type PageProps = {
@@ -76,12 +76,15 @@ vi.mock('@/components/cashflow/breakdown-card', () => ({
     BreakdownCard: () => null,
 }));
 
-// Stands in for the period type switcher the page passes its setter to.
+// Stands in for the period type switcher the page passes its setter to, and
+// shows the today it is handed.
 vi.mock('@/components/cashflow/period-navigation', () => ({
     PeriodNavigation: ({
         onPeriodTypeChange,
+        today,
     }: {
         onPeriodTypeChange: (periodType: 'quarter' | 'year') => void;
+        today?: Date;
     }) => (
         <>
             <button onClick={() => onPeriodTypeChange('quarter')}>
@@ -90,6 +93,9 @@ vi.mock('@/components/cashflow/period-navigation', () => ({
             <button onClick={() => onPeriodTypeChange('year')}>
                 Year view
             </button>
+            <span data-testid="navigation-today">
+                {today ? today.toDateString() : 'none'}
+            </span>
         </>
     ),
     formatPeriodLabel: () => 'October 2026',
@@ -194,6 +200,10 @@ describe('CashflowPage', () => {
         pageProps.current = {};
     });
 
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
     it('opens on a custom range from the URL', () => {
         pageProps.current = {
             period: null,
@@ -211,14 +221,22 @@ describe('CashflowPage', () => {
         expect(screen.queryByTestId('comparison')).toBeNull();
     });
 
-    it("opens on the owner's month when the URL names no period", () => {
-        pageProps.current = { period: null, today: '2026-12-01' };
+    it("opens on the owner's month when the URL names no period, not the browser's", () => {
+        // The browser's clock sits in another month and year than the owner's
+        // today, so falling back to it opens on the wrong period.
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date(2026, 11, 1, 12));
+        pageProps.current = { period: null, today: '2031-03-15' };
         render(<CashflowPage />);
 
         expectBlockLinks(
             ['fixed', 'variable', 'general'],
-            '2026-12-01',
-            '2026-12-31',
+            '2031-03-01',
+            '2031-03-31',
+        );
+        // The arrows and the label decide the current period on the same day.
+        expect(screen.getByTestId('navigation-today').textContent).toBe(
+            new Date(2031, 2, 15).toDateString(),
         );
     });
 

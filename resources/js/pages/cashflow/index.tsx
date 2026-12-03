@@ -233,6 +233,7 @@ export default function CashflowPage() {
                                 onPeriodTypeChange={handlePeriodTypeChange}
                                 customRange={customRange}
                                 onCustomRangeChange={setCustomRange}
+                                today={ownerToday(pageProps)}
                             />
                             <div className="flex items-center gap-2">
                                 <Switch
