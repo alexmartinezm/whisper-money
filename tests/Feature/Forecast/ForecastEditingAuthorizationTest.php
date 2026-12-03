@@ -148,44 +148,75 @@ it('lets the user act on their own row with the same request', function (Closure
 })->with('row endpoints');
 
 /*
- * The endpoints that name rows in the body: each id is validated, so a
- * foreign one is a validation error on its field.
+ * The endpoints that name an account in the body: each id is validated
+ * against the accounts the forecast includes, so a foreign one is a
+ * validation error on its field.
  */
-dataset('body ids', [
-    'the account of a new line (POST forecast/items)' => [fn (array $mine, array $theirs) => ['forecast.items.store', ['type' => 'expense', 'name' => 'Gifts', 'account_id' => $theirs['account']->id, 'amount' => 100, 'date' => '2026-12-15', 'frequency' => 'once'], 'account_id']],
-    'the category of a new line (POST forecast/items)' => [fn (array $mine, array $theirs) => ['forecast.items.store', ['type' => 'expense', 'name' => 'Gifts', 'account_id' => $mine['account']->id, 'category_id' => $theirs['category']->id, 'amount' => 100, 'date' => '2026-12-15', 'frequency' => 'once'], 'category_id']],
-    'the source account of a transfer (POST forecast/items)' => [fn (array $mine, array $theirs) => ['forecast.items.store', ['type' => 'transfer', 'account_id' => $theirs['savings']->id, 'destination_account_id' => $mine['account']->id, 'amount' => 100, 'date' => '2026-12-15', 'frequency' => 'once'], 'account_id']],
-    'the other side of a transfer (POST forecast/items)' => [fn (array $mine, array $theirs) => ['forecast.items.store', ['type' => 'transfer', 'account_id' => $mine['savings']->id, 'destination_account_id' => $theirs['account']->id, 'amount' => 100, 'date' => '2026-12-15', 'frequency' => 'once'], 'destination_account_id']],
-    'the account of an estimate (POST forecast/estimates)' => [fn (array $mine, array $theirs) => ['forecast.estimates.store', ['account_id' => $theirs['account']->id, 'category_id' => $mine['category']->id, 'month' => '2026-12', 'amount' => 100, 'scope' => 'from_here'], 'account_id']],
-    'the category of an estimate (POST forecast/estimates)' => [fn (array $mine, array $theirs) => ['forecast.estimates.store', ['account_id' => $mine['account']->id, 'category_id' => $theirs['category']->id, 'month' => '2026-12', 'amount' => 100, 'scope' => 'from_here'], 'category_id']],
+dataset('body accounts', [
+    'the account of a new line (POST forecast/items)' => [fn (array $mine, Account $theirs) => ['forecast.items.store', ['type' => 'expense', 'name' => 'Gifts', 'account_id' => $theirs->id, 'amount' => 100, 'date' => '2026-12-15', 'frequency' => 'once'], 'account_id']],
+    'the source account of a transfer (POST forecast/items)' => [fn (array $mine, Account $theirs) => ['forecast.items.store', ['type' => 'transfer', 'account_id' => $theirs->id, 'destination_account_id' => $mine['savings']->id, 'amount' => 100, 'date' => '2026-12-15', 'frequency' => 'once'], 'account_id']],
+    'the other side of a transfer (POST forecast/items)' => [fn (array $mine, Account $theirs) => ['forecast.items.store', ['type' => 'transfer', 'account_id' => $mine['savings']->id, 'destination_account_id' => $theirs->id, 'amount' => 100, 'date' => '2026-12-15', 'frequency' => 'once'], 'destination_account_id']],
+    'the account of an estimate (POST forecast/estimates)' => [fn (array $mine, Account $theirs) => ['forecast.estimates.store', ['account_id' => $theirs->id, 'category_id' => $mine['category']->id, 'month' => '2026-12', 'amount' => 100, 'scope' => 'from_here'], 'account_id']],
 ]);
 
-it('refuses an id of someone else, or of another space, in the body, and writes nothing', function (Closure $request, string $whose) {
-    [$route, $data, $field] = $request($this->rows['mine'], $this->rows[$whose]);
+/*
+ * The endpoints that name a category in the body: it must be a live one of
+ * the user's own, in any of their spaces, as the sheets' picker offers.
+ */
+dataset('body categories', [
+    'the category of a new line (POST forecast/items)' => [fn (array $mine, Category $category) => ['forecast.items.store', ['type' => 'expense', 'name' => 'Gifts', 'account_id' => $mine['account']->id, 'category_id' => $category->id, 'amount' => 100, 'date' => '2026-12-15', 'frequency' => 'once'], 'category_id']],
+    'the category of an estimate (POST forecast/estimates)' => [fn (array $mine, Category $category) => ['forecast.estimates.store', ['account_id' => $mine['account']->id, 'category_id' => $category->id, 'month' => '2026-12', 'amount' => 100, 'scope' => 'from_here'], 'category_id']],
+]);
+
+it('refuses an account of someone else, or of another space, in the body, and writes nothing', function (Closure $request, string $whose) {
+    [$route, $data, $field] = $request($this->rows['mine'], $this->rows[$whose]['account']);
     $before = forecastAuthzWrites();
 
     $this->actingAs($this->user)->post(route($route), $data)->assertSessionHasErrors($field);
 
     expect(forecastAuthzWrites())->toBe($before);
-})->with('body ids')->with('foreign rows');
+})->with('body accounts')->with('foreign rows');
 
-it('takes the same body with the user\'s own ids', function (Closure $request) {
-    [$route, $data] = $request($this->rows['mine'], $this->rows['mine']);
+it('takes the same body with the user\'s own account', function (Closure $request) {
+    [$route, $data] = $request($this->rows['mine'], $this->rows['mine']['account']);
     $before = forecastAuthzWrites();
 
     $this->actingAs($this->user)->post(route($route), $data)->assertSessionHasNoErrors();
 
     expect(forecastAuthzWrites())->not->toBe($before);
-})->with('body ids');
+})->with('body accounts');
 
-it('refuses a deleted category of the user\'s own', function () {
-    $category = $this->rows['mine']['category'];
-    $category->delete();
+it('refuses a category of someone else\'s, the space owner\'s included, and writes nothing', function (Closure $request, string $whose) {
+    [$route, $data, $field] = $request($this->rows['mine'], $this->rows[$whose]['category']);
     $before = forecastAuthzWrites();
 
-    $this->actingAs($this->user)->post(route('forecast.estimates.store'), [
-        'account_id' => $this->rows['mine']['account']->id, 'category_id' => $category->id, 'month' => '2026-12', 'amount' => 100, 'scope' => 'from_here',
-    ])->assertSessionHasErrors('category_id');
+    $this->actingAs($this->user)->post(route($route), $data)->assertSessionHasErrors($field);
 
     expect(forecastAuthzWrites())->toBe($before);
-});
+})->with('body categories')->with([
+    'another user\'s' => 'stranger',
+    'another member\'s in the same space' => 'member',
+]);
+
+it('takes a category of the user\'s own, in the active space or another of theirs', function (Closure $request, string $whose) {
+    [$route, $data] = $request($this->rows['mine'], $this->rows[$whose]['category']);
+    $before = forecastAuthzWrites();
+
+    $this->actingAs($this->user)->post(route($route), $data)->assertSessionHasNoErrors();
+
+    expect(forecastAuthzWrites())->not->toBe($before);
+})->with('body categories')->with([
+    'in the active space' => 'mine',
+    'in another of the user\'s spaces' => 'elsewhere',
+]);
+
+it('refuses a deleted category of the user\'s own', function (Closure $request) {
+    $category = $this->rows['mine']['category'];
+    $category->delete();
+    [$route, $data, $field] = $request($this->rows['mine'], $category);
+    $before = forecastAuthzWrites();
+
+    $this->actingAs($this->user)->post(route($route), $data)->assertSessionHasErrors($field);
+
+    expect(forecastAuthzWrites())->toBe($before);
+})->with('body categories');

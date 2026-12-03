@@ -15,8 +15,8 @@ use Illuminate\Validation\Rules\In;
  * What every forecast edit checks: the row is the user's and lives in the
  * space they are in (anything else reads as a row that does not exist), the
  * accounts named are ones the forecast includes, the categories named are
- * the user's in that space, and the months touched are ones the user may
- * change.
+ * the user's own and not deleted, and the months touched are ones the user
+ * may change.
  */
 trait ScopesForecastEdits
 {
@@ -49,17 +49,18 @@ trait ScopesForecastEdits
     }
 
     /**
-     * A live category of the user's in the space they are in. The forecast
+     * A live category of the user's own, in any of their spaces. The forecast
      * policies allow any create() and the rows never check whose category
-     * they point at, so this is the only guard (sync adaptation): without
-     * the space and the trash, a line or an estimate could name a category
-     * of another of the user's spaces, or a deleted one.
+     * they point at, so this is the only guard (sync adaptation). It matches
+     * what the sheets offer (the shared `categories` prop, every category of
+     * the user's) and what the forecast reads (ForecastHistory and
+     * CategoryTree, the user's without the deleted ones): a stricter rule
+     * would refuse a category the picker offers.
      */
-    protected function categoryInSpace(): Exists
+    protected function ownLiveCategory(): Exists
     {
         return Rule::exists('categories', 'id')
             ->where('user_id', $this->user()->id)
-            ->where('space_id', $this->user()->activeSpace()->id)
             ->whereNull('deleted_at');
     }
 

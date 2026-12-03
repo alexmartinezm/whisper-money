@@ -35,7 +35,7 @@ class StoreForecastItemRequest extends FormRequest
             'account_id' => ['required', 'string', $this->includedAccount()],
             'destination_account_id' => ['nullable', 'string', 'prohibited_unless:type,transfer', 'different:account_id', $this->includedAccount()],
             'destination_external' => ['boolean'],
-            'category_id' => ['nullable', 'string', 'prohibited_if:type,transfer', $this->categoryInSpace()],
+            'category_id' => ['nullable', 'string', 'prohibited_if:type,transfer', $this->ownLiveCategory()],
             'amount' => ['required', 'integer', 'min:1', 'max:'.self::MAX_AMOUNT],
             'date' => ['required', 'date_format:Y-m-d'],
             'frequency' => ['required', Rule::enum(ForecastFrequency::class)],
