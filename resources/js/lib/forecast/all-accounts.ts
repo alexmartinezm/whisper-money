@@ -228,7 +228,6 @@ export function accountSheetForecast(
         scope: 'account',
         today: forecast.today,
         horizon: forecast.horizon,
-        isPro: forecast.isPro,
         currencyCode: account.currencyCode,
         account: summary,
         accounts: forecast.accounts,
@@ -240,7 +239,6 @@ export function accountSheetForecast(
             causes: [],
             transfer: null,
         },
-        lockedAlertCount: null,
         kpis: kpisOf(projection, projection[0]?.close ?? 0),
         plan: { income: [], expenses: [], transfers: [] },
     };

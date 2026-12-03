@@ -40,14 +40,6 @@ final readonly class ForecastContext
     }
 
     /**
-     * @return list<array<string, int|string|null>>
-     */
-    public function lockedMonths(string $accountId): array
-    {
-        return array_slice($this->projected[$accountId]['months'], $this->visibleCount);
-    }
-
-    /**
      * An account as the page names it, with the balance its warnings read against.
      *
      * @return array{id: string, name: string, type: mixed, currencyCode: string, minimumBalance: int|null, annualRateBps: int|null, alertThreshold: int|null}

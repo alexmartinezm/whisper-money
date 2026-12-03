@@ -898,7 +898,6 @@ describe('the "All accounts" view', () => {
             scope: 'all',
             today: base.today,
             horizon: base.horizon,
-            isPro: true,
             currencyCode: 'EUR',
             account: null,
             accounts: [
@@ -946,7 +945,6 @@ describe('the "All accounts" view', () => {
                     month: '2027-04',
                 },
             },
-            lockedAlertCount: null,
             kpis: {
                 balanceToday: 1000000,
                 accountCount: 2,
@@ -1174,44 +1172,19 @@ describe('the "All accounts" view', () => {
         ).not.toBeNull();
     });
 
-    it('locks the months the free plan hides', () => {
-        const visible = MONTHS.slice(0, 2);
+    it('has no free-plan state: says every account holds (sync adaptation)', () => {
         renderPage(
-            all({
-                isPro: false,
-                lockedAlertCount: 1,
-                alert: { ...all().alert, level: 'ok', accountId: null },
-                months: MONTHS.map((month, index) => ({
-                    month,
-                    status:
-                        index === 0
-                            ? ('current' as const)
-                            : index === 1
-                              ? ('future' as const)
-                              : ('locked' as const),
-                })),
-                projection: total.slice(0, 2),
-                accountForecasts: all().accountForecasts.map((account) => ({
-                    ...account,
-                    projection: account.projection.filter((month) =>
-                        visible.includes(month.month),
-                    ),
-                })),
-            }),
+            all({ alert: { ...all().alert, level: 'ok', accountId: null } }),
         );
 
         expect(
             document.querySelector('[data-test="forecast-free-banner"]'),
-        ).toHaveTextContent('You have 1 warning further ahead');
+        ).toBeNull();
         expect(
-            document.querySelector('[data-test="forecast-column-2027-04"]'),
-        ).toHaveTextContent('PRO');
-        expect(
-            document.querySelectorAll('[data-test="forecast-locked-cell"]')
-                .length,
-        ).toBeGreaterThan(0);
+            document.querySelector('[data-test="forecast-locked-cell"]'),
+        ).toBeNull();
         expect(
             document.querySelector('[data-test="forecast-all-alert-ok"]'),
-        ).toBeNull();
+        ).not.toBeNull();
     });
 });

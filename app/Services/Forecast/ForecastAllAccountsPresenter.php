@@ -42,7 +42,6 @@ class ForecastAllAccountsPresenter
 
     public function __construct(
         private readonly ForecastProjector $projector,
-        private readonly ForecastAlertEvaluator $alerts,
         private readonly ForecastPastMonths $pastMonths,
         private readonly ForecastPlanRows $rows,
         private readonly ForecastTransferSuggester $transfers,
@@ -75,7 +74,6 @@ class ForecastAllAccountsPresenter
                 'projection' => $context->visibleMonths($account->id),
             ])->all(),
             'alert' => $this->alert($context, $currencies),
-            'lockedAlertCount' => $context->user->hasProPlan() ? null : $this->lockedAlertCount($context),
             'kpis' => [
                 'balanceToday' => array_sum(array_map(fn (ProjectionAccount $account): int => $account->openingBalance, $converted->accounts)),
                 'accountCount' => count($converted->accounts),
@@ -227,24 +225,6 @@ class ForecastAllAccountsPresenter
         }
 
         return true;
-    }
-
-    /**
-     * How many of the months the free plan hides hold a problem on any account.
-     */
-    private function lockedAlertCount(ForecastContext $context): int
-    {
-        $months = [];
-
-        foreach ($context->included as $account) {
-            foreach ($context->lockedMonths($account->id) as $month) {
-                if ($this->alerts->levelOf($month, $context->thresholds[$account->id]) === ForecastAlertLevel::Strong) {
-                    $months[(string) $month['month']] = true;
-                }
-            }
-        }
-
-        return count($months);
     }
 
     /**

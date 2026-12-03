@@ -320,7 +320,6 @@ export interface ForecastAllData extends ForecastBase {
     past: ForecastPastMonth[];
     accountForecasts: ForecastAccountForecast[];
     alert: ForecastAllAlert;
-    lockedAlertCount: number | null;
     kpis: ForecastAllKpis;
     plan: ForecastAllPlan;
 }

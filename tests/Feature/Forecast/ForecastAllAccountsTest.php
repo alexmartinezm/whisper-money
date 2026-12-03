@@ -22,7 +22,7 @@ beforeEach(function () {
     $this->travelTo('2026-11-26 12:00:00');
     config(['subscriptions.enabled' => true]);
 
-    $this->user = User::factory()->onboarded()->paywallSeen()->subscribed()->create(['currency_code' => 'EUR']);
+    $this->user = User::factory()->onboarded()->subscribed()->create(['currency_code' => 'EUR', 'paywall_seen_at' => now()]);
     Feature::for($this->user)->activate(Forecast::class);
 
     $this->checking = allForecastAccount($this->user, 'Checking', AccountType::Checking, 100000);
@@ -119,7 +119,7 @@ it('keeps the single-account view as it was', function () {
 });
 
 it('shows the empty state when there is no account', function () {
-    $user = User::factory()->onboarded()->paywallSeen()->subscribed()->create();
+    $user = User::factory()->onboarded()->subscribed()->create(['paywall_seen_at' => now()]);
     Feature::for($user)->activate(Forecast::class);
 
     expect(allForecast($user))->toMatchArray(['scope' => 'all', 'account' => null, 'accounts' => []]);
@@ -248,40 +248,26 @@ describe('the warning', function () {
     });
 });
 
-describe('without Pro', function () {
+describe('without a subscription (sync adaptation)', function () {
     beforeEach(function () {
         $this->user->subscriptions()->delete();
         $this->user->refresh();
+
+        expect($this->user->hasProPlan())->toBeFalse();
     });
 
-    it('sends only the next month, the later ones by name', function () {
+    // This fork has no free-plan state: every month of the horizon, and its warnings, for everyone.
+    it('sends every month of the horizon, with its warnings and no locked state', function () {
         $props = allForecastProps($this->actingAs($this->user)->get(route('forecast.index', ['account' => 'all'])));
         $forecast = $props['forecast'];
-        $visible = ['2026-11', '2026-12'];
 
-        expect($forecast['isPro'])->toBeFalse()
-            ->and(array_column($forecast['months'], 'status'))->toBe(['current', 'future', ...array_fill(0, 11, 'locked')])
-            ->and(array_column($forecast['projection'], 'month'))->toBe($visible)
-            ->and(array_keys($forecast['plan']['growth']))->toBe($visible)
-            ->and(array_keys($forecast['plan']['transferEffect']))->toBe($visible)
-            ->and($forecast['kpis']['end']['month'])->toBe('2026-12')
-            ->and($props['projectionInput']['horizonMonths'])->toBe(2);
-
-        foreach ($forecast['accountForecasts'] as $account) {
-            expect(array_column($account['projection'], 'month'))->toBe($visible);
-        }
-
-        $groups = [...$forecast['plan']['income'], ...$forecast['plan']['expenses']];
-        foreach ($groups as $group) {
-            expect(array_diff(array_keys($group['totals']), $visible))->toBeEmpty();
-        }
-    });
-
-    it('counts the locked months with a problem without saying which', function () {
-        $props = allForecastProps($this->actingAs($this->user)->get(route('forecast.index', ['account' => 'all'])));
-
-        expect($props['forecast']['lockedAlertCount'])->toBe(1)
-            ->and($props['forecast']['alert']['level'])->toBe('ok')
-            ->and(json_encode($props))->not->toContain('2027-04-');
+        expect($forecast)->not->toHaveKey('isPro')
+            ->and($forecast)->not->toHaveKey('lockedAlertCount')
+            ->and(array_unique(array_column($forecast['months'], 'status')))->toBe(['current', 'future'])
+            ->and($forecast['months'])->toHaveCount(13)
+            ->and($forecast['projection'])->toHaveCount(13)
+            ->and($forecast['kpis']['end']['month'])->toBe('2027-11')
+            ->and($props['projectionInput']['horizonMonths'])->toBe(13)
+            ->and($forecast['alert'])->toMatchArray(['level' => 'split', 'month' => '2027-04']);
     });
 });

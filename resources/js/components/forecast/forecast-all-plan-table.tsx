@@ -6,7 +6,6 @@ import {
     EMPTY_CELL,
     EstimateHeader,
     LineHeader,
-    LockedCell,
     PlanCell,
     PlanMonthCell,
     type PlanCellContext,
@@ -424,10 +423,6 @@ function editTarget(
     row: AllPlanRow,
     column: ForecastMonthColumn,
 ): ForecastEditTarget | null {
-    if (column.status === 'locked') {
-        return null;
-    }
-
     if (row.type === 'line') {
         const editable =
             row.line.occurrenceDates[column.month] !== undefined &&
@@ -473,10 +468,6 @@ function MonthCell({
     context: TableContext;
 }) {
     const editor = useForecastEditor();
-
-    if (column.status === 'locked') {
-        return <LockedCell />;
-    }
 
     const content = <MonthFigure row={row} column={column} context={context} />;
     const target = editTarget(row, column);

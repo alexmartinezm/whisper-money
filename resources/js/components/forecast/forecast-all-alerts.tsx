@@ -1,5 +1,5 @@
 import { index as forecastIndex } from '@/actions/App/Http/Controllers/ForecastController';
-import { FreePlanBanner, listOf } from '@/components/forecast/forecast-alerts';
+import { listOf } from '@/components/forecast/forecast-alerts';
 import { useForecastEditor } from '@/components/forecast/forecast-editor';
 import { suggestedTransfer } from '@/components/forecast/forecast-plan-table';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -153,13 +153,12 @@ function SoftAlert({ forecast }: { forecast: ForecastAllData }) {
 }
 
 /**
- * The warnings of the "All accounts" view: the free plan's upsell, then an
- * account that runs short, one that only might, or that every account
- * holds. Without Pro only the visible month is read, so "they hold" is
- * never said there.
+ * The warnings of the "All accounts" view: an account that runs short, one
+ * that only might, or that every account holds. There is no free-plan state
+ * (sync adaptation): every month of the horizon is read.
  */
 export function ForecastAllAlerts({ forecast }: { forecast: ForecastAllData }) {
-    const { alert, isPro, lockedAlertCount } = forecast;
+    const { alert } = forecast;
 
     return (
         <>
@@ -181,14 +180,11 @@ export function ForecastAllAlerts({ forecast }: { forecast: ForecastAllData }) {
                     </AlertDescription>
                 </Alert>
             )}
-            {!isPro && (
-                <FreePlanBanner lockedAlertCount={lockedAlertCount ?? 0} />
-            )}
             {(alert.level === 'split' || alert.level === 'short') && (
                 <AccountShortAlert forecast={forecast} />
             )}
             {alert.level === 'soft' && <SoftAlert forecast={forecast} />}
-            {isPro && alert.level === 'ok' && (
+            {alert.level === 'ok' && (
                 <Alert
                     role="status"
                     className="border-success/30 bg-success/5 px-4 text-success"
