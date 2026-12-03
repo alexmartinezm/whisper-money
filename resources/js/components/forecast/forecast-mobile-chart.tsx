@@ -162,11 +162,7 @@ export function ForecastMobileChart({
             onSelectMonth(point.month);
         }
 
-        setTooltipMonth((open) =>
-            open === point.month || point.status === 'locked'
-                ? null
-                : point.month,
-        );
+        setTooltipMonth((open) => (open === point.month ? null : point.month));
     };
 
     return (

@@ -23,16 +23,14 @@ function point(
     month: string,
     status: ForecastChartPoint['status'],
 ): ForecastChartPoint {
-    const locked = status === 'locked';
-
     return {
         month,
         status,
-        income: locked ? null : 320000,
-        expenses: locked ? null : 290000,
-        close: locked ? null : 1020000,
-        band: status === 'past' || locked ? null : [980000, 1060000],
-        min: locked ? null : 900000,
+        income: 320000,
+        expenses: 290000,
+        close: 1020000,
+        band: status === 'past' ? null : [980000, 1060000],
+        min: 900000,
     };
 }
 
@@ -41,7 +39,6 @@ vi.mock('@/lib/forecast/chart-series', () => ({
         point('2026-10', 'past'),
         point('2026-11', 'current'),
         point('2026-12', 'future'),
-        point('2027-01', 'locked'),
     ],
 }));
 
@@ -126,15 +123,5 @@ describe('ForecastMobileChart', () => {
 
         expect(onSelectMonth).not.toHaveBeenCalled();
         expect(tooltip()).toHaveTextContent('Actual');
-    });
-
-    it('picks a locked month with no tooltip, as on desktop', () => {
-        renderChart();
-
-        fireEvent.click(bar('2026-12'));
-        fireEvent.click(bar('2027-01'));
-
-        expect(onSelectMonth).toHaveBeenLastCalledWith('2027-01');
-        expect(tooltip()).toBeNull();
     });
 });

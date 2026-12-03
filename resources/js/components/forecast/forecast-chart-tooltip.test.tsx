@@ -11,8 +11,6 @@ vi.mock('@/components/ui/amount-display', () => ({
     ),
 }));
 
-const COLORS = { income: 'a', expenses: 'b', close: 'c' };
-
 describe('the forecast chart tooltip (sync adaptation)', () => {
     it('labels an account still encrypted on the device among the ones that run short', () => {
         const base = allForecast();
@@ -40,7 +38,6 @@ describe('the forecast chart tooltip (sync adaptation)', () => {
                     },
                 ]}
                 forecast={forecast}
-                colors={COLORS}
             />,
         );
 
