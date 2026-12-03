@@ -29,3 +29,9 @@ Look in `resources/js/components/ui` (and the feature folders) before writing a 
 ## No component branches on the chart theme
 
 A component never reads `chartColorScheme` (or an `isColorful` flag) to choose colors. What a chart slot looks like per theme is decided in CSS (`[data-chart-color=…]` in `app.css`). The branches in `useChartColors` (`hooks/use-chart-color-scheme.tsx`) are known debt, not a pattern to extend.
+
+## Every currency is formatted at a scale of two decimals
+The fork stores every currency in hundredths (it never took upstream's #889): `toMajorUnits()`, `formatAmountNumber()` and `formatCompactAmount()` in `resources/js/utils/currency.ts` work at that fixed scale, and `Money::toMinor()` on the server multiplies by 100. Never bring upstream's `currencyDecimals()`, `currencyFactor()` or `setCurrencyDecimals()`: a JPY amount would read a hundred times off.
+
+## Design-system files in a sync: primitives as upstream, lists as the fork
+The shared primitives in `resources/js/components/ui` and `components/page-header.tsx` follow upstream byte for byte; a fork-only need goes in the component that uses them. The few that already differ (adaptive-popover, amount-display, amount-input, chart, command, data-table, data-table-view-options, dialog, drawer) carry fork fixes, so upstream's changes are ported onto them by hand. `MARKETING_PAGES` in `lib/source-guard.ts` and the matching list in `eslint.config.js` name only pages the fork has (no `documentation` entries); a guard pattern is never relaxed to let a sync through. `/design-system` sits behind `auth` here (owner decision, 2026-12-03); upstream serves it to everyone.
