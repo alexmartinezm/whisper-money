@@ -8,9 +8,13 @@ import {
     registerWidgetModules,
     WidgetModuleError,
 } from './load-widget-module';
+import {
+    WidgetErrorBoundary,
+    type WidgetRuntimeError,
+} from './runtime/widget-error-boundary';
 import { widgetSdkModule } from './runtime/widget-runtime';
 import * as widgetSdk from './sdk';
-import { type WidgetSdkValue, WidgetSdkProvider } from './sdk/context';
+import { WidgetSdkProvider, type WidgetSdkValue } from './sdk/context';
 import {
     compileWidget as compile,
     REPOSITORY_ROOT,
@@ -408,4 +412,33 @@ export default function W() {
             loadWidgetModule('export const notDefault = 1;'),
         ).rejects.toThrow('no default export');
     });
+
+    it('reports what a validated widget throws without running its code', async () => {
+        const Widget = (await loadWidgetModule(
+            await compile(`export default function W({ rows }) {
+    try {
+        rows.nothing.here;
+    } catch (error) {
+        error.message = { toString: () => 'ran-' + rows.length };
+        throw error;
+    }
+    return <div />;
+}`),
+        )) as (props: { rows: unknown[] }) => ReactNode;
+        const errors: WidgetRuntimeError[] = [];
+
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        render(
+            <WidgetErrorBoundary
+                resetKey={0}
+                onError={(error) => errors.push(error)}
+            >
+                <Widget rows={[]} />
+            </WidgetErrorBoundary>,
+        );
+        vi.mocked(console.error).mockRestore();
+
+        expect(errors).toHaveLength(1);
+        expect(errors[0]).toMatchObject({ message: '', stack: null });
+    }, 30_000);
 });

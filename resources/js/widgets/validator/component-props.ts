@@ -60,14 +60,23 @@ export const TICK_KEYS: ComponentProps = {
     fill: 'color',
 };
 
-/** Read once, when the module loads, for isPlainChartKey. */
+/** Read once, when the module loads, for isNameEveryObjectHas. */
 const OBJECT_PROTOTYPE = Object.prototype;
+
+/**
+ * Whether a text is the name of something every plain object has
+ * (`toString`, `valueOf`…). Chart text that names something (a key, an id,
+ * a value such as `stackOffset`) is never one of these.
+ */
+export function isNameEveryObjectHas(text: string): boolean {
+    return text in OBJECT_PROTOTYPE;
+}
 
 /**
  * Whether a text chart key (`dataKey`, `nameKey`) or chart id (`xAxisId`,
  * `stackId`) is a plain name: one property of the row, read as it is. A
  * plain name has no `.`, `[` or `]`, is not a name every object has
- * (`toString`, `valueOf`…), and passes the same rule the SDK's `get()`
+ * (isNameEveryObjectHas), and passes the same rule the SDK's `get()`
  * applies. Anything else in a row is read
  * with a key function, `dataKey={(row) => row.totals.net}`.
  */
@@ -76,7 +85,7 @@ export function isPlainChartKey(key: string): boolean {
         key !== '' &&
         !/[.[\]]/.test(key) &&
         !isGetForbiddenKey(key) &&
-        !(key in OBJECT_PROTOTYPE)
+        !isNameEveryObjectHas(key)
     );
 }
 

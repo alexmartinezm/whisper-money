@@ -21,6 +21,7 @@ import {
 } from './sdk/widget-input';
 import { hasExternalUrl, STYLE_PROPERTIES } from './validator/allowlist';
 import {
+    isNameEveryObjectHas,
     isPlainChartKey,
     type PropKind,
     RECHARTS_COMPONENTS,
@@ -41,8 +42,11 @@ import {
  * - A chart key or id is a plain name (isPlainChartKey) or a finite number.
  * - Every widget function Recharts calls receives clean, frozen copies of
  *   its arguments, as a plain call, and what it answers is read as one more
- *   widget value: text for formatters, a value for key functions.
- * - Values hold no function, element or class instance at any depth.
+ *   widget value: text for formatters, a value for key functions. A date
+ *   never has two holders: each one crossing the boundary is a new one
+ *   (cleanCopy).
+ * - Values hold no function, element or class instance at any depth, and a
+ *   value given as text is not a name every object has.
  * - `Pie` and `Bar` get cells rebuilt here from the registry's own `Cell`
  *   elements; containers pass their children on for React to render, each
  *   registry component being its own boundary; everything else gets none.
@@ -472,6 +476,10 @@ function collectCells(
 }
 
 function readValue(value: unknown): unknown {
+    if (typeof value === 'string' && isNameEveryObjectHas(value)) {
+        return REFUSED;
+    }
+
     const copy = cleanCopy(value);
 
     return copy === undefined ? REFUSED : copy;

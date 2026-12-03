@@ -1,5 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { type ReactNode } from 'react';
+import { jsx } from 'react/jsx-runtime';
+import { Bar, BarChart } from 'recharts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { widgetSdkModule } from '../runtime/widget-runtime';
 import { insideTrustedClick } from '../testing/trusted-events';
@@ -378,6 +380,42 @@ describe('<ChartTooltip> content', () => {
             true,
         );
         expect(toString).not.toHaveBeenCalled();
+    });
+
+    it('reads its props as own data properties, never through a getter', () => {
+        const getter = vi.fn(() => () => 'x');
+        const props = { indicator: 'line' };
+
+        for (const name of [
+            'valueFormatter',
+            'labelFormatter',
+            'hideLabel',
+            'cursor',
+        ]) {
+            Object.defineProperty(props, name, {
+                get: getter,
+                enumerable: true,
+            });
+        }
+
+        // Made with jsx(), as compiled widgets do: React keeps the props
+        // object as it is, getters included.
+        const { container } = renderInWidget(
+            <BarChart width={400} height={300} data={[{ v: 1 }, { v: 2 }]}>
+                {jsx(sdk.ChartTooltip, props)}
+                <Bar dataKey="v" isAnimationActive={false} />
+            </BarChart>,
+        );
+
+        container
+            .querySelectorAll('path, rect, .recharts-surface')
+            .forEach((target) => {
+                fireEvent.mouseMove(target, { clientX: 100, clientY: 100 });
+                fireEvent.mouseEnter(target);
+            });
+
+        expect(container.querySelector('svg')).not.toBeNull();
+        expect(getter).not.toHaveBeenCalled();
     });
 });
 

@@ -2,6 +2,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { hasExternalUrl } from './allowlist';
 import { MAX_WIDGET_SOURCE_LENGTH, validateWidget } from './validate-widget';
 
 const fixtures = path.resolve(
@@ -332,6 +333,16 @@ const EVASIONS: [name: string, source: string, code: string][] = [
         widget(
             "<svg><rect fill={x ? 'url(https://evil.test)' : 'red'} /></svg>",
         ),
+        'url',
+    ],
+    [
+        'fill with a CSS escape (1)',
+        widget('<Bar fill="\\75 rl(https://evil.test/p.svg#a)" />'),
+        'url',
+    ],
+    [
+        'fill with a CSS escape (2)',
+        widget("<svg><rect fill={'u\\\\72l(https://evil.test)'} /></svg>"),
         'url',
     ],
     // Unicode escapes
@@ -868,5 +879,30 @@ export default function W() {
         ],
     ])('accepts %s', (_name, source) => {
         expect(validateWidget(source)).toEqual([]);
+    });
+});
+
+describe('hasExternalUrl', () => {
+    it.each([
+        'url(https://evil.test/x)',
+        'URL( //evil.test/x)',
+        'red url(#a) url(https://evil.test/x)',
+        '\\75 rl(https://evil.test/x)',
+        'u\\72l(https://evil.test/x)',
+        'u\\rl(https://evil.test/x)',
+        '\\(',
+    ])('finds a url() in %s', (text) => {
+        expect(hasExternalUrl(text)).toBe(true);
+    });
+
+    it.each([
+        'url(#grad)',
+        'red',
+        'var(--color-chart-1)',
+        'rgb(0 0 0 / 50%)',
+        'a\\b',
+        '',
+    ])('finds none in %s', (text) => {
+        expect(hasExternalUrl(text)).toBe(false);
     });
 });

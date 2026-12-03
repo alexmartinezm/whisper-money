@@ -240,4 +240,96 @@ describe('cleanCopy', () => {
         expect(cleanCopy(open)).not.toBe(cleanCopy(open));
         expect(Object.isFrozen(cleanCopy(open))).toBe(true);
     });
+
+    it('answers a new date at the same instant, every time', () => {
+        const [row] = sanitizeChartData([{ when: new Date(5) }]) as [
+            { when: Date },
+        ];
+        const copies = [
+            cleanCopy(row.when),
+            cleanCopy(row.when),
+            cleanCopy(Object.freeze(new Date(5))),
+        ] as Date[];
+
+        for (const copy of copies) {
+            expect(copy).toBeInstanceOf(Date);
+            expect(copy.getTime()).toBe(5);
+            expect(copy).not.toBe(row.when);
+        }
+
+        expect(copies[0]).not.toBe(copies[1]);
+    });
+
+    it('copies a copy that holds a date again, with dates of its own, and shares only what holds none', () => {
+        const [row] = sanitizeChartData([
+            {
+                name: 'a',
+                when: new Date(5),
+                plain: { v: [1] },
+                deep: [{ at: new Date(6) }],
+            },
+        ]) as [
+            {
+                when: Date;
+                plain: object;
+                deep: [{ at: Date }];
+            },
+        ];
+        const copy = cleanCopy(row) as typeof row;
+        const again = cleanCopy({ row }) as { row: typeof row };
+
+        expect(copy).toEqual(row);
+        expect(copy).not.toBe(row);
+        expect(Object.isFrozen(copy)).toBe(true);
+        expect(copy.when).not.toBe(row.when);
+        expect(copy.deep[0].at).not.toBe(row.deep[0].at);
+        expect(copy.deep[0].at.getTime()).toBe(6);
+        expect(copy.plain).toBe(row.plain);
+        expect(again.row.when).not.toBe(row.when);
+        expect(again.row.when).not.toBe(copy.when);
+    });
+
+    it('keeps the copy of a frozen value only when it holds no date', () => {
+        const frozen = Object.freeze({ when: new Date(5) });
+        const first = cleanCopy(frozen) as { when: Date };
+        const second = cleanCopy(frozen) as { when: Date };
+
+        expect(first).not.toBe(second);
+        expect(first.when).not.toBe(second.when);
+        expect(first.when).not.toBe(frozen.when);
+        expect(second.when.getTime()).toBe(5);
+    });
+
+    it('drops every object with state of its own but a date', () => {
+        const kinds = [
+            new Map([[1, 1]]),
+            new Set([1]),
+            new WeakMap(),
+            new WeakSet(),
+            new Uint8Array([1]),
+            new ArrayBuffer(1),
+            new DataView(new ArrayBuffer(1)),
+            Object(1),
+            Object('a'),
+            Object(true),
+            Object(1n),
+            Object(Symbol('s')),
+            /a/g,
+            Promise.resolve(1),
+            new Error('e'),
+        ];
+
+        for (const kind of kinds) {
+            expect(cleanCopy(kind)).toBeUndefined();
+
+            // A typed array with elements cannot be frozen.
+            if (!(kind instanceof Uint8Array)) {
+                expect(cleanCopy(Object.freeze(kind))).toBeUndefined();
+            }
+        }
+
+        expect(sanitizeChartData([{ kinds }])).toEqual([
+            { kinds: kinds.map(() => undefined) },
+        ]);
+    });
 });

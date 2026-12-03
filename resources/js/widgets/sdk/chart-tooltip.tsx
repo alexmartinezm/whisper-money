@@ -5,7 +5,7 @@ import { Tooltip } from 'recharts';
 import { callWithCopies, type WidgetFunction } from '../chart-boundary';
 import { hasExternalUrl } from '../validator/allowlist';
 import { useWidgetEnv } from './context';
-import { primitiveText } from './widget-input';
+import { ownDataValue, primitiveText, REFUSED } from './widget-input';
 
 interface TooltipItem {
     name?: unknown;
@@ -105,19 +105,28 @@ export function ChartTooltipContent({
     );
 }
 
+/** A prop as an own data property of the widget's props, or undefined. */
+function propOf(props: object, name: keyof ChartTooltipProps): unknown {
+    const value = ownDataValue(props, name);
+
+    return value === REFUSED ? undefined : value;
+}
+
 /**
  * Recharts' `<Tooltip>` with our styling, in place of `<Tooltip content>`,
  * which the validator rejects (a render prop gets the chart's internals).
  * The widget only passes formatters, which receive values and return text;
- * values are masked while privacy mode is on.
+ * values are masked while privacy mode is on. The props object is the
+ * widget's: each prop is read as an own data property, never through a
+ * getter (see widget-input.ts).
  */
-export function ChartTooltip({
-    valueFormatter,
-    labelFormatter,
-    hideLabel,
-    indicator,
-    cursor,
-}: ChartTooltipProps) {
+export function ChartTooltip(props: ChartTooltipProps) {
+    const valueFormatter = propOf(props, 'valueFormatter');
+    const labelFormatter = propOf(props, 'labelFormatter');
+    const hideLabel = propOf(props, 'hideLabel');
+    const indicator = propOf(props, 'indicator');
+    const cursor = propOf(props, 'cursor');
+
     return (
         <Tooltip
             cursor={cursor !== false}

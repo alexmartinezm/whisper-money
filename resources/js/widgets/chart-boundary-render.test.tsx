@@ -11,6 +11,7 @@ import {
 } from 'vitest';
 import { loadWidgetModule, registerWidgetModules } from './load-widget-module';
 import { widgetSdkModule } from './runtime/widget-runtime';
+import { sanitizeChartData } from './sanitize-chart-data';
 import * as widgetSdk from './sdk';
 import { WidgetSdkProvider, type WidgetSdkValue } from './sdk/context';
 import { compileWidget } from './testing/compile-widget';
@@ -35,14 +36,20 @@ interface Probe {
     handler: ReturnType<typeof vi.fn>;
     /** Records what a widget function was called with. */
     args: ReturnType<typeof vi.fn>;
+    /** Records each date a widget function changed. */
+    touched: ReturnType<typeof vi.fn>;
+    /** The rows a widget declared, as it handed them to its chart. */
+    kept: unknown;
+    /** Which of a widget's functions acts on its arguments. */
+    slot: string;
 }
 
 const REGISTRY_KEY = Symbol.for('whisper-money.widget-modules');
 
 const rows = [
-    { name: 'Ene', v: 10, w: 4 },
-    { name: 'Feb', v: 20, w: 6 },
-    { name: 'Mar', v: 15, w: 5 },
+    { name: 'Ene', v: 10, w: 4, at: new Date(Date.UTC(2026, 0, 1)) },
+    { name: 'Feb', v: 20, w: 6, at: new Date(Date.UTC(2026, 1, 1)) },
+    { name: 'Mar', v: 15, w: 5, at: new Date(Date.UTC(2026, 2, 1)) },
 ];
 
 const sdkValue: WidgetSdkValue = {
@@ -105,6 +112,13 @@ function interact(container: HTMLElement): void {
             fireEvent.keyDown(target, { key: 'ArrowRight' });
         });
     });
+}
+
+/** The text of the axis ticks the charts drew (each draws one axis). */
+function xTicks(container: HTMLElement): (string | null)[] {
+    return [
+        ...container.querySelectorAll('.recharts-cartesian-axis-tick-value'),
+    ].map((tick) => tick.textContent);
 }
 
 /**
@@ -224,8 +238,13 @@ function pieProps(props: Props): Props {
     };
 }
 
-/** Whether a value holds nothing a widget could call or change. */
-function isInert(value: unknown, depth = 0): boolean {
+/**
+ * Whether a value holds nothing a widget could call or change that anyone
+ * else holds. A date keeps a time that can change, so a date is the
+ * widget's own only when no call got it before: `dates` holds every date
+ * handed over so far.
+ */
+function isInert(value: unknown, dates: Set<unknown>, depth = 0): boolean {
     if (typeof value === 'function' || typeof value === 'symbol') {
         return false;
     }
@@ -240,10 +259,19 @@ function isInert(value: unknown, depth = 0): boolean {
 
     const prototype = Object.getPrototypeOf(value);
 
+    if (prototype === Date.prototype) {
+        if (dates.has(value)) {
+            return false;
+        }
+
+        dates.add(value);
+
+        return Reflect.ownKeys(value).length === 0;
+    }
+
     if (
         prototype !== Object.prototype &&
         prototype !== Array.prototype &&
-        prototype !== Date.prototype &&
         prototype !== null
     ) {
         return false;
@@ -252,8 +280,23 @@ function isInert(value: unknown, depth = 0): boolean {
     return Reflect.ownKeys(value).every((key) => {
         const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
 
-        return 'value' in descriptor && isInert(descriptor.value, depth + 1);
+        return (
+            'value' in descriptor && isInert(descriptor.value, dates, depth + 1)
+        );
     });
+}
+
+/** Every date reachable from a value. */
+function datesIn(value: unknown, found: Date[] = [], depth = 0): Date[] {
+    if (value instanceof Date) {
+        found.push(value);
+    } else if (typeof value === 'object' && value !== null && depth < 12) {
+        for (const item of Object.values(value)) {
+            datesIn(item, found, depth + 1);
+        }
+    }
+
+    return found;
 }
 
 /** Whether a value, or anything reachable from it, is a function. */
@@ -286,11 +329,13 @@ function expectNoFunctionReceived(): void {
 }
 
 function expectOnlyCopiesReceived(): void {
+    const dates = new Set<unknown>();
+
     expect(probe.args.mock.calls.length).toBeGreaterThan(0);
 
     for (const call of probe.args.mock.calls) {
         for (const argument of call[0] as unknown[]) {
-            expect(isInert(argument)).toBe(true);
+            expect(isInert(argument, dates)).toBe(true);
         }
     }
 }
@@ -317,6 +362,13 @@ beforeAll(async () => {
     (globalThis as Record<string, unknown>).__chartProbe = {
         handler: (...args: unknown[]) => probe.handler(...args),
         args: (...args: unknown[]) => probe.args(...args),
+        touched: (...args: unknown[]) => probe.touched(...args),
+        keep: (value: unknown) => {
+            probe.kept = value;
+        },
+        get slot() {
+            return probe.slot;
+        },
     };
     registerWidgetModules(
         await createWidgetModuleRegistry(widgetSdkModule(widgetSdk)),
@@ -333,7 +385,13 @@ beforeAll(async () => {
 afterAll(() => vi.unstubAllGlobals());
 
 beforeEach(() => {
-    probe = { handler: vi.fn(), args: vi.fn() };
+    probe = {
+        handler: vi.fn(),
+        args: vi.fn(),
+        touched: vi.fn(),
+        kept: undefined,
+        slot: '',
+    };
 });
 
 describe('chart keys', () => {
@@ -376,6 +434,175 @@ describe('chart keys', () => {
             expectNoFunctionReceived();
         },
     );
+
+    it.each([
+        ['a path (1)', 'constructor.constructor'],
+        ['a path (2)', 'constructor.prototype'],
+        ['a path (3)', 'name.length'],
+        ['an index', 'rows[0]'],
+        ['a built-in name (1)', 'constructor'],
+        ['a built-in name (2)', 'toString'],
+        ['a built-in name (3)', 'valueOf'],
+        ['a built-in name (4)', 'hasOwnProperty'],
+        ['a built-in name (5)', '__proto__'],
+    ])(
+        'chart keys are plain names: with %s as a text key, the chart draws neither that series nor axis values from it',
+        async (_, key) => {
+            const k = JSON.stringify(key);
+            const { container } = await drawRaw(
+                `export default function W(){return j(BarChart,{width:400,height:300,data:rows,children:[j(XAxis,{dataKey:${k}},"x"),j(Bar,{dataKey:${k},isAnimationActive:false},"a"),j(Bar,{dataKey:"v",isAnimationActive:false},"b")]})}`,
+            );
+
+            expect(xTicks(container)).toEqual(['0', '1']);
+            expect(
+                container.querySelectorAll('.recharts-bar-rectangle'),
+            ).toHaveLength(2);
+        },
+    );
+
+    it('chart keys are plain names: a key written with a character reference is read as the text it stands for', async () => {
+        const Widget = await loadWidgetModule(
+            await compileWidget(`import { Bar, BarChart, XAxis } from 'recharts';
+const rows = [{ a: { b: 'X1' }, v: 1 }, { a: { b: 'X2' }, v: 2 }];
+export default function W() {
+    return (
+        <BarChart width={400} height={300} data={rows}>
+            <XAxis dataKey="a&#46;b" />
+            <Bar dataKey="v" isAnimationActive={false} />
+        </BarChart>
+    );
+}`),
+        );
+        const { container } = draw(<Widget />);
+
+        expect(xTicks(container)).toEqual(['0', '1']);
+        expect(container.textContent).not.toContain('X1');
+    }, 30_000);
+});
+
+describe('dates', () => {
+    /**
+     * A chart with a function of the widget in every place Recharts calls
+     * one. Only the function `p.slot` names changes the dates it is given,
+     * after answering.
+     */
+    const DATED_WIDGET = `import{jsx as j,Fragment as F}from"react/jsx-runtime";import{LineChart,Line,XAxis,Tooltip,Legend,PieChart,Pie}from"recharts";import{ChartTooltip}from"@whisper-money/widget-sdk";
+const p=globalThis.__chartProbe;
+const rows=[{d:new Date(1000),v:1,nest:{at:[new Date(5000)]}},{d:new Date(2000),v:2,nest:{at:[new Date(6000)]}}];
+p.keep(rows);
+const shift=(x,depth)=>{if(x instanceof Date){x.setTime(x.getTime()+86400000);p.touched(x);return}if(x===null||typeof x!=="object"||depth>12)return;for(const k of Object.keys(x))shift(x[k],depth+1)};
+const m=(slot,answer)=>(...a)=>{const out=answer(...a);if(p.slot===slot)shift(a,0);return out};
+const text=(x)=>x instanceof Date?"T"+x.getTime():typeof x==="number"||typeof x==="string"?String(x):"-";
+export default function W(){return j(F,{children:[
+j(LineChart,{width:400,height:300,data:rows,children:[j(XAxis,{dataKey:"d",tickFormatter:m("tickFormatter",text)},"x"),j(Tooltip,{formatter:m("Tooltip formatter",text),labelFormatter:m("Tooltip labelFormatter",text)},"t"),j(Line,{dataKey:m("dataKey",(row)=>row.v),isAnimationActive:false},"s")]},"line"),
+j(PieChart,{width:400,height:300,children:[j(Pie,{data:rows,dataKey:"v",nameKey:m("nameKey",(row)=>row.d),isAnimationActive:false},"p"),j(Legend,{formatter:m("Legend formatter",text)},"l")]},"pie"),
+j(LineChart,{width:400,height:300,data:rows,children:[j(XAxis,{dataKey:"d",tickFormatter:text},"x"),j(ChartTooltip,{valueFormatter:m("ChartTooltip valueFormatter",text),labelFormatter:m("ChartTooltip labelFormatter",text)},"t"),j(Line,{dataKey:(row)=>row.d,isAnimationActive:false},"s")]},"dates")]})}`;
+
+    it.each([
+        'dataKey',
+        'nameKey',
+        'tickFormatter',
+        'Tooltip formatter',
+        'Tooltip labelFormatter',
+        'Legend formatter',
+        'ChartTooltip valueFormatter',
+        'ChartTooltip labelFormatter',
+    ])(
+        'a widget function gets dates of its own: what %s changes is not what the chart draws',
+        async (slot) => {
+            probe.slot = slot;
+
+            // A source of its own, so each case loads a module of its own.
+            const Widget = await loadWidgetModule(`${DATED_WIDGET}/*${slot}*/`);
+            const first = draw(<Widget />);
+
+            interact(first.container);
+            first.unmount();
+
+            const held = datesIn(sanitizeChartData(probe.kept));
+
+            expect(probe.touched).toHaveBeenCalled();
+            expect(held.map((date) => date.getTime())).toEqual([
+                1000, 5000, 2000, 6000,
+            ]);
+
+            for (const [date] of probe.touched.mock.calls) {
+                expect(held).not.toContain(date);
+            }
+
+            probe.slot = '';
+
+            const { container } = draw(<Widget />);
+
+            expect(xTicks(container)).toEqual([
+                'T1000',
+                'T2000',
+                'T1000',
+                'T2000',
+            ]);
+        },
+    );
+
+    it('a validated widget that changes the dates its key function gets draws the dates it declared', async () => {
+        const Widget = await loadWidgetModule(
+            await compileWidget(`import { Line, LineChart, XAxis } from 'recharts';
+const rows = [
+    { day: new Date(Date.UTC(2026, 0, 1)), total: 1 },
+    { day: new Date(Date.UTC(2026, 0, 2)), total: 2 },
+];
+export default function W() {
+    return (
+        <LineChart width={400} height={300} data={rows}>
+            <XAxis dataKey="day" tickFormatter={(day) => 'Y' + day.getUTCFullYear()} />
+            <Line
+                dataKey={(row) => {
+                    row.day.setUTCFullYear(1999);
+                    return row.total;
+                }}
+                isAnimationActive={false}
+            />
+        </LineChart>
+    );
+}`),
+        );
+        const { container } = draw(<Widget />);
+
+        interact(container);
+
+        expect(xTicks(container)).toEqual(['Y2026', 'Y2026']);
+    }, 30_000);
+});
+
+describe('value props', () => {
+    it.each(['constructor', 'toString', '__proto__', 'isPrototypeOf'])(
+        'a text value is not a name every object has: stacked bars with stackOffset %s draw as with none',
+        async (offset) => {
+            const { container } = await drawRaw(
+                `export default function W(){return j(BarChart,{width:400,height:300,data:rows,stackOffset:${JSON.stringify(offset)},children:[j(XAxis,{dataKey:"name"},"x"),j(Bar,{dataKey:"v",stackId:"s",isAnimationActive:false},"a"),j(Bar,{dataKey:"v",stackId:"s",isAnimationActive:false},"b")]})}`,
+            );
+
+            expect(
+                container.querySelectorAll('.recharts-bar-rectangle'),
+            ).toHaveLength(4);
+        },
+    );
+});
+
+describe('paint', () => {
+    it('paint text holds no CSS escape: a series and its cells draw without such a fill', async () => {
+        const fills = [
+            '"\\\\75 rl(https://evil.test/p.svg#a)"',
+            '"u\\\\72l(https://evil.test/p.svg#a)"',
+        ];
+        const { container } = await drawRaw(
+            `export default function W(){return j(BarChart,{width:400,height:300,data:rows,children:[j(XAxis,{dataKey:"name"},"x"),j(Bar,{dataKey:"v",fill:${fills[0]},stroke:${fills[1]},isAnimationActive:false},"a"),j(Bar,{dataKey:"v",isAnimationActive:false,children:[j(Cell,{fill:${fills[0]}},"c"),j(Cell,{fill:${fills[1]},stroke:${fills[0]}},"d")]},"b")]})}`,
+        );
+
+        expect(
+            container.querySelectorAll('.recharts-bar-rectangle'),
+        ).toHaveLength(4);
+        expect(container.innerHTML).not.toContain('evil.test');
+    });
 });
 
 describe('rows Recharts builds itself', () => {

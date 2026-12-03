@@ -122,7 +122,7 @@ export function checkNoExternalUrl(
         context.report(
             node,
             'url',
-            '`url()` is only allowed as a literal reference to a gradient in the widget, e.g. fill="url(#barGradient)".',
+            '`url()` is only allowed as a literal reference to a gradient in the widget, e.g. fill="url(#barGradient)". Text holds no CSS escape: a string with a backslash has no parenthesis (write a pattern as a regex literal).',
         );
     }
 

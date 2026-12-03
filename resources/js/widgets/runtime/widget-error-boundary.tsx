@@ -22,6 +22,23 @@ const { apply } = Reflect;
 const ERROR_PROTOTYPE = Error.prototype;
 
 /**
+ * The engine's own error prototypes. The engine writes the stack of an error
+ * from its `name` and `message` the first time it is read; it is read
+ * through the engine's getter only for an error whose prototype is one of
+ * these (no class of the widget's), and whose `name` and `message` are text
+ * held as data wherever they are found.
+ */
+const ENGINE_ERROR_PROTOTYPES: readonly object[] = [
+    ERROR_PROTOTYPE,
+    TypeError.prototype,
+    RangeError.prototype,
+    ReferenceError.prototype,
+    SyntaxError.prototype,
+    EvalError.prototype,
+    URIError.prototype,
+];
+
+/**
  * The engine's own getters of `stack`: V8 puts one on each error, Firefox one
  * on the prototype. Only these run; a getter a widget defined never does.
  */
@@ -41,9 +58,9 @@ export const NOT_AN_ERROR_MESSAGE =
  * What a widget threw, as text the app keeps. The thrown value may be the
  * widget's own, so it is read without calling anything on it or running a
  * getter (see sdk/widget-input.ts): an error's `message` and `stack` as its
- * own data properties (the stack through the engine's own getter where the
- * browser keeps it on the prototype), a primitive as its text, and anything
- * else as a fixed message.
+ * own data properties (the stack through the engine's own getter only when
+ * nothing of the widget's runs while the engine writes it, see stackOf), a
+ * primitive as its text, and anything else as a fixed message.
  */
 export function toWidgetRuntimeError(
     phase: WidgetRuntimeError['phase'],
@@ -95,7 +112,8 @@ function isAnError(value: unknown): value is object {
 
 /**
  * The stack as an own data property, or through the engine's own getter
- * (on the error, or inherited from Error.prototype when it has none).
+ * (on the error, or inherited from Error.prototype when it has none) when
+ * engineWritesOnlyText allows it; otherwise none.
  */
 function stackOf(error: object): string | null {
     const descriptor = describeOwn(error, 'stack');
@@ -103,7 +121,7 @@ function stackOf(error: object): string | null {
 
     if (descriptor !== undefined && hasOwn(descriptor, 'value')) {
         stack = descriptor.value;
-    } else {
+    } else if (engineWritesOnlyText(error)) {
         const getter =
             descriptor === undefined
                 ? describeOwn(ERROR_PROTOTYPE, 'stack')?.get
@@ -119,6 +137,40 @@ function stackOf(error: object): string | null {
     }
 
     return typeof stack === 'string' ? stack.slice(0, 8000) : null;
+}
+
+/**
+ * Whether the engine can write the error's stack without running anything:
+ * its prototype is one of the engine's own error prototypes, and its `name`
+ * and `message` are text held as data where the engine finds them (on the
+ * error, on that prototype or on Error.prototype).
+ */
+function engineWritesOnlyText(error: object): boolean {
+    const prototype: unknown = getPrototypeOf(error);
+
+    if (!ENGINE_ERROR_PROTOTYPES.includes(prototype as object)) {
+        return false;
+    }
+
+    const holders = [error, prototype as object, ERROR_PROTOTYPE];
+
+    return isTextOn(holders, 'name') && isTextOn(holders, 'message');
+}
+
+/** Whether the first of `holders` that has `key` holds text there as data. */
+function isTextOn(holders: readonly object[], key: string): boolean {
+    for (let index = 0; index < holders.length; index++) {
+        const descriptor = describeOwn(holders[index], key);
+
+        if (descriptor !== undefined) {
+            return (
+                hasOwn(descriptor, 'value') &&
+                typeof descriptor.value === 'string'
+            );
+        }
+    }
+
+    return false;
 }
 
 /** The cell of a widget that failed: the dashboard around it keeps working. */

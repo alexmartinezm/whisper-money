@@ -409,7 +409,14 @@ const LOCAL_URL_REFERENCE = /^url\(#[A-Za-z][\w-]*\)$/;
  * Whether a string holds a `url()` other than `url(#id)`, which could load an
  * external resource. The validator applies it to literals and the widget JSX
  * runtime to `fill`/`stroke` values that come from data.
+ *
+ * Paint and style text holds no CSS escape: a string with both a backslash
+ * and an opening parenthesis counts as holding an external `url()`.
  */
 export function hasExternalUrl(text: string): boolean {
+    if (/\\/.test(text) && /\(/.test(text)) {
+        return true;
+    }
+
     return /url\s*\(/i.test(text) && !LOCAL_URL_REFERENCE.test(text);
 }

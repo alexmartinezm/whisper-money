@@ -288,6 +288,56 @@ describe('listed props', () => {
         expect(getter).not.toHaveBeenCalled();
     });
 
+    it.each([
+        ['BarChart', 'stackOffset'],
+        ['BarChart', 'layout'],
+        ['Line', 'type'],
+        ['Area', 'baseValue'],
+        ['Bar', 'legendType'],
+        ['Bar', 'name'],
+        ['XAxis', 'scale'],
+        ['XAxis', 'type'],
+        ['XAxis', 'orientation'],
+        ['XAxis', 'interval'],
+        ['XAxis', 'padding'],
+        ['Legend', 'align'],
+        ['Legend', 'verticalAlign'],
+        ['Legend', 'iconType'],
+        ['Tooltip', 'trigger'],
+        ['ReferenceLine', 'ifOverflow'],
+    ])(
+        'a text value of <%s> %s is not a name every object has',
+        (name, prop) => {
+            for (const text of [
+                'constructor',
+                'toString',
+                'valueOf',
+                'hasOwnProperty',
+                'isPrototypeOf',
+                '__proto__',
+                '__defineGetter__',
+            ]) {
+                expect(propsReaching(name, { [prop]: text })).toEqual({});
+            }
+
+            expect(propsReaching(name, { [prop]: 'expand' })).toEqual({
+                [prop]: 'expand',
+            });
+        },
+    );
+
+    it('reads a name every object has inside a value as data', () => {
+        expect(
+            propsReaching('YAxis', {
+                domain: ['dataMin', 'constructor'],
+                tick: { textAnchor: 'constructor', fontSize: 12 },
+            }),
+        ).toEqual({
+            domain: ['dataMin', 'constructor'],
+            tick: { fontSize: 12 },
+        });
+    });
+
     it('hands Recharts the chart data through sanitizeChartData', () => {
         const rows = [{ v: 1, onClick: leak }];
         const data = propsReaching('BarChart', { data: rows }).data;
@@ -376,6 +426,54 @@ describe('widget functions', () => {
 
         expect(seen[0]).toBe(rows[0]);
         expect(seen[1]).toBe(rows[1]);
+    });
+
+    it('hands a row that holds a date as a new copy each time, with dates of its own', () => {
+        const rows = sanitizeChartData([
+            { v: 1, when: new Date(5), parts: [{ at: new Date(6) }] },
+        ])!;
+        const row = rows[0] as { when: Date; parts: [{ at: Date }] };
+        const seen: { when: Date; parts: [{ at: Date }] }[] = [];
+        const key = wrapWidgetFunction((given: unknown) => {
+            seen.push(given as (typeof seen)[number]);
+
+            return 1;
+        }, 'key');
+
+        key(row);
+        key(row);
+
+        expect(seen[0]).toEqual(row);
+        expect(seen[0]).not.toBe(row);
+        expect(seen[1]).not.toBe(seen[0]);
+        expect(seen[0].when).not.toBe(row.when);
+        expect(seen[0].parts[0].at).not.toBe(row.parts[0].at);
+        expect(seen[1].when).not.toBe(seen[0].when);
+    });
+
+    it('reads the dates a key function answers into dates of its own', () => {
+        const [row] = sanitizeChartData([{ when: new Date(5) }])! as [
+            { when: Date },
+        ];
+        const held = Object.freeze(new Date(7));
+        const given: Date[] = [];
+        const answerGiven = wrapWidgetFunction((copy: unknown) => {
+            given.push((copy as { when: Date }).when);
+
+            return (copy as { when: Date }).when;
+        }, 'key');
+        const answerHeld = wrapWidgetFunction(() => [held, held], 'key');
+
+        const fromGiven = answerGiven(row) as Date;
+        const [low, high] = answerHeld(row) as [Date, Date];
+        const again = answerHeld(row) as [Date, Date];
+
+        expect(fromGiven.getTime()).toBe(5);
+        expect(fromGiven).not.toBe(given[0]);
+        expect(fromGiven).not.toBe(row.when);
+        expect([low.getTime(), high.getTime()]).toEqual([7, 7]);
+        expect(low).not.toBe(held);
+        expect(again[0]).not.toBe(low);
     });
 
     it('lets what the widget function throws go on up', () => {
