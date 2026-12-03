@@ -24,6 +24,10 @@ use Illuminate\Database\Eloquent\Collection;
  * Transfers stay out of the totals: they move money between the user's own
  * accounts. The budgets the forecast cannot stand on are named too, since
  * their categories quietly fall back to the median.
+ *
+ * An account name still encrypted on the owner's device goes out empty,
+ * never as ciphertext; the client labels it (sync adaptation:
+ * Account::readableName(), and TransferEstimate's names already read so).
  */
 class ForecastReviewEstimates
 {
@@ -71,7 +75,7 @@ class ForecastReviewEstimates
 
         return [
             'accountId' => $estimate->accountId,
-            'accountName' => $account?->name,
+            'accountName' => $account?->readableName(),
             'currencyCode' => $account?->currency_code,
             'categoryId' => $estimate->categoryId,
             'name' => $name,

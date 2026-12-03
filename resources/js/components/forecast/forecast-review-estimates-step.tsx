@@ -18,7 +18,7 @@ import {
     StatTileValue,
 } from '@/components/ui/stat-tile';
 import { useLocale } from '@/hooks/use-locale';
-import { monthLongName } from '@/lib/forecast/format';
+import { accountLabel, monthLongName } from '@/lib/forecast/format';
 import { estimateName, reviewEstimateId } from '@/lib/forecast/review';
 import { cn } from '@/lib/utils';
 import {
@@ -180,7 +180,9 @@ function EstimateRow({
     const name = estimateName(row);
     const detail = [
         basis(asPlanEstimate(row, month)),
-        showAccount ? row.accountName : null,
+        showAccount && row.accountName !== null
+            ? accountLabel(row.accountName)
+            : null,
         bandHint(row.kind, row.amount),
     ]
         .filter(Boolean)
@@ -354,7 +356,7 @@ function TransferSection({
                             className="flex items-center justify-between gap-3 px-3 py-2 text-sm"
                         >
                             <span className="min-w-0 truncate">
-                                {`${transfer.fromAccountName} → ${transfer.toAccountName}`}
+                                {`${accountLabel(transfer.fromAccountName)} → ${accountLabel(transfer.toAccountName)}`}
                             </span>
                             <AmountDisplay
                                 amountInCents={transfer.amount}

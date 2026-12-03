@@ -670,33 +670,37 @@ describe('step 2 of the review', () => {
 
 /*
  * Upstream has no data encrypted on the device; this instance may (sync
- * adaptation). The server sends an empty name for a suggestion detected from
- * charges whose description is still encrypted, and for an account whose name
- * is: the review labels them, and sends back the empty name, not the label.
+ * adaptation). The server sends an empty name for an account whose name is
+ * still encrypted, and would for a yearly suggestion read from charges with
+ * no readable name: the review labels them, and sends back only the key.
  */
 describe('data encrypted on the device (sync adaptation)', () => {
     const encrypted: ForecastReview = {
         ...review,
-        recurring: [
-            suggestion({
-                key: 'recurring|vault|~vault:out:20',
-                mergeable: false,
-                name: '',
-                accountId: 'vault',
-                accountName: '',
-                anchorDay: 20,
-                amount: -4500,
-                amountTolerance: 450,
-            }),
-            suggestion({
-                key: 'to-vault',
-                kind: 'transfer',
-                name: 'TRASPASO',
-                amount: -50000,
-                destinationAccountId: 'vault',
-                destinationAccountName: '',
-            }),
-        ],
+        accountId: null,
+        estimates: {
+            ...review.estimates!,
+            income: [
+                estimate({
+                    categoryId: 'salary',
+                    name: 'Salary',
+                    kind: 'income',
+                    amount: 250000,
+                    accountId: 'vault',
+                    accountName: '',
+                }),
+            ],
+            expenses: [],
+            transfers: [
+                {
+                    key: 'transfer-estimate:checking:vault',
+                    fromAccountName: 'Checking',
+                    toAccountName: '',
+                    amount: 50000,
+                    currencyCode: 'EUR',
+                },
+            ],
+        },
         annual: [{ ...insurance, name: '', accountName: '' }],
         accounts: [
             { id: 'checking', name: 'Checking', currencyCode: 'EUR' },
@@ -704,32 +708,20 @@ describe('data encrypted on the device (sync adaptation)', () => {
         ],
     };
 
-    it('labels a suggestion and an account without a readable name', () => {
+    it("labels a row's account and a usual transfer without a readable name", () => {
         renderDialog({ review: encrypted });
 
-        const [unnamed, transfer] = rows();
-
         expect(
-            within(unnamed).getByRole('button', { name: 'Unnamed line' }),
-        ).toBeInTheDocument();
+            document.querySelector('[data-test="forecast-review-estimate"]'),
+        ).toHaveTextContent('Median of 3 months · Encrypted account');
         expect(
-            within(unnamed).getByText(
-                'Monthly · day 20 · Encrypted account · 12 of 12 months',
+            document.querySelector(
+                '[data-test="forecast-review-section-transfers"]',
             ),
-        ).toBeInTheDocument();
-        expect(
-            within(unnamed).getByRole('button', {
-                name: 'More options for Unnamed line',
-            }),
-        ).toBeInTheDocument();
-        expect(
-            within(transfer).getByText(
-                'Monthly · day 1 · Checking → Encrypted account · 12 of 12 months',
-            ),
-        ).toBeInTheDocument();
+        ).toHaveTextContent('Checking → Encrypted account');
     });
 
-    it('labels a yearly suggestion and the accounts a payment can go to', () => {
+    it('labels a yearly suggestion and its account without a readable name', () => {
         renderDialog({ review: encrypted, initialStep: 2 });
 
         const row = document.querySelector(
@@ -742,44 +734,20 @@ describe('data encrypted on the device (sync adaptation)', () => {
         );
     });
 
-    it('sends the empty name back, never the label', () => {
+    it('sends the key of the suggestion added, never the label', () => {
         renderDialog({ review: encrypted, initialStep: 2 });
 
         fireEvent.click(
             screen.getByRole('button', { name: 'Add yearly payment' }),
         );
-        fireEvent.click(screen.getByRole('button', { name: 'I have no more' }));
-
-        expect(postedAnswers().lines).toEqual([
-            {
-                keys: ['annual|checking|car insurance'],
-                name: '',
-                destinationAccountId: null,
-            },
-        ]);
-        router.post.mockReset();
-    });
-
-    it('keeps the empty name of a ticked recurring suggestion', () => {
-        renderDialog({ review: encrypted });
-
         fireEvent.click(
-            screen.getByRole('button', { name: 'Next: yearly payments' }),
+            screen.getByRole('button', { name: 'See my forecast' }),
         );
-        fireEvent.click(screen.getByRole('button', { name: 'I have no more' }));
 
-        expect(postedAnswers().lines).toEqual([
-            {
-                keys: ['recurring|vault|~vault:out:20'],
-                name: '',
-                destinationAccountId: null,
-            },
-            {
-                keys: ['to-vault'],
-                name: 'TRASPASO',
-                destinationAccountId: null,
-            },
-        ]);
-        router.post.mockReset();
+        expect(postedAnswers()).toEqual({
+            annual: ['annual|checking|car insurance'],
+            dismissed: [],
+            manual: [],
+        });
     });
 });
