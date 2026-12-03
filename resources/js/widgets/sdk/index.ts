@@ -1,18 +1,35 @@
 import { cn as joinClasses } from '@/lib/utils';
 import { download } from './download';
+import { open } from './open';
 
 /**
  * `@whisper-money/widget-sdk`: everything a user widget may import besides
  * React, Recharts and lucide. The validator holds the contract
  * (validator/sdk-spec.ts) and sdk.test.ts checks this module exports exactly
  * that, no more and no less.
+ *
+ * The overlays a widget would control (Dialog in dialog.tsx; DropdownMenu,
+ * Popover and their parts in menus.tsx) are built and tested but are not part
+ * of the SDK a widget links against: a widget must not control an overlay
+ * over the app until one user action can open at most one and a user's close
+ * always holds.
  */
 export { Amount } from './amount';
 export { BankLogo } from './bank-logo';
 export { ChartTooltip } from './chart-tooltip';
 export { useWidgetData, useWidgetEnv } from './context';
+export {
+    Input,
+    Label,
+    Select,
+    SelectItem,
+    Switch,
+    Tabs,
+    TabsContent,
+} from './fields';
 export { formatMoney } from './format-money';
 export { get } from './get';
+export { useLazyWidgetData } from './lazy-data';
 export {
     Badge,
     Button,
@@ -34,6 +51,7 @@ export {
     TableHeader,
     TableRow,
 } from './primitives';
+export { useWidgetState } from './state';
 export { TransactionList } from './transaction-list';
 
 /** Joins class names; the validator reads its literal arguments. */
@@ -49,5 +67,8 @@ export function cn(...classes: unknown[]): string {
     );
 }
 
-/** The widget's way out to the user: `wm.download(filename, content)`. */
-export const wm = Object.freeze({ download });
+/**
+ * The widget's ways out to the user, both from a user action on it:
+ * `wm.download(filename, content)` and `wm.open(destination)`.
+ */
+export const wm = Object.freeze({ download, open });

@@ -16,8 +16,11 @@ namespace App\Services\Widgets;
  */
 final class WidgetRules
 {
-    /** 1: the rules widgets were first saved under. 2: fork hardening. */
-    public const int VERSION = 2;
+    /**
+     * 1: the rules widgets were first saved under. 2: fork hardening.
+     * 3: wm.open, RegExp, state, interactive primitives, lazy data.
+     */
+    public const int VERSION = 3;
 
     /**
      * What a widget that no longer passes the rules is served instead of its

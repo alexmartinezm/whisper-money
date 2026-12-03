@@ -406,6 +406,7 @@ describe('the CustomDashboards flag and the demo account', function () {
         'read a dashboard\'s widget data' => ['GET', 'dashboards.widgets.data', []],
         'report an error' => ['POST', 'widgets.errors.store', runtimeError()],
         'revert it' => ['POST', 'widgets.revert', ['revision' => 1]],
+        'write its state' => ['PATCH', 'widgets.state.update', ['key' => 'note', 'value' => 'x']],
     ]);
 
     it('refuses to place a user widget without the flag', function () {
@@ -426,8 +427,9 @@ describe('the CustomDashboards flag and the demo account', function () {
 
         $this->actingAs($user)->post(route('widgets.errors.store', $widget), runtimeError())->assertSessionHasErrors('demo');
         $this->actingAs($user)->post(route('widgets.revert', $widget), ['revision' => 1])->assertSessionHasErrors('demo');
+        $this->actingAs($user)->patch(route('widgets.state.update', $widget), ['key' => 'note', 'value' => 'x'])->assertSessionHasErrors('demo');
 
-        expect($widget->fresh())->revision->toBe(1)->last_error->toBeNull();
+        expect($widget->fresh())->revision->toBe(1)->last_error->toBeNull()->state->toBeNull();
     });
 });
 

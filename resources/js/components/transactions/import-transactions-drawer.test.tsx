@@ -223,6 +223,24 @@ describe('ImportTransactionsDrawer', () => {
         );
     });
 
+    it('opens on the account it was asked to start on', async () => {
+        render(
+            <ImportTransactionsDrawer
+                open
+                onOpenChange={vi.fn()}
+                accounts={[account, creditCard]}
+                initialAccountId="card-1"
+            />,
+        );
+
+        fireEvent.click(await screen.findByText('Next'));
+        fireEvent.click(await screen.findByText('leave upload'));
+        await screen.findByText('leave mapping');
+
+        // A credit card has no balance to carry over: the card was the pick.
+        expect(lastMappingProps().tracksBalance).toBe(false);
+    });
+
     // The drawer is portalled out of the page, so only a class on its own
     // content keeps PostHog autocapture off the names and amounts inside.
     it('keeps PostHog autocapture off the whole drawer', async () => {

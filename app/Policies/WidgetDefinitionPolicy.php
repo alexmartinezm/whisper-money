@@ -32,6 +32,15 @@ class WidgetDefinitionPolicy
         return Feature::for($user)->active(CustomDashboards::class) ? Response::allow() : Response::deny();
     }
 
+    /**
+     * Write the state its manifest declares: only its owner, with the flag,
+     * like every other change to it.
+     */
+    public function writeState(User $user, WidgetDefinition $widget): Response
+    {
+        return $this->view($user, $widget);
+    }
+
     /** Save a new revision, or go back to an earlier one. */
     public function update(User $user, WidgetDefinition $widget): Response
     {

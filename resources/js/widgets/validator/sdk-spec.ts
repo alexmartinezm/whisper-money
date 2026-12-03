@@ -12,7 +12,21 @@ import type { ComponentProps } from './component-props';
  * - `formatMoney(minorUnits, currency, options?)`: amounts arrive in minor units.
  * - `get(obj, key)`: computed-key access; only own properties, GET_FORBIDDEN_KEYS rejected.
  * - `cn(...classes)`: joins literal classes (the validator reads its arguments).
- * - `wm`: `{ download(filename, content) }`, the only way to hand data to the user.
+ * - `wm`: `{ download(filename, content), open(destination) }`, from a user
+ *   action only: `download` hands data to the user as a CSV, `open` takes them to an
+ *   account, a budget or the transactions list with any of its filters
+ *   (never a URL; see OpenTransactionsFilters in sdk/open-transactions.ts), or
+ *   opens the app's new-transaction dialog or importer over the dashboard,
+ *   optionally on an account (`{ newTransaction: { accountId? } }`,
+ *   `{ import: { accountId? } }`).
+ * - `useWidgetState(key)`: `[value, setValue]` for a state key the manifest
+ *   declares, kept with the widget; `setValue` saves from a user action
+ *   only, and
+ *   only plain data of the declared type.
+ * - `useLazyWidgetData(name)`: `{ status, data, error?, load(params?) }` for a
+ *   data call the manifest marks `lazy`; the host reads it through the
+ *   gateway when `load` is called, with the SDK's copy of `params` over the
+ *   manifest's own.
  */
 export const SDK_VALUES: ReadonlySet<string> = new Set([
     'useWidgetData',
@@ -21,6 +35,8 @@ export const SDK_VALUES: ReadonlySet<string> = new Set([
     'get',
     'cn',
     'wm',
+    'useWidgetState',
+    'useLazyWidgetData',
 ]);
 
 /**
@@ -92,6 +108,52 @@ export const SDK_COMPONENTS: Readonly<Record<string, ComponentProps>> = {
     Separator: { ...KEY_AND_CLASS, orientation: 'value' },
     Skeleton: KEY_AND_CLASS,
     EmptyState: { ...KEY_AND_CLASS, title: 'text', description: 'text' },
+    /**
+     * Interactive controls. Every callback is a `callback` prop: the SDK
+     * calls it with the new value (a string or a boolean), never an event.
+     * None of them takes `ref`, `asChild`, `style`, a portal `container`, a
+     * DOM handler, nor an `id`, `name`, `form` or `autoComplete`: what is not
+     * listed here is refused. No overlay whose open state the widget
+     * controls is listed (see sdk/index.ts).
+     */
+    Label: KEY_AND_CLASS,
+    Input: {
+        ...KEY_AND_CLASS,
+        value: 'value',
+        defaultValue: 'value',
+        type: 'inputType',
+        placeholder: 'text',
+        disabled: 'value',
+        min: 'value',
+        max: 'value',
+        step: 'value',
+        onValueChange: 'callback',
+        onCommit: 'callback',
+    },
+    Switch: {
+        ...KEY_AND_CLASS,
+        checked: 'value',
+        defaultChecked: 'value',
+        onCheckedChange: 'callback',
+        disabled: 'value',
+    },
+    Select: {
+        ...KEY_AND_CLASS,
+        value: 'value',
+        defaultValue: 'value',
+        onValueChange: 'callback',
+        placeholder: 'text',
+        disabled: 'value',
+    },
+    SelectItem: { ...KEY_AND_CLASS, value: 'value', disabled: 'value' },
+    Tabs: {
+        ...KEY_AND_CLASS,
+        tabs: 'value',
+        value: 'value',
+        defaultValue: 'value',
+        onValueChange: 'callback',
+    },
+    TabsContent: { ...KEY_AND_CLASS, value: 'value' },
     /**
      * The app's own transaction list (newest first, a band per day with its
      * total), drawn from the rows of `GET /transactions`. Its `description`

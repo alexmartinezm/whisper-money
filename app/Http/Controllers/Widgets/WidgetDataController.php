@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Widgets;
 
 use App\Enums\WidgetOrigin;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Widgets\LoadLazyWidgetDataRequest;
 use App\Http\Requests\Widgets\WidgetDataRequest;
 use App\Models\Dashboard;
 use App\Models\WidgetDefinition;
@@ -16,7 +17,8 @@ use Illuminate\Http\JsonResponse;
  * The data user widgets read, resolved server side from their saved
  * manifests as the signed-in user ({@see WidgetDataGateway}).
  * Each call answers with the status and body `/api/v1` would give it, so one
- * failing call does not take the others down.
+ * failing call does not take the others down. The calls a manifest marks
+ * lazy are left out, and read one at a time when the widget loads them.
  */
 class WidgetDataController extends Controller
 {
@@ -55,5 +57,20 @@ class WidgetDataController extends Controller
                 'data' => $data[$widget->id],
             ]])->all(),
         ]);
+    }
+
+    /**
+     * One lazy call of a widget, loaded by the widget itself, with the
+     * params it passes merged over the manifest's: answered like the others,
+     * as `/api/v1` would. Params the endpoint does not take, and a key that
+     * names no lazy call of the manifest, are refused (422).
+     */
+    public function lazy(LoadLazyWidgetDataRequest $request, WidgetDefinition $widget, string $key): JsonResponse
+    {
+        $this->authorize('view', $widget);
+
+        $answer = $this->widgets->loadLazy($request->user(), $widget, $key, $request->overrides(), $request->variables());
+
+        return response()->json(['revision' => $widget->revision, 'key' => $key, ...$answer]);
     }
 }

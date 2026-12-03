@@ -5,6 +5,7 @@ namespace App\Services\Widgets;
 use App\Enums\WidgetFrame;
 use App\Enums\WidgetHeight;
 use App\Enums\WidgetWidth;
+use App\Http\Requests\Widgets\LoadLazyWidgetDataRequest;
 use App\Models\Dashboard;
 use App\Models\WidgetDefinition;
 use App\Models\WidgetRevision;
@@ -26,26 +27,55 @@ class WidgetSdkReference
     private const string CLASSES = 'resources/js/widgets/widget-classes.json';
 
     /**
+     * The first rule, and the start of the widget paragraph of the server
+     * instructions: agents forget the phone unless it comes first.
+     */
+    /**
+     * The dashboard's caps on one widget's lazy loads, as
+     * use-lazy-widget-data-store.ts enforces them (MAX_CONCURRENT_LOADS,
+     * MAX_PARAM_SETS): told to the agent, kept in step by hand.
+     */
+    private const int MaxConcurrentLazyLoads = 4;
+
+    private const int MaxLazyParamSets = 50;
+
+    /**
+     * How long a failed lazy load waits before the same params are asked
+     * again without a user action, in seconds, as sdk/lazy-data.ts
+     * (LAZY_RETRY_DELAYS_MS) waits: kept in step by hand.
+     *
+     * @var list<int>
+     */
+    private const array LazyRetryDelays = [10, 30, 60];
+
+    private const string MobileFirstRule = 'Every widget is drawn twice: in its cell of the desktop grid (1/3, 1/2 or 1/1 of a row) and on a phone, one column 342px wide on a typical phone (narrower on small ones) where useWidgetEnv().isCompact is true (also true at 1/3). Design for both from the start: lay it out for the phone\'s narrow column and widen it with container variants (@sm:, @md:, @xl:…, see classes.container_variants), never viewport ones; let rows wrap or stack (flex-wrap, flex-col, then @xl:flex-row), give no element a fixed width or min-width wider than the phone\'s cell, and show less where isCompact is true. responsive_example is the pattern.';
+
+    /**
      * How a widget must be written, beyond what the lists say. The server
      * instructions point here.
      */
     private const array Rules = [
+        self::MobileFirstRule,
         'Write every visible text in the language the user is talking to you in. There is no i18n.',
         'Amounts arrive as integers in minor units, 100 per unit in every currency (this app stores every currency with two decimals); read each row\'s currency, never assume one. Render every amount with <Amount amount currency /> from the SDK, which formats it and blurs it in privacy mode; use formatMoney only where a component cannot go (chart ticks, tooltips) and hide those figures when useWidgetEnv().privacyMode is true.',
         'Look right in light and dark mode: use theme tokens (text-muted-foreground, bg-card, border) or pair every color with its dark: variant. useWidgetEnv().theme says which one is on.',
-        'Be responsive with container variants (@sm:, @md:, @xl:…), not viewport ones: the same widget is drawn at 1/3, 1/2 and 1/1 and on a phone. useWidgetEnv().isCompact is true on a phone and at 1/3 width.',
-        'Fill the cell (h-full) and let ResponsiveContainer size charts. At m or l the cell has a fixed height on a wider dashboard and clips what does not fit, so fit the content to it (cap a list to its top items); on a phone it grows with the widget, never below that height. At a the cell takes the height of the content, everywhere. Do not pin the widget to a fixed height or wrap it all in an inner scroll to fit.',
+        'Fill the cell (h-full) and let ResponsiveContainer size charts. At m or l the cell has a fixed height on the desktop grid and clips what does not fit, so fit the content to it (cap a list to its top items); on a phone it grows with the widget, never below that height. At a the cell takes the height of the content, everywhere. Do not pin the widget to a fixed height or wrap it all in an inner scroll to fit.',
         'Pick the height by what the widget draws. a (auto) is for content with a height of its own: a row of KPI tiles, a few lines of text, a short list; it leaves no empty space under them. A chart has no height of its own (ResponsiveContainer takes the cell\'s), so a chart, or a widget whose main part is one, needs m or l, never a. On a wider dashboard every widget in a row is as tall as the tallest one, so an a widget beside an m one is at least 16rem tall.',
-        'No network and no browser APIs: the data comes only from the manifest through useWidgetData(), and the environment from useWidgetEnv(). To hand data to the user (a CSV), call wm.download(filename, content) from a button.',
+        'No network, no links and no browser APIs: the data comes only from the manifest, through useWidgetData() (and useLazyWidgetData() for the calls it marks lazy), and the environment from useWidgetEnv(). Two SDK calls lead out of the widget, and both only work from a user action on the widget (an onClick on a <Button>, a row or any element, or an SDK control\'s callback such as an <Input> committed, a <Select> picked or a <Tabs> tab switched), called right there, while that action is handled: called on render, on mount, from an effect, a timer or after an await they do nothing, and a user action on another widget lends this one nothing: wm.download(filename, content) hands data to the user as a CSV, and wm.open(destination) takes the user to one of the app\'s pages or opens one of its dialogs.',
+        'wm.open(destination) takes exactly one of: { account: accountId } (the account\'s page), { budget: budgetId } (the budget\'s page), { newTransaction: { accountId? } } (the app\'s new-transaction dialog, over the dashboard), { import: { accountId? } } (the app\'s importer drawer, over the dashboard), or { transactions: { categoryIds, categoryTypes, accountIds, labelIds, dateFrom, dateTo, cashflowBlock, amountMin, amountMax, creditorName, debtorName, categorySource, search } } (the transactions list with those filters active, each optional and combinable; categoryIds and labelIds widen each other, a row in one of the categories or with one of the labels, as on the page, while every other filter narrows the list). ids are lists of the ids the API answers, "uncategorized" stands for transactions without a category; categoryTypes is a list of "income", "expense", "transfer", "savings", "investment"; dates are YYYY-MM-DD; cashflowBlock is one of "fixed", "variable", "general", "saved", "invested" (the rows behind that block of the cashflow screen) and needs both dateFrom and dateTo, or nothing opens; amountMin and amountMax are signed integers in minor units like every amount (expenses are negative: { amountMin: -5000, amountMax: 0 } is spending up to 50), and the list compares the same figure against each transaction in its own currency; creditorName and debtorName match part of the name (up to 255 characters), search up to 200; categorySource: "ai" keeps only what the AI categorized. A category has no page of its own: link it as { transactions: { categoryIds: [categoryId] } }; a block of the cashflow screen as { transactions: { cashflowBlock: \'fixed\', dateFrom: \'2026-11-01\', dateTo: \'2026-11-30\' } }. Never a URL. Take the ids from useWidgetData(), never a name. Prefer a <Button variant="ghost"> (keyboard and screen reader users reach it), e.g. <Button variant="ghost" size="sm" onClick={() => wm.open({ budget: budget.id })}>{budget.name}</Button>; a whole row (<li onClick>) also works, with a cursor-pointer and a hover state so the user sees it is clickable, but never put one clickable thing inside another. The two dialogs are the app\'s own: they only fill in, and nothing is saved or imported until the user confirms there; once they do, the dashboard reloads and the widget gets fresh data. accountId is optional and starts the dialog on that account, e.g. a "+" next to a cash account is <Button variant="ghost" size="sm" onClick={() => wm.open({ newTransaction: { accountId: account.id } })}>+ Add</Button>, an "Import" on a card is wm.open({ import: { accountId: card.id } }); an account the user cannot file transactions in (an investment, loan, real estate, retirement or archived account, or an id that is not theirs) is ignored and the dialog opens on its usual default. It returns true once the page visit starts or the dialog is asked for, false (logging why) for anything else, and does nothing while the dashboard is being edited.',
         'Read a key computed at run time with get(obj, key) from the SDK, and a field named target with get(obj, \'target\'): obj.target and obj[\'target\'] are rejected, as are the other forbidden property names.',
         'Globals and imports are shared with the app, so a widget never changes them: no assignment, compound assignment, ++/--, delete or for…of target on a global, an import or anything reached from one (Math.max = …, Array.from = …, JSON[\'parse\'] = …, wm.download = …). Keep a copy of your own in a variable declared in the widget and change that. Math, JSON and Intl are only used through a member (Math.max(a, b), JSON.stringify(x), new Intl.NumberFormat(locale).format(n)); Number, String, Boolean, Date, Map and Set may also be called, constructed, used after instanceof or handed straight to an array method (rows.map(Number), xs.filter(Boolean)). None of them may be kept in a variable, an object or an array, returned or passed to your own functions (global_usage).',
         'Functions are only called directly: fn.call, fn.apply and fn.bind are forbidden property names. Call the function itself (fn(a, b)), spread an array into it (Math.max(...xs)) and write an arrow function where you would bind (() => fn(a)).',
+        'Regex literals work as usual (/^foo/i.test(text), text.replace(/-/g, \' \')). To build one from a value, call new RegExp(pattern, flags) or RegExp(pattern): the globals in constructor_only can only be called, never read from (RegExp.$1, RegExp.input) nor kept as a value (const R = RegExp). Escape text that comes from data before putting it in a pattern, text.replace(/[.*+?^${}()|[\\]\\\\]/g, \'\\\\$&\'), or match plain text with includes().',
         'Event handlers on native tags take no parameters; Recharts handlers and render props (content, shape, label, a custom dot) are not allowed. For a styled chart tooltip, put <ChartTooltip valueFormatter labelFormatter /> from the SDK inside the chart in place of <Tooltip>.',
         'The dashboard already draws a card around every widget: never draw a card, border or bg-card wrapper around the whole widget, and never nest cards inside it. When the widget is a row of KPI tiles that each draw their own card, set frame: "none" in the manifest and render a heading (title and subtitle) followed by the tiles directly, leaving the top right corner of the heading free for the dashboard\'s menu button. Every other widget (charts, tables, lists) keeps the default frame.',
+        'For a detail view or a few settings, use the SDK\'s controls inside the widget, never a hand-made overlay. There is no dialog, popover or menu for a widget: it shows a detail inline, in a tab of <Tabs> (which switches views in place) or in a section the user expands with local state (a <Button onClick> toggling a useState), and takes a few settings with the fields <Input>, <Switch>, <Select> and <Label>. Their callbacks (onValueChange, onCheckedChange, onCommit) receive the new value (a string or a boolean), never an event: pass a useState or useWidgetState setter (onValueChange={setTab}) or a function taking that value as one plain parameter (no destructuring, default or rest); never an SDK function or a global (onCommit={wm.open} is refused). They run in a user action on the widget: onCommit (Enter, Escape, or leaving the field), onValueChange of a <Select> or <Tabs>, and onCheckedChange, so setValue of useWidgetState, wm.open and wm.download work from them. An <Input>\'s onValueChange runs on every keystroke: save in onCommit. An <Input> is type "text" or "number" only, takes up to 1000 characters and is never autofilled by the browser: never ask the user for a password or a card number in it. The list of a <Select> opens over the page only from the user\'s click, and its items are part of the widget. A tab that is not shown, like a section that is collapsed, drops what is inside it: keep its field values in the widget\'s useState, as the example does. Wrap a field in its <Label> (there are no ids). component_docs.Tabs has each prop of <Tabs>, the props of the fields and an example.',
         'Draw bank logos with <BankLogo accountId /> from the SDK; there is no <img>.',
         'List transactions with <TransactionList transactions={…} /> from the SDK, not a hand-made Table: it draws the app\'s own list (newest first, a header per day with its total, each row with its category, account, labels and notes; the desktop table when the widget is wide enough, the phone\'s compact list otherwise) and blurs it in privacy mode. Shape it with its props (component_docs.TransactionList), never by mapping rows into Table cells.',
         'Handle empty data (a new user, a month without transactions) with a short message or <EmptyState>, never a blank chart.',
-        'A saved widget can still fail on the dashboard. create_widget, update_widget and get_widget list in data_failures every data call the API refuses: fix those right away. A runtime error only shows up once the widget is placed and the user opens the dashboard; get_widget then returns it as last_error with the revision it came from. last_error: null means no error was caught yet, not that the widget works. A last_error with phase "rules" means the widget rules changed since the widget was saved and it no longer passes them: it is not drawn until you fix every error in its errors list and save it again with update_widget.',
+        'State: when the user should change something from the widget and find it there next time (a month marked as not expected, a target they set), declare it in the manifest\'s state (manifest.state) and read it with const [value, setValue] = useWidgetState(\'key\') from the SDK, like useState: value is the stored one, or the declared default until the user writes it. Call setValue(next) or setValue((previous) => next) only from a user action on the widget (an onClick, or an SDK control\'s callback such as <Input onCommit> or <Switch onCheckedChange>), right there and not after an await, never from render, an effect or a timer: the widget redraws at once and the value is saved; if the save fails it goes back and the user is told. next is plain data of the declared type: a string, a finite number, a boolean, a list of one of those, or an object of one of those by keys of 1 to '.WidgetStateSchema::MaxRecordKeyLength.' characters; anything else (a nested list or object, a Date, a function, undefined) is refused. It returns true when it took the value and false (logging why) when it did not: outside a user action, while the dashboard is being edited, in the chat preview (it draws the stored values but never writes), on the demo account, or for a key the manifest does not declare. Keep in state only what the user decides; data comes from useWidgetData(). E.g. { skippedMonths: { type: "array", of: "string", default: [] } } and <Button variant="ghost" size="sm" onClick={() => setSkipped((months) => (months.includes(month) ? months.filter((m) => m !== month) : [...months, month]))}>…</Button>.',
+        'Lazy data: a call only a detail view needs (a year of history in a "History" tab or a "See more" section, a range the user picks there) is marked lazy: true in the manifest, so the dashboard does not read it with the rest, and the widget loads it with const year = useLazyWidgetData(\'key\') from the SDK: { status, data, error, load }. status is "idle" until load() is called, then "loading", then "success" (data is the JSON body the API answers, like useWidgetData().<key>, read-only) or "error" (error says why; load() never throws). load(params?) reads the call with params over the manifest\'s own: any parameter its endpoint takes, checked like the manifest\'s (dashboard variables included), never another endpoint, paginate or a parameter the endpoint does not take, which ends in "error". params is a plain object of at most '.LoadLazyWidgetDataRequest::MaxParams.' strings (up to '.LoadLazyWidgetDataRequest::MaxValueLength.' characters), numbers, booleans or lists of up to '.LoadLazyWidgetDataRequest::MaxListItems.' strings and numbers. Call it from a user action (the <Button onClick> that expands the detail, or the onValueChange of the <Tabs> that shows it) or from a useEffect of the view that needs it (one in a <TabsContent>\'s children runs when that tab is shown, since a tab that is not shown drops them), never during render, and with params that stay the same from one render to the next (a date computed once, not new Date() on every render): the same params again reuse what is loading or loaded until the dashboard reads its data anew (then the next load() reads fresh data), other params replace it, the last call wins, and data keeps the previous answer while a new one loads. A widget loads at most '.self::MaxConcurrentLazyLoads.' calls at once and '.self::MaxLazyParamSets.' different ones per load of the dashboard\'s data (failed ones included), and the user\'s widgets together at most lazy_loads_per_minute a minute: past those, load() ends in "error". A load that failed keeps its error: the same params are asked again only from a user action on the widget (a click that calls load() again) or once a while has passed ('.self::LazyRetryDelays[0].' s after the first failure, '.self::LazyRetryDelays[1].' s after the second, '.self::LazyRetryDelays[2].' s from then on; longer when the server answers that there are too many loads), and until then load() answers the same error without asking, so a load() on every render never retries in a loop. Draw a skeleton (animate-pulse bg-muted) while status is "loading" and the error when it is "error". The rest of the widget never waits for it. In the chat preview every load() answers the call read with the manifest\'s params, whatever params it gets. E.g. { rentYear: { endpoint: "GET /analytics/aggregate", params: { group_by: ["month"], from: "{{range.from}}", to: "{{range.to}}" }, lazy: true } } and const year = useLazyWidgetData(\'rentYear\'); <Button variant="ghost" size="sm" onClick={() => year.load({ from: twelveMonthsAgo, to: today })}>See more</Button>.',
+        'A saved widget can still fail on the dashboard. create_widget, update_widget and get_widget list in data_failures every data call the API refuses, a lazy one (lazy: true) read with the manifest\'s own params: fix those right away. A runtime error only shows up once the widget is placed and the user opens the dashboard; get_widget then returns it as last_error with the revision it came from. last_error: null means no error was caught yet, not that the widget works. A last_error with phase "rules" means the widget rules changed since the widget was saved and it no longer passes them: it is not drawn until you fix every error in its errors list and save it again with update_widget.',
     ];
 
     /**
@@ -111,6 +141,149 @@ class WidgetSdkReference
                     TSX,
             ],
         ],
+        'Tabs' => [
+            'summary' => 'The widget\'s controls, all drawn inside its cell: there is no dialog, popover or menu, so a detail (a history chart, a breakdown, a few settings) shows inline, in a tab or in a section the user expands with local state (a <Button onClick> toggling a useState). <Tabs tabs={[{ value, label }]} value? defaultValue? onValueChange> with a <TabsContent value> per tab (up to 20 tabs) switches between views of the widget in place, and only the selected tab\'s content is drawn; <Input value? defaultValue? type="text|number" placeholder min max step onValueChange onCommit>, where onValueChange fires on every keystroke and onCommit(value) once the user presses Enter or Escape or leaves the field with a changed value, both with a string (Number(value) for a number), up to 1000 characters, never autofilled; <Switch checked? defaultChecked? onCheckedChange>; <Select value? defaultValue? onValueChange placeholder> with <SelectItem value> children, whose list opens over the page from the user\'s click; <Label>, wrapping its field. Tabs and fields keep their own state unless given value or checked, for as long as they are drawn (not across their tab being hidden). Name unlabelled fields with aria-label. At m or l the selected tab must fit the cell like the rest of the widget.',
+            'props' => [
+                'tabs' => 'Required. The tabs, in order: a list of { value, label } (up to 20; an item without a value is left out, and only the first of each value is kept). label is what the tab shows; value is what onValueChange receives and the <TabsContent value> it shows.',
+                'value' => 'The selected tab\'s value, when the widget keeps it in useState (or useWidgetState, to open on the same tab next time). Leave it out and the tabs keep their own.',
+                'defaultValue' => 'The tab selected first when the widget does not pass value. Default the first tab.',
+                'onValueChange' => 'Called with the picked tab\'s value (a string) when the user picks a tab: pass the setter, onValueChange={setTab}.',
+                'className' => 'Classes for the box around the tab bar and the content, a flex column with a gap by default.',
+            ],
+            'example' => [
+                'manifest' => [
+                    'name' => 'Alquiler',
+                    'size' => ['width' => '1/3', 'height' => 'a', 'allowed_widths' => ['1/3', '1/2']],
+                    'data' => ['rent' => ['endpoint' => 'GET /analytics/aggregate', 'params' => ['group_by' => ['month'], 'types' => ['income'], 'label_ids' => ['<label id>'], 'from' => '{{range.from}}', 'to' => '{{range.to}}']]],
+                ],
+                'source' => <<<'TSX'
+                    import { Amount, ChartTooltip, EmptyState, formatMoney, Input, Label, Select, SelectItem, Switch, Tabs, TabsContent, useWidgetData, useWidgetEnv } from '@whisper-money/widget-sdk';
+                    import { useState } from 'react';
+                    import { Bar, BarChart, ReferenceLine, ResponsiveContainer, XAxis } from 'recharts';
+
+                    export default function Rent() {
+                        const { buckets } = useWidgetData().rent.data;
+                        const { privacyMode } = useWidgetEnv();
+                        const [tab, setTab] = useState('summary');
+                        const [expected, setExpected] = useState('1200');
+                        const [day, setDay] = useState('1');
+                        const [isExpected, setIsExpected] = useState(true);
+                        const last = buckets.at(-1);
+
+                        if (!last) {
+                            return <EmptyState title="Sin cobros de alquiler" />;
+                        }
+
+                        return (
+                            <div className="flex flex-col gap-3 p-4">
+                                <h3 className="text-sm font-medium text-muted-foreground">Alquiler de {last.month}</h3>
+                                <Tabs tabs={[{ value: 'summary', label: 'Resumen' }, { value: 'history', label: 'Historial' }, { value: 'settings', label: 'Ajustes' }]} value={tab} onValueChange={setTab}>
+                                    <TabsContent value="summary" className="flex flex-col gap-1">
+                                        <Amount amount={last.sum} currency={last.currency} className="text-2xl font-semibold" />
+                                        <p className="text-xs text-muted-foreground">
+                                            {isExpected ? 'Esperado' : 'No esperado'} el día {day}
+                                        </p>
+                                    </TabsContent>
+                                    <TabsContent value="history" className="h-40">
+                                        <ResponsiveContainer width="100%" height="100%">
+                                            <BarChart data={buckets}>
+                                                <XAxis dataKey="month" tickLine={false} axisLine={false} />
+                                                <Bar dataKey="sum" fill="var(--color-chart-1)" radius={4} />
+                                                <ReferenceLine y={Number(expected) * 100} stroke="var(--color-muted-foreground)" strokeDasharray="4 4" />
+                                                <ChartTooltip valueFormatter={(value) => (privacyMode ? '•••' : formatMoney(value, last.currency))} />
+                                            </BarChart>
+                                        </ResponsiveContainer>
+                                    </TabsContent>
+                                    <TabsContent value="settings" className="flex flex-col gap-3">
+                                        <Label className="flex flex-col gap-2">
+                                            Alquiler mensual esperado
+                                            <Input type="number" min={0} value={expected} onValueChange={setExpected} />
+                                        </Label>
+                                        <Label className="flex flex-col gap-2">
+                                            Día de cobro
+                                            <Select value={day} onValueChange={setDay}>
+                                                <SelectItem value="1">Día 1</SelectItem>
+                                                <SelectItem value="5">Día 5</SelectItem>
+                                            </Select>
+                                        </Label>
+                                        <Label className="flex items-center justify-between gap-2">
+                                            Este mes se espera cobro
+                                            <Switch checked={isExpected} onCheckedChange={setIsExpected} />
+                                        </Label>
+                                    </TabsContent>
+                                </Tabs>
+                            </div>
+                        );
+                    }
+                    TSX,
+            ],
+        ],
+    ];
+
+    /**
+     * The pattern the first rule points at: one widget laid out for the
+     * phone's column and widened with a container variant. A test compiles
+     * it through the validator.
+     */
+    private const array ResponsiveExample = [
+        'summary' => 'A chart with its legend: stacked in a narrow cell (a phone, where isCompact is true, or a tablet) and side by side from @xl (1/2 and 1/1 on a desktop). The base classes are the narrow layout; @xl: classes widen it, and show the rows that only fit side by side. On the phone the cell grows with the stack; at m the stack and the two halves both fit its height.',
+        'manifest' => [
+            'name' => 'Gasto por categoría',
+            'size' => ['width' => '1/2', 'height' => 'm', 'allowed_widths' => ['1/2', '1/1']],
+            'data' => ['spending' => ['endpoint' => 'GET /analytics/spending-by-category', 'params' => ['from' => '{{range.from}}', 'to' => '{{range.to}}']]],
+        ],
+        'source' => <<<'TSX'
+                    import { Amount, ChartTooltip, cn, EmptyState, formatMoney, useWidgetData, useWidgetEnv } from '@whisper-money/widget-sdk';
+                    import { Cell, Pie, PieChart, ResponsiveContainer } from 'recharts';
+
+                    const COLORS = ['var(--color-chart-1)', 'var(--color-chart-2)', 'var(--color-chart-3)', 'var(--color-chart-4)', 'var(--color-chart-5)'];
+
+                    export default function SpendingByCategory() {
+                        // A resource answers inside data: { total, currency, categories }.
+                        const { total, currency, categories } = useWidgetData().spending.data;
+                        const { isCompact, privacyMode } = useWidgetEnv();
+                        // A phone shows fewer rows: its cell grows, but the user scrolls past it.
+                        const top = categories.slice(0, isCompact ? 3 : 5);
+
+                        return (
+                            <div className="flex h-full flex-col gap-3 p-4">
+                                <div className="flex items-baseline justify-between gap-2">
+                                    <h3 className="text-sm font-medium text-muted-foreground">Gasto por categoría</h3>
+                                    <Amount amount={total} currency={currency} className="text-sm font-medium" />
+                                </div>
+                                {top.length === 0 ? (
+                                    <EmptyState title="Sin gastos en este periodo" />
+                                ) : (
+                                    // Stacked in a narrow cell (a phone, a tablet); side by side from @xl (1/2 and 1/1 on a desktop).
+                                    <div className="flex min-h-0 flex-1 flex-col gap-4 @xl:flex-row @xl:items-center">
+                                        <div className="h-24 min-w-0 @xl:w-1/2">
+                                            <ResponsiveContainer width="100%" height="100%">
+                                                <PieChart>
+                                                    <Pie data={top} dataKey="amount" nameKey="name" innerRadius="60%" outerRadius="90%" paddingAngle={2}>
+                                                        {top.map((category, index) => (
+                                                            <Cell key={category.category_id} fill={COLORS.at(index % COLORS.length)} />
+                                                        ))}
+                                                    </Pie>
+                                                    <ChartTooltip valueFormatter={(value) => (privacyMode ? '•••' : formatMoney(value, currency))} />
+                                                </PieChart>
+                                            </ResponsiveContainer>
+                                        </div>
+                                        <ul className="flex min-w-0 flex-col gap-2 @xl:w-1/2">
+                                            {top.map((category, index) => (
+                                                // Past the third row only side by side: stacked, they would not fit an m cell.
+                                                <li key={category.category_id} className={cn('items-center gap-2 text-sm', index < 3 ? 'flex' : 'hidden @xl:flex')}>
+                                                    <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: COLORS.at(index % COLORS.length) }} />
+                                                    <span className="min-w-0 flex-1 truncate">{category.name}</span>
+                                                    <Amount amount={category.amount} currency={currency} className="shrink-0 tabular-nums" />
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    }
+                    TSX,
     ];
 
     /**
@@ -134,6 +307,7 @@ class WidgetSdkReference
             ],
             ...$this->validatorLists(),
             'component_docs' => self::ComponentDocs,
+            'responsive_example' => self::ResponsiveExample,
             'classes' => $this->classes(),
             'endpoints' => $this->endpointList(),
             'limits' => [
@@ -142,6 +316,10 @@ class WidgetSdkReference
                 'dashboards_per_user' => Dashboard::MAX_PER_USER,
                 'widgets_per_dashboard' => Dashboard::MAX_WIDGETS,
                 'rows_per_paginated_call' => config()->integer('widgets.gateway.max_rows'),
+                'state_keys_per_widget' => WidgetStateSchema::MaxKeys,
+                'state_bytes_per_widget' => WidgetStateSchema::MaxBytes,
+                'state_key_length' => WidgetStateSchema::MaxKeyLength,
+                'lazy_loads_per_minute' => config()->integer('widgets.lazy.loads_per_minute'),
             ],
         ];
     }
@@ -152,15 +330,18 @@ class WidgetSdkReference
     private function manifest(): array
     {
         return [
-            'shape' => '{ name, size: { width, height, allowed_widths?, allowed_heights? }, frame?, data: { <key>: { endpoint, params?, paginate? } } }',
+            'shape' => '{ name, size: { width, height, allowed_widths?, allowed_heights? }, frame?, data: { <key>: { endpoint, params?, paginate?, lazy? } }, state?: { <key>: { type, of?, default? } } }',
             'name' => 'Up to 80 characters, in the user\'s language.',
             'widths' => array_column(WidgetWidth::cases(), 'value'),
             'heights' => WidgetHeight::values(),
             'sizes' => 'Widths are fractions of a dashboard row: 1/3, 1/2 or 1/1. Heights are m (16rem), l (33.5rem, two m rows and the gap) or a (auto: the height of the content, see rules). size.width and size.height are the default; allowed_widths and allowed_heights list every size the widget can be resized to and must include the default. Without them, only the default size is allowed.',
             'frames' => array_column(WidgetFrame::cases(), 'value'),
             'frame' => 'What the dashboard draws around the widget. "card" (the default, when frame is left out) is a rounded, bordered bg-card box with no padding of its own, which the widget fills. "none" draws nothing, so the widget sits on the dashboard background: only for a row of KPI tiles that each draw their own card (see rules). Loading and error states keep the card either way.',
-            'data' => 'Each key is a JavaScript identifier the widget reads from useWidgetData(). endpoint is "GET <path>" from the endpoints below, with path ids in params. paginate: "all" reads a whole list (only on listable endpoints, without limit/starting_after/ending_before), up to rows_per_paginated_call rows; past it the answer carries truncated: true. At most 20 calls.',
+            'data' => 'Each key is a JavaScript identifier the widget reads from useWidgetData(). endpoint is "GET <path>" from the endpoints below, with path ids in params. paginate: "all" reads a whole list (only on listable endpoints, without limit/starting_after/ending_before), up to rows_per_paginated_call rows; past it the answer carries truncated: true. lazy: true leaves the call out of useWidgetData(): the widget reads it on demand with useLazyWidgetData(key), and may pass other params then (see rules). At most 20 calls, lazy ones included.',
             'answer' => 'useWidgetData().<key> is the JSON body the API answers for that call, as documented for /api/v1 (a list read with paginate "all" is { data: [every row], truncated }). When a call fails (a param the endpoint refuses, an id that is not the user\'s), the dashboard shows that error in the widget\'s place instead of drawing it.',
+            'state' => 'Optional: what the widget keeps that the user changes from it (see rules), read and written with useWidgetState(key). Each key is a JavaScript identifier of up to '.WidgetStateSchema::MaxKeyLength.' characters, at most '.WidgetStateSchema::MaxKeys.' keys. type is one of the state_types; "array" (a list) and "record" (an object by string keys of up to '.WidgetStateSchema::MaxRecordKeyLength.' characters) also take of, the type of their items, one of the state_item_types; nothing nests deeper. default is the value until the user writes one, of that type; without it a string starts "", a number 0, a boolean false, an array [] and a record {}. All the values of a widget together stay under '.WidgetStateSchema::MaxBytes.' bytes of JSON, counted as UTF-8 (an accented letter weighs 2 bytes, an emoji 4). A record keeps its entries, not their order: sort its keys in the widget when the order matters. It is kept with the widget, the same on every dashboard it is on, and get_widget returns it; set_widget_state writes it. An update_widget keeps every stored value its new state still accepts and drops the rest (listed in state_dropped_keys), so rename or retype a key only on purpose.',
+            'state_types' => WidgetStateSchema::Types,
+            'state_item_types' => WidgetStateSchema::ItemTypes,
             'variables' => array_map(fn (string $name): string => '{{'.$name.'}}', DashboardVariables::Names),
             'variables_note' => 'A param value may reference the range the dashboard shows, as "{{range.from}}" and "{{range.to}}" (Y-m-d). Without a range picked, it is the user\'s current month.',
             'example' => [
@@ -170,6 +351,35 @@ class WidgetSdkReference
                     'months' => [
                         'endpoint' => 'GET /analytics/aggregate',
                         'params' => ['group_by' => ['month'], 'types' => ['expense'], 'category_ids' => ['<category id>'], 'from' => '{{range.from}}', 'to' => '{{range.to}}'],
+                    ],
+                ],
+            ],
+            'example_with_state' => [
+                'name' => 'Alquiler cobrado',
+                'size' => ['width' => '1/2', 'height' => 'm'],
+                'data' => [
+                    'rent' => [
+                        'endpoint' => 'GET /analytics/aggregate',
+                        'params' => ['group_by' => ['month'], 'types' => ['income'], 'category_ids' => ['<category id>'], 'from' => '{{range.from}}', 'to' => '{{range.to}}'],
+                    ],
+                ],
+                'state' => [
+                    'expectedRent' => ['type' => 'number', 'default' => 0],
+                    'skippedMonths' => ['type' => 'array', 'of' => 'string', 'default' => []],
+                ],
+            ],
+            'example_with_lazy_data' => [
+                'name' => 'Alquiler cobrado',
+                'size' => ['width' => '1/2', 'height' => 'm'],
+                'data' => [
+                    'rent' => [
+                        'endpoint' => 'GET /analytics/aggregate',
+                        'params' => ['group_by' => ['month'], 'types' => ['income'], 'category_ids' => ['<category id>'], 'from' => '{{range.from}}', 'to' => '{{range.to}}'],
+                    ],
+                    'rentYear' => [
+                        'endpoint' => 'GET /analytics/aggregate',
+                        'params' => ['group_by' => ['month'], 'types' => ['income'], 'category_ids' => ['<category id>'], 'from' => '{{range.from}}', 'to' => '{{range.to}}'],
+                        'lazy' => true,
                     ],
                 ],
             ],

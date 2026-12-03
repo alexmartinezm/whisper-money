@@ -24,12 +24,14 @@ import {
     WidgetSdkProvider,
     type WidgetSdkValue,
 } from '../sdk/context';
-import { beginWidgetGesture, endWidgetGesture } from '../sdk/download';
 import { setDefaultMoneyLocale } from '../sdk/format-money';
+import { type LazyWidgetDataHost } from '../sdk/lazy-data';
+import { type WidgetStateHost } from '../sdk/state';
 import {
     scopedTransactionTable,
     WidgetTransactionTableProvider,
 } from '../sdk/transaction-table-host';
+import { useWidgetFrameGestures, WidgetGestureHost } from '../sdk/user-gesture';
 import { deepFreeze } from './freeze';
 import { type UserWidgetProps } from './user-widget';
 import {
@@ -61,18 +63,32 @@ type LoadState =
 export default function UserWidgetFrame({
     js,
     data,
+    state: widgetState = NO_STATE,
+    lazyData,
     size,
     frame,
     onError,
     onSettled,
     renderTransactionTable,
+    canNavigate = false,
+    openDialog,
     className,
 }: UserWidgetProps) {
     const [state, setState] = useState<LoadState>({ status: 'loading' });
     // Frozen before the widget ever sees it: the rows the host's table acts on
     // are read from here, so the widget must not be able to rewrite them.
     const frozenData = useMemo(() => deepFreeze(data), [data]);
-    const sdk = useWidgetSdkValue(frozenData, size);
+    // The same for its state: the host hands its values back to the widget's
+    // updates and to the next render.
+    const frozenState = useMemo(
+        () =>
+            Object.freeze({
+                values: deepFreeze(widgetState.values),
+                write: widgetState.write,
+            }),
+        [widgetState],
+    );
+    const sdk = useWidgetSdkValue(frozenData, frozenState, lazyData, size);
     const transactionTable = useMemo(
         () =>
             scopedTransactionTable(renderTransactionTable, frozenData, {
@@ -88,6 +104,13 @@ export default function UserWidgetFrame({
             sdk.labels,
         ],
     );
+    // What the host lets a gesture of this widget do, and the frame's own
+    // gestures: a user action on this widget lends nothing to another one.
+    const gestureOptions = useMemo(
+        () => ({ canNavigate, openDialog }),
+        [canNavigate, openDialog],
+    );
+    const gestures = useWidgetFrameGestures(gestureOptions);
     const { crashed, markCrashed } = useWidgetCrash(data);
     const carded = isWidgetCarded(frame, state.status === 'ready' && !crashed);
 
@@ -160,8 +183,7 @@ export default function UserWidgetFrame({
                 carded && WIDGET_CARD_CLASS_NAME,
                 className,
             )}
-            onClickCapture={(event) => beginWidgetGesture(event)}
-            onClick={endWidgetGesture}
+            {...gestures.handlers}
         >
             {state.status === 'loading' && (
                 <Skeleton
@@ -183,11 +205,16 @@ export default function UserWidgetFrame({
                     }}
                 >
                     <WidgetSdkProvider value={sdk}>
-                        <WidgetTransactionTableProvider
-                            render={transactionTable}
+                        <WidgetGestureHost
+                            frame={gestures.frame}
+                            options={gestureOptions}
                         >
-                            <state.Widget />
-                        </WidgetTransactionTableProvider>
+                            <WidgetTransactionTableProvider
+                                render={transactionTable}
+                            >
+                                <state.Widget />
+                            </WidgetTransactionTableProvider>
+                        </WidgetGestureHost>
                     </WidgetSdkProvider>
                     <Settled onSettled={onSettled} />
                 </WidgetErrorBoundary>
@@ -212,9 +239,13 @@ function Settled({ onSettled }: { onSettled?: () => void }) {
 
 const NONE: readonly never[] = [];
 
+const NO_STATE: WidgetStateHost = { values: {} };
+
 /** Everything the SDK hands one widget, read from the page it is on. */
 function useWidgetSdkValue(
     data: Readonly<Record<string, unknown>>,
+    state: WidgetStateHost,
+    lazyData: LazyWidgetDataHost | undefined,
     size: WidgetSize,
 ): WidgetSdkValue {
     const { auth, accounts, categories, labels } = usePage<
@@ -235,6 +266,8 @@ function useWidgetSdkValue(
     return useMemo(
         () => ({
             data,
+            state,
+            lazyData,
             accounts: widgetAccounts,
             categories: categories ?? NONE,
             labels: labels ?? NONE,
@@ -250,6 +283,8 @@ function useWidgetSdkValue(
         }),
         [
             data,
+            state,
+            lazyData,
             widgetAccounts,
             categories,
             labels,

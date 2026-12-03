@@ -3836,5 +3836,8 @@
     "The balances could not be imported.": "No se han podido importar los saldos.",
     "The owed amounts could not be imported.": "No se han podido importar los montos adeudados.",
     "This is MyInvestor's orders list. It doesn't say whether each order is a buy or a redemption, so it can't be imported. Download the securities operations export (salida.xls) and upload that instead.": "Este es el listado de órdenes de MyInvestor. No indica si cada orden es una compra o un reembolso, así que no se puede importar. Descarga la exportación de operaciones de valores y fondos (salida.xls) y súbela en su lugar.",
-    "The account you picked is kept in :account and this file is in :file, so its movements go to another account. You choose which on the next step.": "La cuenta que elegiste está en :account y este archivo en :file, así que sus movimientos van a otra cuenta. La eliges en el siguiente paso."
+    "The account you picked is kept in :account and this file is in :file, so its movements go to another account. You choose which on the next step.": "La cuenta que elegiste está en :account y este archivo en :file, así que sus movimientos van a otra cuenta. La eliges en el siguiente paso.",
+    "The widget could not save that change.": "No se ha podido guardar ese cambio del widget.",
+    "What you set in the widget is kept where that version still uses it, and lost where it does not.": "Lo que has marcado en el widget se conserva donde esa versión aún lo usa y se pierde donde no.",
+    "Custom widget": "Widget personalizado"
 }

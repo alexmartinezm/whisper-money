@@ -306,7 +306,9 @@
                 "formatMoney",
                 "get",
                 "cn",
-                "wm"
+                "wm",
+                "useWidgetState",
+                "useLazyWidgetData"
             ],
             "components": {
                 "Amount": {
@@ -418,6 +420,60 @@
                     "title": "text",
                     "description": "text"
                 },
+                "Label": {
+                    "key": "value",
+                    "className": "className"
+                },
+                "Input": {
+                    "key": "value",
+                    "className": "className",
+                    "value": "value",
+                    "defaultValue": "value",
+                    "type": "inputType",
+                    "placeholder": "text",
+                    "disabled": "value",
+                    "min": "value",
+                    "max": "value",
+                    "step": "value",
+                    "onValueChange": "callback",
+                    "onCommit": "callback"
+                },
+                "Switch": {
+                    "key": "value",
+                    "className": "className",
+                    "checked": "value",
+                    "defaultChecked": "value",
+                    "onCheckedChange": "callback",
+                    "disabled": "value"
+                },
+                "Select": {
+                    "key": "value",
+                    "className": "className",
+                    "value": "value",
+                    "defaultValue": "value",
+                    "onValueChange": "callback",
+                    "placeholder": "text",
+                    "disabled": "value"
+                },
+                "SelectItem": {
+                    "key": "value",
+                    "className": "className",
+                    "value": "value",
+                    "disabled": "value"
+                },
+                "Tabs": {
+                    "key": "value",
+                    "className": "className",
+                    "tabs": "value",
+                    "value": "value",
+                    "defaultValue": "value",
+                    "onValueChange": "callback"
+                },
+                "TabsContent": {
+                    "key": "value",
+                    "className": "className",
+                    "value": "value"
+                },
                 "TransactionList": {
                     "key": "value",
                     "className": "className",
@@ -482,6 +538,7 @@
         "Array": ["isArray", "from"],
         "Object": ["keys", "values", "entries", "fromEntries"]
     },
+    "constructor_only": ["RegExp"],
     "forbidden_property_names": [
         "constructor",
         "__proto__",

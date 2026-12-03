@@ -1,68 +1,58 @@
 import { saveBlob } from '@/lib/save-blob';
+import { currentWidgetGesture } from './gesture';
+import {
+    isPlainObject,
+    MAX_WIDGET_LIST_ITEMS,
+    readEntries,
+    readList,
+    REFUSED,
+} from './widget-input';
+
+const isArray = Array.isArray;
+const stringifyJson = JSON.stringify;
+const dateToIsoString = Date.prototype.toISOString;
+const applyFunction = Reflect.apply;
+
+/** The most rows and columns a download holds; more is refused. */
+const MAX_DOWNLOAD_ROWS = 100_000;
+const MAX_DOWNLOAD_COLUMNS = 1_000;
+
+/** How deep a cell holding an object or a list is written as JSON. */
+const MAX_CELL_DEPTH = 3;
+
+type Cell = string | number | boolean | null | undefined;
+
+type Row = { cells: Cell[] } | { record: [string, Cell][] };
 
 /**
  * `wm.download(filename, content)`: the only way a widget hands data to the
  * user. Widgets cannot create links or blobs themselves, so this is also the
  * only way out of the page for their data, and it keeps two promises:
  *
- * - It only works inside a user gesture: a click (or a key that clicks) on
- *   the widget. `<UserWidget>` opens the gesture in the capture phase of the
- *   click and closes it once the click has bubbled back, so a download a
- *   widget starts from an effect, a timer or on mount is refused.
+ * - It only works inside a user action on the widget, while the browser
+ *   dispatches the user's event (see gesture.ts): a download a widget
+ *   starts outside one (on mount, from a timer, after an await, in another
+ *   widget's action) is refused.
  * - The file is always a CSV, and every cell that a spreadsheet would read
  *   as a formula (`=`, `+`, `-`, `@`, a tab or a carriage return first) is
  *   defused with a leading `'`. A bank description is written by a third
  *   party, and `=HYPERLINK(...)` in one must not run when the user opens it.
  *
  * `content` is CSV text, rows of cells, or rows of objects (their keys make
- * the header). It returns whether the download started.
+ * the header). It returns whether the download started. The content is the
+ * widget's: it is read into the host's own rows and cells (see
+ * widget-input.ts) before anything formats it, so none of the widget's
+ * methods (`toString`, `toJSON`, a getter…) runs on the way.
  */
 export type DownloadContent =
     | string
     | ReadonlyArray<ReadonlyArray<unknown>>
     | ReadonlyArray<Readonly<Record<string, unknown>>>;
 
-let insideGesture = false;
-
-/**
- * Called by the runtime when a click on a widget starts (capture phase). The
- * timeout is the backstop: it fires once the whole dispatch is over, even if
- * a widget's handler threw before the click bubbled back.
- */
-export function beginWidgetGesture(event?: {
-    nativeEvent?: { isTrusted?: boolean };
-}): void {
-    // A click the page dispatched itself (`el.click()`) is not the user's.
-    if (event?.nativeEvent?.isTrusted === false) {
-        return;
-    }
-
-    insideGesture = true;
-    setTimeout(endWidgetGesture, 0);
-}
-
-/** Called by the runtime once that click has bubbled back to the widget. */
-export function endWidgetGesture(): void {
-    insideGesture = false;
-}
-
-function isInsideGesture(): boolean {
-    if (!insideGesture) {
-        return false;
-    }
-
-    // Belt and braces where the browser can tell: the click must be a real one.
-    const activation = (
-        globalThis.navigator as { userActivation?: { isActive: boolean } }
-    )?.userActivation;
-
-    return activation === undefined || activation.isActive;
-}
-
 export function download(filename: unknown, content: unknown): boolean {
-    if (!isInsideGesture()) {
+    if (currentWidgetGesture() === null) {
         console.warn(
-            'wm.download() only works inside a click on the widget; the download was blocked.',
+            'wm.download() only works inside a user action on the widget; the download was blocked.',
         );
 
         return false;
@@ -72,7 +62,7 @@ export function download(filename: unknown, content: unknown): boolean {
 
     if (rows === null) {
         console.warn(
-            'wm.download() takes CSV text, rows of cells or rows of objects; nothing was downloaded.',
+            `wm.download() takes CSV text, or up to ${MAX_DOWNLOAD_ROWS} rows of cells or of plain objects (no getters); nothing was downloaded.`,
         );
 
         return false;
@@ -88,7 +78,11 @@ export function download(filename: unknown, content: unknown): boolean {
 
 /** A plain file name ending in `.csv`: no path, no control characters. */
 export function csvFilename(filename: unknown): string {
-    const base = String(filename ?? '')
+    const name =
+        typeof filename === 'string' || typeof filename === 'number'
+            ? `${filename}`
+            : '';
+    const base = name
         .replace(/\.csv$/i, '')
         // eslint-disable-next-line no-control-regex
         .replace(/[\u0000-\u001f\u007f/\\:*?"<>|]+/g, '-')
@@ -108,7 +102,8 @@ export function sanitizeCsvCell(value: unknown): string {
         return String(value);
     }
 
-    const text = typeof value === 'string' ? value : stringify(value);
+    // Objects were written as JSON by readCell; anything else left is empty.
+    const text = typeof value === 'string' ? value : '';
 
     // A plain number written as text (`-42.10`) is data, not a formula.
     if (/^-?\d+(?:[.,]\d+)*$/.test(text)) {
@@ -118,49 +113,157 @@ export function sanitizeCsvCell(value: unknown): string {
     return /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
 }
 
-/** Any other value as JSON; one JSON cannot write (a cycle, a BigInt) is left empty. */
+/** A host copy as JSON; one JSON cannot write is left empty. */
 function stringify(value: unknown): string {
     try {
-        return JSON.stringify(value) ?? '';
+        return stringifyJson(value) ?? '';
     } catch {
         return '';
     }
 }
 
 /** Rows of cells, or null for content that is not one of the three shapes. */
-function toRows(content: unknown): unknown[][] | null {
+function toRows(content: unknown): Cell[][] | null {
     if (typeof content === 'string') {
         return parseCsv(content);
     }
 
-    if (!Array.isArray(content) || content.length === 0) {
+    const rows = readList(content, readRow, MAX_DOWNLOAD_ROWS);
+
+    if (rows === null || rows.length === 0) {
         return null;
     }
 
-    if (content.every((row) => Array.isArray(row))) {
-        return content as unknown[][];
+    const cells = rows.flatMap((row) => ('cells' in row ? [row.cells] : []));
+
+    if (cells.length === rows.length) {
+        return cells;
     }
 
-    const isRecord = (row: unknown): row is Record<string, unknown> =>
-        typeof row === 'object' && row !== null && !Array.isArray(row);
+    const records = rows.flatMap((row) =>
+        'record' in row ? [new Map(row.record)] : [],
+    );
 
-    if (!content.every(isRecord)) {
+    if (records.length !== rows.length) {
         return null;
     }
 
-    const header = [...new Set(content.flatMap((row) => Object.keys(row)))];
+    const header = [
+        ...new Set(records.flatMap((record) => [...record.keys()])),
+    ];
 
     return [
         header,
-        ...content.map((row) =>
-            header.map((key) =>
-                Object.hasOwn(row, key) ? row[key] : undefined,
-            ),
-        ),
+        ...records.map((record) => header.map((key) => record.get(key))),
     ];
 }
 
-function toCsv(rows: unknown[][]): string {
+/** One row: a list of cells or a plain object of them, as the host's copy. */
+function readRow(row: unknown): Row | typeof REFUSED {
+    if (isArray(row)) {
+        const cells = readList(row, readCell, MAX_DOWNLOAD_COLUMNS);
+
+        return cells === null ? REFUSED : { cells };
+    }
+
+    const entries = readEntries(row, MAX_DOWNLOAD_COLUMNS);
+
+    if (entries === null) {
+        return REFUSED;
+    }
+
+    const record: [string, Cell][] = [];
+
+    for (const [key, value] of entries) {
+        const cell = readCell(value);
+
+        if (cell === REFUSED) {
+            return REFUSED;
+        }
+
+        record.push([key, cell]);
+    }
+
+    return { record };
+}
+
+/**
+ * A cell as a primitive the host formats: a primitive stays, and an object
+ * or a list becomes the JSON of the host's plain copy of it (empty when it is
+ * not plain data, e.g. a getter, a class instance, too deep).
+ */
+function readCell(value: unknown): Cell | typeof REFUSED {
+    if (typeof value === 'object' && value !== null) {
+        const copy = plainCopy(value, 0);
+
+        return copy === REFUSED ? '' : stringify(copy);
+    }
+
+    return typeof value === 'function' || typeof value === 'symbol'
+        ? ''
+        : (value as Cell);
+}
+
+/** Plain data copied into host values, or REFUSED for anything else. */
+function plainCopy(value: unknown, depth: number): unknown {
+    if (typeof value !== 'object' || value === null) {
+        return typeof value === 'function' || typeof value === 'symbol'
+            ? REFUSED
+            : value;
+    }
+
+    if (value instanceof Date) {
+        return isoDate(value);
+    }
+
+    if (depth >= MAX_CELL_DEPTH) {
+        return REFUSED;
+    }
+
+    const nested = (item: unknown) => plainCopy(item, depth + 1);
+
+    if (isArray(value)) {
+        return readList(value, nested) ?? REFUSED;
+    }
+
+    return isPlainObject(value) ? plainObjectCopy(value, nested) : REFUSED;
+}
+
+function plainObjectCopy(
+    value: Record<string, unknown>,
+    nested: (item: unknown) => unknown,
+): Record<string, unknown> | typeof REFUSED {
+    const entries = readEntries(value, MAX_WIDGET_LIST_ITEMS);
+
+    if (entries === null) {
+        return REFUSED;
+    }
+
+    const copy: Record<string, unknown> = Object.create(null);
+
+    for (const [key, item] of entries) {
+        const read = nested(item);
+
+        if (read === REFUSED) {
+            return REFUSED;
+        }
+
+        copy[key] = read;
+    }
+
+    return copy;
+}
+
+/** A date as JSON writes it (its ISO time), through the host's own method. */
+function isoDate(value: Date): string | null {
+    try {
+        return applyFunction(dateToIsoString, value, []) as string;
+    } catch {
+        return null;
+    }
+}
+
+function toCsv(rows: Cell[][]): string {
     return rows
         .map((row) =>
             row

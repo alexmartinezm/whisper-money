@@ -43,6 +43,7 @@ use App\Mcp\Tools\MergeTransactionSplits;
 use App\Mcp\Tools\PlaceWidget;
 use App\Mcp\Tools\RemoveWidget;
 use App\Mcp\Tools\SearchTransactions;
+use App\Mcp\Tools\SetWidgetState;
 use App\Mcp\Tools\SpendingByCategory;
 use App\Mcp\Tools\SpendingByLabel;
 use App\Mcp\Tools\SplitTransaction;
@@ -201,7 +202,11 @@ themselves.
   or have its amount, date, account or other core fields changed; categorizing,
   labelling and editing its notes works as usual.
 - Custom dashboards: the user can build their own dashboards from widgets you
-  write as React components (TSX), drawn with their live data. Dashboards and
+  write as React components (TSX), drawn with their live data. Every widget is
+  drawn on the desktop grid (1/3, 1/2 or 1/1 of a row) and on a phone (one
+  column, about 342px wide, `useWidgetEnv().isCompact` true): design for both
+  from the start, with container variants (`@sm:`, `@xl:`…), never viewport
+  ones, as the first of the SDK's `rules` says. Dashboards and
   widgets belong to the user, not to a space, and a widget reads only the
   user's own data. They are enabled per account: when the dashboard tools are
   not listed, or one says the feature is not enabled for this account, tell
@@ -215,15 +220,32 @@ themselves.
   their own cards, as the SDK's `rules` say) and the TSX, and `place_widget`
   it on a dashboard (`list_dashboards`, `create_dashboard`). A refused save answers with every error, each with a
   `path` (`manifest.data.x.params.y`, `source:12:5`) and a `message`: fix them
-  all and save again. Write texts in the user's language, make it responsive
-  with container variants and right in light and dark mode, show every amount
+  all and save again. Write texts in the user's language, make it right in
+  light and dark mode, show every amount
   with the SDK's `<Amount>` (minor units, with the row's currency) and hide
   figures in charts when `privacyMode` is on; a widget never touches the
   network. A widget
   that throws on the dashboard keeps that error: `get_widget` returns it as
   `last_error` with its revision, and `update_widget` saves the fix as a new
   revision. Clients that show MCP Apps draw a live preview of the widget under
-  `create_widget`, `update_widget` and `get_widget`.
+  `create_widget`, `update_widget` and `get_widget`. A widget can keep a little
+  state the user changes from it (a month marked as skipped, a target they
+  type): its manifest declares each key under `state` with its type and
+  default (see `get_widget_sdk`), the widget reads and writes it with
+  `useWidgetState(key)` from a user action (a click, a field committed), and
+  it is kept with the widget, the same on every dashboard. It is the user's
+  data, not code: `get_widget` returns its current values, `set_widget_state`
+  writes them (no new revision), and an `update_widget` that drops a key or
+  changes its type drops what was stored in it, listed in
+  `state_dropped_keys`. A widget has no dialog, popover or menu of its own: it
+  shows a detail inline, in a tab (`<Tabs>`) or a section the user expands,
+  and takes a few settings with `<Input>`, `<Switch>` and `<Select>`. A data
+  call only a detail view needs (a longer history in a "History" tab or a
+  "See more" section) is marked `lazy: true`: the dashboard leaves
+  it out of `useWidgetData()` and the widget loads it with
+  `useLazyWidgetData(key).load(params?)`, optionally with other params its
+  endpoint takes (see `get_widget_sdk`); the preview answers it with the
+  manifest's own params.
 
 Write tools ... require a read & write Sanctum token; OAuth connections follow the current
 WriteTool policy. A read-only Sanctum token can analyse data but never change it. Manual
@@ -282,7 +304,7 @@ class WhisperMoneyServer extends Server
      * tools across two pages, so a client that does not follow `nextCursor`
      * silently loses everything past the fifteenth — half the write tools, and
      * whichever read tool a later addition happens to push over the edge. The
-     * ceiling is 100, comfortably above the current count (52 with the custom
+     * ceiling is 100, comfortably above the current count (53 with the custom
      * dashboard tools), and a larger discovery payload is a better trade than
      * tools nobody can see. The framework caps any page at
      * $maxPaginationLength (50 by default), so it is raised with it.
@@ -352,6 +374,7 @@ class WhisperMoneyServer extends Server
         UpdateWidget::class,
         PlaceWidget::class,
         RemoveWidget::class,
+        SetWidgetState::class,
     ];
 
     /** @var array<int, class-string<Server\Resource>> */

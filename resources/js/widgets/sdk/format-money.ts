@@ -1,4 +1,5 @@
 import { formatCurrency, toMajorUnits } from '@/utils/currency';
+import { primitiveNumber, primitiveText } from './widget-input';
 
 /** Every currency is stored in hundredths of its unit, so it reads at two decimals. */
 const FALLBACK_DECIMALS = 2;
@@ -42,13 +43,13 @@ export function formatMoney(
     currency: unknown,
     options: FormatMoneyOptions = {},
 ): string {
-    const amount = Number(minorUnits);
+    const amount = primitiveNumber(minorUnits);
 
     if (!Number.isFinite(amount)) {
         return '';
     }
 
-    const code = String(currency ?? '').toUpperCase();
+    const code = primitiveText(currency).toUpperCase();
     const locale = options.locale ?? defaultLocale;
     const sign = options.showSign && amount > 0 ? '+' : '';
 

@@ -15,6 +15,9 @@ import {
     WidgetErrorState,
     type WidgetRuntimeError,
 } from '@/widgets/runtime/widget-error-boundary';
+import { type OpenWidgetDialog } from '@/widgets/sdk/gesture';
+import { type LazyWidgetDataHost } from '@/widgets/sdk/lazy-data';
+import { type WidgetStateHost } from '@/widgets/sdk/state';
 import { type RenderWidgetTransactionTable } from '@/widgets/sdk/transaction-table-host';
 import { EllipsisVertical, ShieldAlert, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -37,6 +40,10 @@ export interface UserWidgetCellProps {
     definition: UserWidgetDefinition | undefined;
     gate: UserWidgetsGate;
     data: UserWidgetDataState;
+    /** The state its manifest declares; read-only while the dashboard is edited. */
+    state?: WidgetStateHost;
+    /** Reads the calls its manifest marks lazy, when the widget loads them. */
+    lazyData?: LazyWidgetDataHost;
     caughtError: CaughtWidgetError | undefined;
     onError: (
         definition: UserWidgetDefinition,
@@ -49,6 +56,8 @@ export interface UserWidgetCellProps {
     onRemove?: () => void;
     /** Draws the widget's transactions as the app's table; absent while the dashboard is edited. */
     renderTransactionTable?: RenderWidgetTransactionTable;
+    /** Opens the app's dialogs for the widget's `wm.open()`; absent while the dashboard is edited. */
+    openDialog?: OpenWidgetDialog;
 }
 
 type Content =
@@ -133,12 +142,15 @@ export function UserWidgetCell({
     definition,
     gate,
     data,
+    state,
+    lazyData,
     caughtError,
     onError,
     canRevert,
     isEditing,
     onRemove,
     renderTransactionTable,
+    openDialog,
 }: UserWidgetCellProps) {
     const content = useCellContent(placement, definition, gate, data);
     const [detailsOpen, setDetailsOpen] = useState(false);
@@ -201,11 +213,15 @@ export function UserWidgetCell({
                     <UserWidget
                         js={definition.js}
                         data={content.resolved.data}
+                        state={state}
+                        lazyData={lazyData}
                         size={placement.size}
                         frame={definition.manifest.frame}
                         onError={(caught) => onError(definition, caught)}
                         onSettled={() => settle?.(placement.id)}
                         renderTransactionTable={renderTransactionTable}
+                        canNavigate={!isEditing}
+                        openDialog={openDialog}
                     />
                     {content.resolved.truncated && (
                         <span
