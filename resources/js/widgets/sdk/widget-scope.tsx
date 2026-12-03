@@ -13,20 +13,49 @@ import { classNameOf } from './props';
  * The widget's classes go on an inner element: the CSS matches descendants of
  * `.wm-widget`, never the scope itself.
  *
+ * A box the widget draws in is contained, as the widget's cell is: it clips
+ * what the widget paints (`overflow-hidden`, `contain: paint`) and stacks it
+ * on its own (`isolate`, `relative` for its `absolute` children), so nothing
+ * of the widget (an `absolute inset-0 z-10` layer, a negative margin, a
+ * translate) covers what the SDK draws around it (a dialog's title, badge and
+ * close button) or paints outside its box.
+ *
  * - `block`: a box of its own, an inline-size container like the widget's
- *   cell, so container variants (`@sm:`) follow the dialog's width.
- * - `contents`: no box, for lists whose items must stay the parent's children
- *   for layout (a menu, a select).
+ *   cell, so container variants (`@sm:`) follow the dialog's width. It
+ *   reaches 4px past its content (`-m-1 p-1`), so the focus ring of a field
+ *   at its edge is not clipped.
+ * - `menu`: a contained box that is not a size container, so the menu keeps
+ *   the width of its items.
+ * - `contents`: no box, for a list whose items must stay the parent's
+ *   children for layout (a select's).
  */
 export function WidgetScope({
     as = 'block',
     className,
     children,
 }: {
-    as?: 'block' | 'contents';
+    as?: 'block' | 'menu' | 'contents';
     className?: unknown;
     children?: ReactNode;
 }) {
+    if (as === 'menu') {
+        return (
+            <div
+                data-slot="widget-portal-scope"
+                className="wm-widget"
+                style={{ display: 'contents' }}
+            >
+                <div
+                    data-slot="widget-portal-box"
+                    className="relative isolate overflow-hidden"
+                    style={{ contain: 'paint' }}
+                >
+                    {children}
+                </div>
+            </div>
+        );
+    }
+
     if (as === 'contents') {
         return (
             <div
@@ -42,10 +71,8 @@ export function WidgetScope({
     return (
         <div
             data-slot="widget-portal-scope"
-            className="wm-widget w-full min-w-0"
-            // The widget's cell clips what it paints; a dialog must not clip
-            // the focus ring of a field at its edge.
-            style={{ contain: 'none' }}
+            className="wm-widget relative isolate -m-1 min-w-0 overflow-hidden p-1"
+            style={{ contain: 'paint' }}
         >
             <div className={cn('flex flex-col gap-4', classNameOf(className))}>
                 {children}

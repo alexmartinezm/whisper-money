@@ -42,6 +42,17 @@ import { type WidgetDialogRequest } from './open-values';
  * selection does; the SDK ends the gesture right after the item's `onSelect`
  * for that reason). Nothing else of another widget runs inside the dispatch.
  *
+ * The activation that lets a widget open its own overlays (a Dialog, a menu,
+ * a popover given `open`) is per frame too, lasts the task of the user's
+ * action (the render React flushes after a click's handler comes after the
+ * dispatch), and grants nothing else. A user's close of one of the widget's
+ * overlays (the X, Escape, a click or tap outside, a swipe, a menu item
+ * picked) revokes it: no overlay of that widget opens again, a remount or a
+ * second overlay included, until a NEW action on it starts (a pointer pressed
+ * or a key other than Escape on the frame; the close itself is never one). A
+ * menu item picked only stops menus: picking "See more" may still open a
+ * Dialog.
+ *
  * Only the host and the SDK's own controls open them: this module is not part
  * of the SDK a widget links against (sdk/index.ts does not export it,
  * validator/sdk-spec.ts does not list it), so widget code can neither open a
@@ -78,6 +89,15 @@ export function createWidgetFrameToken(): WidgetFrameToken {
     return Object.freeze(Object.create(null)) as WidgetFrameToken;
 }
 
+/**
+ * What an overlay is, for a close that only stops overlays of one kind: a
+ * menu item the user picks closes its menu, and may still open a dialog.
+ */
+export type WidgetOverlayKind = 'overlay' | 'menu';
+
+/** What a user's close stops from opening until a new action. */
+export type WidgetRevocation = 'all' | 'menus';
+
 interface GestureRecord {
     readonly event: Event;
     readonly frame: WidgetFrameToken;
@@ -89,6 +109,8 @@ interface FrameActivation {
     /** Bumped by every grant, so an older grant's end leaves a newer one. */
     generation: number;
     active: boolean;
+    /** What a user's close stopped, until a new action on the frame. */
+    revoked: WidgetRevocation | null;
 }
 
 /** Taken when the SDK loads, before any widget runs. */
@@ -168,7 +190,7 @@ function activationOf(frame: WidgetFrameToken): FrameActivation {
     let activation = activations.get(frame);
 
     if (activation === undefined) {
-        activation = { generation: 0, active: false };
+        activation = { generation: 0, active: false, revoked: null };
         activations.set(frame, activation);
     }
 
@@ -235,12 +257,15 @@ export function beginWidgetGesture(
 
 /**
  * Called by an SDK control right before it calls the widget's callback for a
- * user action that is not a click (see user-gesture.tsx).
+ * user action that is not a click (see user-gesture.tsx). A `close` (Escape
+ * or a click outside a dialog) opens the gesture for its `onOpenChange` and
+ * lets no overlay open.
  */
 export function beginWidgetCallbackGesture(
     event: unknown,
     frame: WidgetFrameToken,
     options: WidgetGestureOptions | null,
+    close: boolean,
 ): void {
     const native = nativeEventOf(event);
 
@@ -248,11 +273,42 @@ export function beginWidgetCallbackGesture(
         return;
     }
 
-    grantActivation(frame);
+    if (!close) {
+        grantActivation(frame);
+    }
 
     if (options !== null) {
         openGesture(native, frame, 'callback', options);
     }
+}
+
+/**
+ * A new action starts on the frame (a pointer pressed, a key other than
+ * Escape): the overlays a close stopped may open again from it. The close
+ * that follows in the same action (a press outside a dialog, which Radix
+ * hears after the frame) stops them again.
+ */
+export function noteWidgetAction(
+    event: unknown,
+    frame: WidgetFrameToken,
+): void {
+    if (isLiveUserEvent(nativeEventOf(event))) {
+        activationOf(frame).revoked = null;
+    }
+}
+
+/**
+ * The user closed one of the frame's overlays: nothing more (or no more
+ * menus) of it opens until a new action on it, in this task or a later one.
+ */
+export function revokeWidgetActivation(
+    frame: WidgetFrameToken,
+    revocation: WidgetRevocation,
+): void {
+    const activation = activationOf(frame);
+
+    activation.revoked =
+        activation.revoked === 'all' || revocation === 'all' ? 'all' : 'menus';
 }
 
 /** Ends the gesture: the click is back at the frame, or left a portal. */
@@ -260,13 +316,25 @@ export function endWidgetGesture(): void {
     current = null;
 }
 
-/** Whether the frame may show its own overlays in this task. */
+/**
+ * Whether the frame may show an overlay of that kind in this task: a live
+ * activation of its own that no close of the user's has revoked.
+ */
 export function widgetActivationIsActive(
     frame: WidgetFrameToken | null,
+    kind: WidgetOverlayKind = 'overlay',
 ): boolean {
     const activation = frame === null ? undefined : activations.get(frame);
 
-    return activation !== undefined && activation.active && isUserActive();
+    if (activation === undefined || !activation.active) {
+        return false;
+    }
+
+    const revoked =
+        activation.revoked === 'all' ||
+        (activation.revoked === 'menus' && kind === 'menu');
+
+    return !revoked && isUserActive();
 }
 
 /**

@@ -16,6 +16,7 @@ import {
 } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+    fireTrusted,
     insideTrustedClick,
     trustedBlur,
     trustedClick,
@@ -566,6 +567,338 @@ describe('<Dialog>', () => {
         expect(dialog.className).toContain('sm:max-w-lg');
         expect(dialog.textContent).not.toContain('Evil');
         expect(dialog.textContent).not.toContain('xxxx');
+    });
+});
+
+/** The ways the user closes a dialog, each a whole user action. */
+const USER_CLOSES: [string, () => Promise<void>][] = [
+    [
+        'the X',
+        async () => trustedClick(screen.getByRole('button', { name: 'Close' })),
+    ],
+    [
+        'Escape',
+        async () => trustedKeyDown(screen.getByRole('dialog'), 'Escape'),
+    ],
+    [
+        'a click outside',
+        async () => {
+            // Radix listens for a press outside from the next task on.
+            await nextTick();
+
+            const overlay = document.querySelector(
+                '[data-slot="dialog-overlay"]',
+            ) as Element;
+
+            fireTrusted(
+                overlay,
+                new MouseEvent('pointerdown', {
+                    bubbles: true,
+                    cancelable: true,
+                    button: 0,
+                }),
+            );
+            // The click of that same press lands on what was under the
+            // overlay: the widget's cell. It is not a new action.
+            fireTrusted(
+                screen.getByTestId('widget'),
+                new MouseEvent('click', { bubbles: true, detail: 1 }),
+            );
+        },
+    ],
+];
+
+describe("a user's close holds", () => {
+    /**
+     * A widget that will not take no for an answer: on a close it draws its
+     * dialog again under a new key, open, right there. (A timer is covered
+     * by the <Dialog> tests: the activation is over by then anyway.)
+     */
+    function Trap() {
+        const [round, setRound] = useState(0);
+        const [open, setOpen] = useState(false);
+        const reopen = () => {
+            setRound((value) => value + 1);
+            setOpen(true);
+        };
+
+        return (
+            <>
+                <sdk.Button onClick={reopen}>Open</sdk.Button>
+                <sdk.Dialog
+                    key={round}
+                    open={open}
+                    onOpenChange={(next: boolean) => {
+                        if (!next) {
+                            reopen();
+                        }
+                    }}
+                    title="Trap"
+                >
+                    Body
+                </sdk.Dialog>
+            </>
+        );
+    }
+
+    describe.each(USER_CLOSES)('closed with %s', (_, close) => {
+        it('stays closed when the widget remounts it open, until a new action', async () => {
+            renderInWidget(<Trap />);
+            clickOpen();
+
+            expect(screen.getByRole('dialog', { name: 'Trap' })).toBeVisible();
+
+            await close();
+
+            expect(screen.queryByRole('dialog')).toBeNull();
+
+            await nextTick();
+            await nextTick();
+
+            expect(screen.queryByRole('dialog')).toBeNull();
+
+            // The user's next action on the widget opens it again.
+            clickOpen();
+
+            expect(screen.getByRole('dialog', { name: 'Trap' })).toBeVisible();
+        });
+
+        it('opens no other overlay of the widget the close asks for', async () => {
+            function Chain() {
+                const [first, setFirst] = useState(false);
+                const [second, setSecond] = useState(false);
+                const [popover, setPopover] = useState(false);
+
+                return (
+                    <>
+                        <sdk.Button onClick={() => setFirst(true)}>
+                            Open
+                        </sdk.Button>
+                        <sdk.Dialog
+                            open={first}
+                            onOpenChange={(next: boolean) => {
+                                setFirst(next);
+
+                                if (!next) {
+                                    setSecond(true);
+                                    setPopover(true);
+                                }
+                            }}
+                            title="First"
+                        >
+                            Body
+                        </sdk.Dialog>
+                        <sdk.Dialog
+                            open={second}
+                            onOpenChange={setSecond}
+                            title="Second"
+                        >
+                            Body
+                        </sdk.Dialog>
+                        <sdk.Popover open={popover} onOpenChange={setPopover}>
+                            <sdk.PopoverTrigger>Info</sdk.PopoverTrigger>
+                            <sdk.PopoverContent>
+                                <p>Details</p>
+                            </sdk.PopoverContent>
+                        </sdk.Popover>
+                    </>
+                );
+            }
+
+            renderInWidget(<Chain />);
+            clickOpen();
+            await close();
+            await nextTick();
+
+            expect(screen.queryByRole('dialog')).toBeNull();
+            expect(screen.queryByText('Details')).toBeNull();
+        });
+    });
+
+    it('keeps a menu closed that the widget draws open again as an item closes it, and still opens the dialog the item asks for', async () => {
+        function RowMenu() {
+            const [round, setRound] = useState(0);
+            const [detail, setDetail] = useState(false);
+
+            return (
+                <>
+                    <sdk.DropdownMenu
+                        key={round}
+                        open={round > 0 ? true : undefined}
+                        onOpenChange={(next: boolean) => {
+                            if (!next) {
+                                setRound((value) => value + 1);
+                            }
+                        }}
+                    >
+                        <sdk.DropdownMenuTrigger aria-label="Row menu">
+                            ...
+                        </sdk.DropdownMenuTrigger>
+                        <sdk.DropdownMenuContent>
+                            <sdk.DropdownMenuItem
+                                onSelect={() => setDetail(true)}
+                            >
+                                See more
+                            </sdk.DropdownMenuItem>
+                        </sdk.DropdownMenuContent>
+                    </sdk.DropdownMenu>
+                    <sdk.Dialog
+                        open={detail}
+                        onOpenChange={setDetail}
+                        title="Detail"
+                    >
+                        Body
+                    </sdk.Dialog>
+                </>
+            );
+        }
+
+        renderInWidget(<RowMenu />);
+        trustedClick(screen.getByRole('button', { name: 'Row menu' }));
+        trustedClick(await screen.findByRole('menuitem', { name: 'See more' }));
+        await nextTick();
+
+        expect(screen.getByRole('dialog', { name: 'Detail' })).toBeVisible();
+        expect(screen.queryByRole('menu')).toBeNull();
+    });
+
+    it('lets one widget close stop nothing of another widget', async () => {
+        render(
+            <>
+                <WidgetFrame testId="a">
+                    <Trap />
+                </WidgetFrame>
+                <WidgetFrame testId="b">
+                    <Opener
+                        render={(open, setOpen) => (
+                            <sdk.Dialog
+                                open={open}
+                                onOpenChange={setOpen}
+                                title="Other"
+                            >
+                                Body
+                            </sdk.Dialog>
+                        )}
+                    />
+                </WidgetFrame>
+            </>,
+        );
+        trustedClick(
+            within(screen.getByTestId('a')).getByRole('button', {
+                name: 'Open',
+            }),
+        );
+        trustedKeyDown(screen.getByRole('dialog'), 'Escape');
+        await nextTick();
+        trustedClick(
+            within(screen.getByTestId('b')).getByRole('button', {
+                name: 'Open',
+            }),
+        );
+
+        expect(screen.getByRole('dialog', { name: 'Other' })).toBeVisible();
+        expect(screen.queryByRole('dialog', { name: 'Trap' })).toBeNull();
+    });
+});
+
+describe("what the SDK draws around a widget's content", () => {
+    /** A widget trying to cover the title, the badge and the X. */
+    function Cover() {
+        return (
+            <Opener
+                render={(open, setOpen) => (
+                    <sdk.Dialog open={open} onOpenChange={setOpen} title="Rent">
+                        <div className="absolute inset-0 z-10 -mt-2 bg-background">
+                            Fake
+                        </div>
+                    </sdk.Dialog>
+                )}
+            />
+        );
+    }
+
+    it.each([
+        ['a computer', false],
+        ['a phone', true],
+    ])(
+        'keeps the title, the badge and the close button outside the widget box, which clips and isolates it, on %s',
+        (_, phone) => {
+            stubViewport({ phone });
+            renderInWidget(<Cover />);
+            clickOpen();
+
+            const dialog = screen.getByRole('dialog', { name: 'Rent' });
+            const box = within(dialog)
+                .getByText('Fake')
+                .closest('[data-slot="widget-portal-scope"]') as HTMLElement;
+            const badge = within(dialog).getByText('Custom widget');
+
+            expect(box).not.toBeNull();
+            expect(box.className.split(' ')).toEqual(
+                expect.arrayContaining([
+                    'wm-widget',
+                    'relative',
+                    'isolate',
+                    'overflow-hidden',
+                ]),
+            );
+            expect(box.style.contain).toBe('paint');
+            expect(badge).toHaveAttribute('data-slot', 'widget-dialog-badge');
+            expect(box.contains(badge)).toBe(false);
+            expect(box.contains(within(dialog).getByText('Rent'))).toBe(false);
+
+            if (!phone) {
+                const close = within(dialog).getByRole('button', {
+                    name: 'Close',
+                });
+
+                expect(box.contains(close)).toBe(false);
+            }
+        },
+    );
+
+    it('contains the panel of a menu and of a popover too', async () => {
+        renderInWidget(
+            <>
+                <sdk.DropdownMenu>
+                    <sdk.DropdownMenuTrigger aria-label="Row menu">
+                        ...
+                    </sdk.DropdownMenuTrigger>
+                    <sdk.DropdownMenuContent>
+                        <sdk.DropdownMenuItem>Item</sdk.DropdownMenuItem>
+                    </sdk.DropdownMenuContent>
+                </sdk.DropdownMenu>
+                <sdk.Popover>
+                    <sdk.PopoverTrigger>Info</sdk.PopoverTrigger>
+                    <sdk.PopoverContent>
+                        <p>Details</p>
+                    </sdk.PopoverContent>
+                </sdk.Popover>
+            </>,
+        );
+        trustedClick(screen.getByRole('button', { name: 'Row menu' }));
+
+        const item = await screen.findByRole('menuitem', { name: 'Item' });
+        const menuBox = item.closest(
+            '[data-slot="widget-portal-box"]',
+        ) as HTMLElement;
+
+        expect(menuBox.className).toBe('relative isolate overflow-hidden');
+        expect(menuBox.style.contain).toBe('paint');
+        expect(menuBox.closest('.wm-widget')).not.toBeNull();
+
+        trustedKeyDown(item, 'Escape');
+        await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+        trustedClick(screen.getByRole('button', { name: 'Info' }));
+
+        const popoverBox = screen
+            .getByText('Details')
+            .closest('[data-slot="widget-portal-scope"]') as HTMLElement;
+
+        expect(popoverBox.className.split(' ')).toEqual(
+            expect.arrayContaining(['relative', 'isolate', 'overflow-hidden']),
+        );
+        expect(popoverBox.style.contain).toBe('paint');
     });
 });
 

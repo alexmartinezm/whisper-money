@@ -1,3 +1,4 @@
+import { Badge as AppBadge } from '@/components/ui/badge';
 import {
     Dialog as AppDialog,
     DialogContent as AppDialogContent,
@@ -13,6 +14,7 @@ import {
     DrawerTitle as AppDrawerTitle,
 } from '@/components/ui/drawer';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { __ } from '@/utils/i18n';
 import { type ComponentType, type ReactNode } from 'react';
 import { useWidgetCallback } from './callbacks';
 import { useUserOpenable } from './overlay-open';
@@ -39,7 +41,15 @@ const DIALOG_WIDTH: Record<(typeof DIALOG_SIZES)[number], string> = {
  * classes, data and error boundary. The widget picks a `size` and nothing
  * else of the container: not where it is portaled, its layer, its overlay
  * or whether it can be dismissed. It only opens inside a user action on the
- * widget and the user can always close it (see overlay-open.ts).
+ * widget and the user can always close it: once closed, nothing of the
+ * widget opens again until the user's next action on it (see
+ * overlay-open.ts).
+ *
+ * What the SDK draws stays the SDK's: the title, the description, a "Custom
+ * widget" badge next to the title and the close button sit outside the
+ * widget's box, which clips what the widget paints and stacks it on its own
+ * (WidgetScope), so no content of the widget can cover them or the page
+ * around the dialog.
  */
 export function Dialog({
     open,
@@ -71,11 +81,12 @@ export function Dialog({
     const describedBy =
         subheading === null ? { 'aria-describedby': undefined } : {};
     // Escape and a click outside close it without a click on the widget:
-    // they open the gesture its onOpenChange(false) then runs in.
-    const openGesture = useOpenWidgetGesture();
+    // they open the gesture its onOpenChange(false) then runs in, one that
+    // lets no overlay open (a close is never a new action).
+    const closeGesture = useOpenWidgetGesture({ close: true });
     const closedByUser = {
-        onEscapeKeyDown: openGesture,
-        onPointerDownOutside: openGesture,
+        onEscapeKeyDown: closeGesture,
+        onPointerDownOutside: closeGesture,
     };
     const body = <WidgetScope className={className}>{children}</WidgetScope>;
 
@@ -142,7 +153,17 @@ function Heading({
 }) {
     return (
         <>
-            <Title>{heading}</Title>
+            {/* Room on the right for the dialog's close button. */}
+            <div className="flex flex-wrap items-center gap-2 pr-6">
+                <Title>{heading}</Title>
+                <AppBadge
+                    variant="outline"
+                    data-slot="widget-dialog-badge"
+                    className="font-normal text-muted-foreground"
+                >
+                    {__('Custom widget')}
+                </AppBadge>
+            </div>
             {subheading !== null && <Description>{subheading}</Description>}
         </>
     );

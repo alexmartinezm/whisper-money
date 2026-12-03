@@ -13,6 +13,7 @@ import {
     beginWidgetGesture,
     createWidgetFrameToken,
     endWidgetGesture,
+    noteWidgetAction,
     type WidgetFrameToken,
     type WidgetGestureOptions,
 } from './gesture';
@@ -62,12 +63,15 @@ type FrameEvent = SyntheticEvent<HTMLElement>;
  * preview's) needs: a token of its own for this mount, and the handlers that
  * open its gestures. A click opens one in the capture phase, before any
  * handler of the widget, and ends it once it has bubbled back; a portal ends
- * it on its way out (PortalBoundary). Render the widget inside
- * `<WidgetGestureHost frame options>` with the same `options`.
+ * it on its way out (PortalBoundary). A pointer pressed or a key other than
+ * Escape starts a new action, which lifts what a close of the user's stopped
+ * (see gesture.ts). Render the widget inside `<WidgetGestureHost frame
+ * options>` with the same `options`.
  */
 export function useWidgetFrameGestures(options: WidgetGestureOptions | null): {
     frame: WidgetFrameToken;
     handlers: {
+        onPointerDownCapture: (event: FrameEvent) => void;
         onClickCapture: (event: FrameEvent) => void;
         onKeyDownCapture: (event: KeyboardEvent<HTMLElement>) => void;
         onClick: () => void;
@@ -77,9 +81,16 @@ export function useWidgetFrameGestures(options: WidgetGestureOptions | null): {
     const [frame] = useState(createWidgetFrameToken);
     const handlers = useMemo(
         () => ({
+            onPointerDownCapture: (event: FrameEvent) =>
+                noteWidgetAction(event, frame),
             onClickCapture: (event: FrameEvent) =>
                 beginWidgetGesture(event, frame, options),
             onKeyDownCapture: (event: KeyboardEvent<HTMLElement>) => {
+                // Escape is how the user closes: never a new action.
+                if (event.key !== 'Escape') {
+                    noteWidgetAction(event, frame);
+                }
+
                 if (isKeyThatClicks(event)) {
                     beginWidgetGesture(event, frame, options);
                 }
@@ -111,18 +122,27 @@ export type UserEvent =
  * host's own options and for this widget's frame; it is seen only inside this
  * widget's SDK callbacks and ends with the event's dispatch, so code running
  * on mount, in an effect, a timer, or in another widget still has none (see
- * gesture.ts).
+ * gesture.ts). `close`: the user is closing an overlay (Escape, a click
+ * outside), which runs its `onOpenChange` in a gesture but lets no overlay
+ * open.
  */
-export function useOpenWidgetGesture(): (event: UserEvent) => void {
+export function useOpenWidgetGesture({
+    close = false,
+}: { close?: boolean } = {}): (event: UserEvent) => void {
     const host = useContext(WidgetGestureHostContext);
 
     return useCallback(
         (event: UserEvent) => {
             if (host !== null) {
-                beginWidgetCallbackGesture(event, host.frame, host.options);
+                beginWidgetCallbackGesture(
+                    event,
+                    host.frame,
+                    host.options,
+                    close,
+                );
             }
         },
-        [host],
+        [host, close],
     );
 }
 

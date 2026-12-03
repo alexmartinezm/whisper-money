@@ -12,9 +12,16 @@ import {
     PopoverContent as AppPopoverContent,
     PopoverTrigger as AppPopoverTrigger,
 } from '@/components/ui/popover';
-import { type ComponentType, type ReactNode } from 'react';
+import {
+    type ComponentType,
+    createContext,
+    type ReactNode,
+    type RefObject,
+    useContext,
+    useRef,
+} from 'react';
 import { useWidgetCallback } from './callbacks';
-import { endWidgetGesture } from './gesture';
+import { endWidgetGesture, type WidgetOverlayKind } from './gesture';
 import { useUserOpenable } from './overlay-open';
 import { BUTTON_SIZES, BUTTON_VARIANTS } from './primitives';
 import { booleanOf, classNameOf, oneOf, stringOf } from './props';
@@ -44,28 +51,45 @@ type Root = ComponentType<{
 }>;
 
 /**
+ * Set by a menu's item as the user picks it, so the close that follows is
+ * known for what it is: it stops the widget's menus only, and "See more" may
+ * still open a Dialog.
+ */
+const MenuPickContext = createContext<RefObject<boolean> | null>(null);
+
+/**
  * Opened and closed by the user unless the widget passes `open`; then
  * `onOpenChange(open)`. Like a Dialog, a widget's `open` only opens it inside
- * a user action on the widget, and the user can always close it (see
- * overlay-open.ts).
+ * a user action on the widget, and the user can always close it; once closed,
+ * nothing of the widget opens until the user's next action on it, except
+ * that an item picked only stops menus (see overlay-open.ts).
  */
-function overlayRoot(Component: Root, displayName: string) {
+function overlayRoot(
+    Component: Root,
+    displayName: string,
+    kind: WidgetOverlayKind,
+) {
     const OverlayRoot = ({ open, onOpenChange, children }: RootProps) => {
         const call = useWidgetCallback();
-        const isOpen = useUserOpenable(booleanOf(open));
+        const isOpen = useUserOpenable(booleanOf(open), kind);
+        const picked = useRef(false);
 
         return (
-            <Component
-                open={isOpen.shown}
-                onOpenChange={(next) => {
-                    const value = next === true;
+            <MenuPickContext.Provider value={picked}>
+                <Component
+                    open={isOpen.shown}
+                    onOpenChange={(next) => {
+                        const value = next === true;
+                        const pick = picked.current;
 
-                    isOpen.changed(value);
-                    call(onOpenChange, value);
-                }}
-            >
-                {children}
-            </Component>
+                        picked.current = false;
+                        isOpen.changed(value, pick ? 'menus' : 'all');
+                        call(onOpenChange, value);
+                    }}
+                >
+                    {children}
+                </Component>
+            </MenuPickContext.Provider>
         );
     };
 
@@ -123,7 +147,7 @@ const ITEM_VARIANTS = ['default', 'destructive'] as const;
 const POPOVER_SIZES = ['md', 'sm', 'lg'] as const;
 const SIDES = ['bottom', 'top', 'left', 'right'] as const;
 
-export const Popover = overlayRoot(AppPopover, 'Popover');
+export const Popover = overlayRoot(AppPopover, 'Popover', 'overlay');
 export const PopoverTrigger = overlayTrigger(
     AppPopoverTrigger,
     'PopoverTrigger',
@@ -168,7 +192,11 @@ export function PopoverContent({
     );
 }
 
-export const DropdownMenu = overlayRoot(AppDropdownMenu, 'DropdownMenu');
+export const DropdownMenu = overlayRoot(
+    AppDropdownMenu,
+    'DropdownMenu',
+    'menu',
+);
 export const DropdownMenuTrigger = overlayTrigger(
     AppDropdownMenuTrigger,
     'DropdownMenuTrigger',
@@ -204,7 +232,7 @@ export function DropdownMenuContent({
                 side={oneOf(side, SIDES)}
                 onCloseAutoFocus={keepFocusInOpenDialog}
             >
-                <WidgetScope as="contents">{children}</WidgetScope>
+                <WidgetScope as="menu">{children}</WidgetScope>
             </AppDropdownMenuContent>
         </PortalBoundary>
     );
@@ -215,7 +243,8 @@ export function DropdownMenuContent({
  * click (or Enter) that picks it, so `wm.open` and `wm.download` work there.
  * The gesture ends right after it: Radix picks the item inside a `flushSync`,
  * which makes React run every widget's pending effects as soon as `onSelect`
- * returns, still inside the click (see gesture.ts).
+ * returns, still inside the click (see gesture.ts). The menu's close that
+ * follows the pick stops only the widget's menus.
  */
 export function DropdownMenuItem({
     onSelect,
@@ -231,6 +260,7 @@ export function DropdownMenuItem({
     children?: ReactNode;
 }) {
     const call = useWidgetCallback();
+    const picked = useContext(MenuPickContext);
 
     return (
         <AppDropdownMenuItem
@@ -238,6 +268,10 @@ export function DropdownMenuItem({
             disabled={disabled === true}
             className={classNameOf(className)}
             onSelect={() => {
+                if (picked !== null) {
+                    picked.current = true;
+                }
+
                 try {
                     call(onSelect);
                 } finally {

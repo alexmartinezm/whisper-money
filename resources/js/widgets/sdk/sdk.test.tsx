@@ -84,6 +84,8 @@ describe('the SDK module', () => {
             'currentWidgetGesture',
             'noteWidgetActivation',
             'widgetActivationIsActive',
+            'noteWidgetAction',
+            'revokeWidgetActivation',
             'runWidgetCallback',
             'createWidgetFrameToken',
             'nativeEventOf',

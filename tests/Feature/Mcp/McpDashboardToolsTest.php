@@ -289,7 +289,7 @@ describe('widget reference', function () {
         $props = array_values(array_diff(array_keys($components['Dialog']), ['key']));
         $rules = implode("\n", $json['rules']);
 
-        expect($rules)->toContain('<Dialog>', 'never an event', 'component_docs.Dialog', 'only opens from a user action', 'never autofilled')
+        expect($rules)->toContain('<Dialog>', 'never an event', 'component_docs.Dialog', 'only opens from a user action', 'never autofilled', 'until the user\'s next action on the widget', '"Custom widget" badge')
             ->and(array_keys($docs['props']))->toEqualCanonicalizing($props)
             ->and($components['Input']['onCommit'])->toBe('callback')
             ->and($components['Input']['type'])->toBe('inputType')
