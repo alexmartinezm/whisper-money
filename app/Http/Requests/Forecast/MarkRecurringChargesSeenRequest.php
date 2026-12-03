@@ -2,14 +2,19 @@
 
 namespace App\Http\Requests\Forecast;
 
+use App\Services\Forecast\Data\RecurringCharge;
+use App\Services\Forecast\RecurringCharges;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
  * The recurring charges the panel showed as new when the user opened it, by
- * their keys (see RecurringCharge::$key). The keys are not looked up among
- * the user's charges: a seen key only ever touches the user's own rows in
- * their space, so one that names no charge of theirs changes nothing they
- * see, and the detector does not run again for it.
+ * their keys (see RecurringCharge::$key). Sync adaptation: upstream stores
+ * any key without looking it up; here the keys are looked up among the
+ * charges the user pays now in their active space, worked out again as
+ * RecurringChargeRequest does, and a key of someone else's charge, of
+ * another space's or of one nobody pays is dropped in silence. The response
+ * is the same either way, so it never tells which keys name a charge, and
+ * nothing is stored under a key that is not the user's.
  */
 class MarkRecurringChargesSeenRequest extends FormRequest
 {
@@ -33,10 +38,18 @@ class MarkRecurringChargesSeenRequest extends FormRequest
     }
 
     /**
+     * The keys sent that name one of the user's charges in their active
+     * space, in the order they came.
+     *
      * @return list<string>
      */
     public function keys(): array
     {
-        return array_values($this->validated('keys'));
+        $own = array_map(
+            fn (RecurringCharge $charge): string => $charge->key,
+            app(RecurringCharges::class)->for($this->user(), $this->user()->activeSpace()->id),
+        );
+
+        return array_values(array_intersect($this->validated('keys'), $own));
     }
 }

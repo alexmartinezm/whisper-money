@@ -18,6 +18,7 @@ use App\Models\ForecastItemVersion;
 use App\Models\ForecastMatch;
 use App\Models\ForecastRecurringDrop;
 use App\Models\ForecastRecurringKind;
+use App\Models\ForecastRecurringView;
 use App\Models\ForecastReviewCompletion;
 use App\Models\ForecastSnapshot;
 use App\Models\Space;
@@ -102,6 +103,7 @@ function forecastAuthzWrites(): array
         'drops' => ForecastRecurringDrop::query()->orderBy('id')->get(['id', 'reduction'])->toArray(),
         'kept' => ForecastDismissal::query()->where('kind', ForecastSuggestionKind::Kept)->orderBy('id')->pluck('id')->all(),
         'kinds' => ForecastRecurringKind::query()->orderBy('id')->get(['id', 'kind'])->toArray(),
+        'views' => ForecastRecurringView::query()->orderBy('id')->get(['id', 'charge_key', 'seen_at'])->toArray(),
     ];
 }
 
@@ -469,4 +471,75 @@ it('moves a charge of the user\'s own between kinds with the same request', func
         ->user_id->toBe($this->user->id)
         ->space_id->toBe($this->user->activeSpace()->id)
         ->charge_key->toBe($key);
+});
+
+/*
+ * Opening the panel marks the charges it showed as seen, by their keys in
+ * the body (upstream #1460). Upstream stores any key under the user and
+ * their space without looking it up; here a key is looked up among the
+ * charges the user pays in their active space (sync adaptation), so one of
+ * someone else's, of another space or one nobody pays is dropped: the
+ * response is the same as for one of the user's own, and nothing is stored.
+ */
+
+/**
+ * Marks `$keys` seen from the Transactions page, as the panel does, and
+ * returns the response's status and where it sends the user back to.
+ *
+ * @param  list<string>  $keys
+ * @return array{int, string|null}
+ */
+function forecastAuthzMarkSeen(User $user, array $keys): array
+{
+    $response = test()->actingAs($user)->from(route('transactions.index'))
+        ->post(route('forecast.recurring-charges.views.store'), ['keys' => $keys]);
+
+    return [$response->status(), $response->headers->get('Location')];
+}
+
+it('answers a key of someone else\'s charge, or of another space\'s, as one of the user\'s own, and stores nothing', function (string $whose) {
+    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
+    forecastAuthzCharge($this->rows['mine']);
+    $key = forecastAuthzCharge($this->rows[$whose]);
+    $before = forecastAuthzWrites();
+
+    expect(forecastAuthzMarkSeen($this->user, [$key]))->toBe([302, route('transactions.index')])
+        ->and(forecastAuthzWrites())->toBe($before)
+        ->and(ForecastRecurringView::query()->count())->toBe(0);
+})->with('foreign rows');
+
+it('answers a key nobody pays as one of the user\'s own, and stores nothing', function () {
+    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
+    forecastAuthzCharge($this->rows['mine']);
+    $before = forecastAuthzWrites();
+
+    expect(forecastAuthzMarkSeen($this->user, [sha1('nobody pays this')]))->toBe([302, route('transactions.index')])
+        ->and(forecastAuthzWrites())->toBe($before)
+        ->and(ForecastRecurringView::query()->count())->toBe(0);
+});
+
+it('marks a charge of the user\'s own as seen with the same request, under the user and their active space', function () {
+    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
+    $key = forecastAuthzCharge($this->rows['mine']);
+
+    expect(forecastAuthzMarkSeen($this->user, [$key]))->toBe([302, route('transactions.index')])
+        ->and(ForecastRecurringView::query()->sole())
+        ->user_id->toBe($this->user->id)
+        ->space_id->toBe($this->user->activeSpace()->id)
+        ->charge_key->toBe($key);
+});
+
+it('stores only the user\'s own keys out of a mix, once each, keeping the day each was first seen', function () {
+    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
+    $mine = forecastAuthzCharge($this->rows['mine']);
+    $foreign = [forecastAuthzCharge($this->rows['stranger']), forecastAuthzCharge($this->rows['elsewhere']), forecastAuthzCharge($this->rows['member']), sha1('nobody pays this')];
+
+    expect(forecastAuthzMarkSeen($this->user, [$foreign[0], $mine, ...array_slice($foreign, 1)]))->toBe([302, route('transactions.index')]);
+    $firstSeenAt = ForecastRecurringView::query()->sole()->seen_at;
+
+    $this->travel(1)->day();
+
+    expect(forecastAuthzMarkSeen($this->user, [$mine, ...$foreign]))->toBe([302, route('transactions.index')])
+        ->and(ForecastRecurringView::query()->pluck('charge_key')->all())->toBe([$mine])
+        ->and(ForecastRecurringView::query()->sole()->seen_at->equalTo($firstSeenAt))->toBeTrue();
 });

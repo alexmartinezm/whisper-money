@@ -287,7 +287,7 @@ it('marks the charges the panel showed as seen, in the user\'s space, once each'
 it('keeps one user\'s seen charges away from another\'s', function () {
     activateRecurringInTransactions($this->user);
     $charges = app(RecurringCharges::class)->for($this->user, $this->user->activeSpace()->id);
-    $other = User::factory()->onboarded()->paywallSeen()->subscribed()->create(['currency_code' => 'EUR']);
+    $other = User::factory()->onboarded()->subscribed()->create(['currency_code' => 'EUR', 'paywall_seen_at' => now()]);
     activateRecurringInTransactions($other);
     recurringChargesHistory($other);
 
