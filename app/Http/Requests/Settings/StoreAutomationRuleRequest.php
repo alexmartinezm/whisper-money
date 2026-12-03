@@ -45,6 +45,7 @@ class StoreAutomationRuleRequest extends FormRequest
             'action_note_iv' => ['nullable', 'string', 'required_with:action_note'],
             'action_label_ids' => ['nullable', 'array'],
             'action_label_ids.*' => [
+                'bail',
                 'required',
                 'string',
                 'uuid',

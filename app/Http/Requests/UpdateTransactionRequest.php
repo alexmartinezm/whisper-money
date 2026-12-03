@@ -29,7 +29,7 @@ class UpdateTransactionRequest extends FormRequest
             'creditor_name' => ['nullable', 'string', 'max:255'],
             'debtor_name' => ['nullable', 'string', 'max:255'],
             'label_ids' => ['nullable', 'array'],
-            'label_ids.*' => ['required', 'string', 'uuid', $this->userOwned('labels'), new AssignableLabel($this->labelsBeforeEdit(...))],
+            'label_ids.*' => ['bail', 'required', 'string', 'uuid', $this->userOwned('labels'), new AssignableLabel($this->labelsBeforeEdit(...))],
         ];
 
         // Amount, account and currency stay locked to the source data on

@@ -35,7 +35,7 @@ class StoreTransactionRequest extends FormRequest
             'debtor_name' => ['nullable', 'string', 'max:255'],
             'source' => ['required', Rule::enum(TransactionSource::class)],
             'label_ids' => ['nullable', 'array'],
-            'label_ids.*' => ['string', 'uuid', $this->userOwned('labels'), ...$this->assignableLabelRules()],
+            'label_ids.*' => ['bail', 'string', 'uuid', $this->userOwned('labels'), ...$this->assignableLabelRules()],
         ];
     }
 

@@ -80,6 +80,44 @@ function archivedLabelsApi(): array
     return apiV1Bearer(test()->user, ['api:read', 'api:write']);
 }
 
+/**
+ * A web write that adds $labelId to something of the test user's that does
+ * not carry it yet.
+ *
+ * @return array{0: string, 1: string, 2: array<string, mixed>, 3: string} the method, the uri, the payload and the field the label goes in
+ */
+function archivedLabelsWebWrite(string $endpoint, string $labelId): array
+{
+    $rule = [
+        'title' => 'Trips',
+        'priority' => 1,
+        'rules_json' => json_encode(['in' => ['hotel', ['var' => 'description']]]),
+        'action_label_ids' => [$labelId],
+    ];
+
+    return match ($endpoint) {
+        'transaction store' => ['POST', route('transactions.store'), [
+            'account_id' => test()->account->id,
+            'description' => 'Hotel',
+            'transaction_date' => '2026-11-10',
+            'amount' => -5000,
+            'currency_code' => 'EUR',
+            'source' => 'manually_created',
+            'label_ids' => [$labelId],
+        ], 'label_ids.0'],
+        'transaction update' => ['PATCH', route('transactions.update', archivedLabelsTransaction()), ['label_ids' => [$labelId]], 'label_ids.0'],
+        'bulk update' => ['PATCH', route('transactions.bulk-update'), [
+            'transaction_ids' => [archivedLabelsTransaction()->id],
+            'label_ids' => [$labelId],
+        ], 'label_ids.0'],
+        'rule store' => ['POST', route('automation-rules.store'), $rule, 'action_label_ids.0'],
+        'rule update' => ['PATCH', route('automation-rules.update', AutomationRule::factory()->create([
+            'user_id' => test()->user->id,
+            'action_category_id' => null,
+        ])), $rule, 'action_label_ids.0'],
+    };
+}
+
 describe('archiving a label', function () {
     it('archives and unarchives a label from the settings page', function () {
         Carbon::setTestNow('2026-11-17 10:00:00');
@@ -483,6 +521,32 @@ describe('automation rules', function () {
 
         expect($rule->fresh()->labels->pluck('id')->all())->toBe([$this->archived->id]);
     });
+});
+
+describe('the web forms, which check a label is the caller\'s before whether it is archived', function () {
+    it('refuses another user\'s archived label as not theirs, without naming it', function (string $endpoint) {
+        $foreign = Label::factory()->archived()->create([
+            'user_id' => User::factory()->create()->id,
+            'name' => 'Their secret trip',
+        ]);
+        [$method, $uri, $payload, $field] = archivedLabelsWebWrite($endpoint, $foreign->id);
+
+        $messages = actingAs($this->user)->json($method, $uri, $payload)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors([$field])
+            ->collect('errors')->flatten()->implode("\n");
+
+        expect($messages)->not->toContain('Their secret trip')
+            ->and($messages)->not->toContain('is archived');
+    })->with(['transaction store', 'transaction update', 'bulk update', 'rule store', 'rule update']);
+
+    it('still refuses the caller\'s own archived label by name', function (string $endpoint) {
+        [$method, $uri, $payload, $field] = archivedLabelsWebWrite($endpoint, $this->archived->id);
+
+        actingAs($this->user)->json($method, $uri, $payload)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors([$field => 'The label “Old trip” is archived']);
+    })->with(['transaction store', 'transaction update', 'bulk update', 'rule store', 'rule update']);
 });
 
 describe('budgets', function () {

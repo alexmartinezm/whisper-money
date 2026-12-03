@@ -60,7 +60,7 @@ class BulkUpdateTransactionsRequest extends FormRequest
             'notes' => ['nullable', 'string'],
             'notes_iv' => ['nullable', 'string', 'size:16'],
             'label_ids' => ['nullable', 'array'],
-            'label_ids.*' => ['required', 'string', 'uuid', $this->userOwned('labels'), new AssignableLabel($this->labelsOnEverySelectedRow(...))],
+            'label_ids.*' => ['bail', 'required', 'string', 'uuid', $this->userOwned('labels'), new AssignableLabel($this->labelsOnEverySelectedRow(...))],
             'remove_all_labels' => ['sometimes', 'accepted', 'prohibits:label_ids'],
         ];
     }
@@ -81,9 +81,9 @@ class BulkUpdateTransactionsRequest extends FormRequest
     }
 
     /**
-     * The rows the edit applies to: the explicit ids when the request carries
-     * any, otherwise everything matching the filters the user has on screen
-     * (an empty id list falls through to them). Always scoped to the caller.
+     * The rows the edit applies to: the explicit ids when the request sends
+     * them, otherwise everything matching the filters the user has on screen.
+     * Always scoped to the caller.
      *
      * @return Builder<Transaction>
      */
@@ -104,16 +104,18 @@ class BulkUpdateTransactionsRequest extends FormRequest
     /**
      * The labels every selected row already carries. The edit adds its labels
      * on top of each row's, so an archived label is only accepted when no row
-     * would gain it. A selection that failed its own rules selects nothing
-     * here: the request is refused for it anyway, and its filters may not
-     * even build a query.
+     * would gain it. A selection that failed its own rules, or a request
+     * naming neither ids nor filters (refused after the rules, in
+     * withValidator()), selects nothing here: the request is refused for it
+     * anyway, and its filters may not even build a query.
      *
      * @return list<string>
      */
     private function labelsOnEverySelectedRow(): array
     {
-        $selectionInvalid = collect($this->validator->errors()->keys())
-            ->contains(fn (string $key): bool => str_starts_with($key, 'transaction_ids') || str_starts_with($key, 'filters'));
+        $selectionInvalid = ! $this->hasAny(['transaction_ids', 'filters'])
+            || collect($this->validator->errors()->keys())
+                ->contains(fn (string $key): bool => str_starts_with($key, 'transaction_ids') || str_starts_with($key, 'filters'));
         $rowCount = $selectionInvalid ? 0 : $this->selection()->count();
 
         if ($rowCount === 0) {

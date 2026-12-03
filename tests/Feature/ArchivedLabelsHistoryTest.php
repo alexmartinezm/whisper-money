@@ -13,6 +13,7 @@ use App\Models\Label;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\BudgetTransactionService;
+use Illuminate\Support\Facades\DB;
 use Laravel\Mcp\Server\Testing\TestResponse;
 
 use function Pest\Laravel\actingAs;
@@ -260,6 +261,23 @@ describe('the bulk edit, which adds labels on top of each row\'s', function () {
         ])->assertUnprocessable()->assertJsonValidationErrors(['label_ids.0' => 'is archived']);
 
         expect($without->fresh()->labels)->toBeEmpty();
+    });
+
+    it('refuses an edit naming neither rows nor filters without reading the user\'s rows for its archived label', function () {
+        $without = archivedHistoryExpense(-1_000);
+        archivedHistoryArchive($this->trip);
+        DB::enableQueryLog();
+
+        actingAs($this->user)->patchJson(route('transactions.bulk-update'), [
+            'label_ids' => [$this->trip->id],
+        ])->assertUnprocessable()->assertJsonValidationErrors(['transaction_ids' => 'must name its transactions or its filters']);
+
+        $selectionQueries = collect(DB::getQueryLog())->pluck('query')->filter(
+            fn (string $query): bool => str_contains($query, 'label_transaction') || preg_match('/count\(\*\) as [`"]?aggregate[`"]? from [`"]?transactions/i', $query) === 1,
+        );
+
+        expect($selectionQueries->all())->toBe([])
+            ->and($without->fresh()->labels)->toBeEmpty();
     });
 
     it('accepts an archived label when every filtered row already carries it, and adds the rest', function () {
