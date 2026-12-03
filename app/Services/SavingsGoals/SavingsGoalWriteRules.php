@@ -108,7 +108,7 @@ class SavingsGoalWriteRules
             return null;
         }
 
-        $goal = $reader === null || $owner->user_id === $reader->id
+        $goal = $owner->isNameableTo($reader)
             ? "the running goal \"{$owner->name}\" ({$owner->id})"
             : 'a running goal';
 

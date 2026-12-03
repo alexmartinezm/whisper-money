@@ -3934,5 +3934,6 @@
     "about :amount a month": "unos :amount al mes",
     "Savings goal": "Objetivo de ahorro",
     "Your plan": "Tu plan",
-    "This account’s name is encrypted on your device, so a rule cannot match it. Pick another one, or leave contributions to be linked by hand.": "El nombre de esta cuenta está encriptado en tu dispositivo, así que una regla no puede reconocerla. Elige otra o vincula las aportaciones a mano."
+    "This account’s name is encrypted on your device, so a rule cannot match it. Pick another one, or leave contributions to be linked by hand.": "El nombre de esta cuenta está encriptado en tu dispositivo, así que una regla no puede reconocerla. Elige otra o vincula las aportaciones a mano.",
+    "This account already feeds another goal. Pick another one, or leave contributions to be linked by hand.": "Ya la usa otro objetivo. Elige otra cuenta o vincula las aportaciones a mano."
 }

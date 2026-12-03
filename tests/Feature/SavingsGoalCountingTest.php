@@ -5,9 +5,12 @@ use App\Models\Account;
 use App\Models\AccountBalance;
 use App\Models\AutomationRule;
 use App\Models\SavingsGoal;
+use App\Models\Space;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 
 function countingUser(): User
@@ -15,13 +18,17 @@ function countingUser(): User
     return User::factory()->create(['onboarded_at' => now(), 'currency_code' => 'USD']);
 }
 
-function countingAccount(User $user, AccountType $type = AccountType::Savings, ?int $balance = null): Account
+/**
+ * @param  array<string, mixed>  $attributes
+ */
+function countingAccount(User $user, AccountType $type = AccountType::Savings, ?int $balance = null, array $attributes = []): Account
 {
     $account = Account::factory()->create([
         'user_id' => $user->id,
         'type' => $type,
         'name' => 'High-yield savings',
         'currency_code' => 'USD',
+        ...$attributes,
     ]);
 
     if ($balance !== null) {
@@ -45,6 +52,52 @@ function createOneOffGoal(User $user, array $attributes = []): SavingsGoal
     ])->assertRedirect()->assertSessionHasNoErrors();
 
     return SavingsGoal::query()->where('user_id', $user->id)->where('name', $attributes['name'] ?? 'Holiday')->firstOrFail();
+}
+
+/**
+ * A space $owner shares with $member, the one both are working in.
+ */
+function countingSharedSpace(User $member, User $owner): Space
+{
+    $space = Space::factory()->create(['owner_id' => $owner->id, 'personal' => false]);
+    $space->members()->attach($member->id, ['id' => (string) Str::uuid(), 'role' => 'member']);
+
+    foreach ([$member, $owner] as $user) {
+        $user->forceFill(['current_space_id' => $space->id])->save();
+    }
+
+    return $space;
+}
+
+/**
+ * What $member is answered, as JSON, by every form that takes the account a
+ * goal counts from, given $accountId: a new one-off goal, a new monthly goal,
+ * and how one of their goals counts.
+ *
+ * @return array<string, TestResponse>
+ */
+function autoTagAccountAnswers(User $member, string $accountId): array
+{
+    $goal = createOneOffGoal($member, ['name' => 'Decided later']);
+
+    return [
+        'one-off goal' => test()->actingAs($member)->postJson('/savings-goals', [
+            'name' => 'Car',
+            'target_amount' => 100000,
+            'auto_tag_account_id' => $accountId,
+        ]),
+        'monthly goal' => test()->actingAs($member)->postJson('/savings-goals', [
+            'name' => 'Emergency fund',
+            'kind' => 'monthly',
+            'monthly_target_type' => 'amount',
+            'monthly_target_amount' => 30000,
+            'auto_tag' => true,
+            'auto_tag_account_id' => $accountId,
+        ]),
+        'how a goal counts' => test()->actingAs($member)->putJson("/savings-goals/{$goal->id}/counting", [
+            'auto_tag_account_id' => $accountId,
+        ]),
+    ];
 }
 
 beforeEach(fn () => $this->travelTo(Carbon::parse('2026-11-30 12:00:00')));
@@ -323,3 +376,46 @@ test('the balance counted as saved is the one of the owner\'s today, on either s
     // 23:30 on 29 November in Los Angeles, 30 November in UTC.
     'west of UTC, just before the owner\'s midnight' => ['America/Los_Angeles', '2026-11-30 07:30:00', 120000],
 ]);
+
+test('another member\'s account is refused without naming the goal it feeds', function () {
+    $member = countingUser();
+    $owner = countingUser();
+    $space = countingSharedSpace($member, $owner);
+    $theirs = countingAccount($owner, attributes: ['space_id' => $space->id]);
+    SavingsGoal::factory()->create(['user_id' => $owner->id, 'space_id' => $space->id, 'name' => 'Secret surgery', 'auto_tag_account_id' => $theirs->id]);
+
+    foreach (autoTagAccountAnswers($member, $theirs->id) as $form => $response) {
+        $response->assertUnprocessable();
+
+        expect($response->json('errors.auto_tag_account_id'))->toBe(['Pick one of your savings accounts.'], $form)
+            ->and($response->getContent())->not->toContain('Secret surgery');
+    }
+});
+
+test('the member\'s own account another member\'s goal feeds is refused without naming that goal', function () {
+    $member = countingUser();
+    $owner = countingUser();
+    $space = countingSharedSpace($member, $owner);
+    $mine = countingAccount($member, attributes: ['space_id' => $space->id]);
+    // MCP tools are space-wide: an agent can point the owner's goal at it.
+    SavingsGoal::factory()->create(['user_id' => $owner->id, 'space_id' => $space->id, 'name' => 'Secret surgery', 'auto_tag_account_id' => $mine->id]);
+
+    foreach (autoTagAccountAnswers($member, $mine->id) as $form => $response) {
+        $response->assertUnprocessable();
+
+        expect($response->json('errors.auto_tag_account_id'))->toBe(['This account already feeds another goal. Pick another one, or leave contributions to be linked by hand.'], $form)
+            ->and($response->getContent())->not->toContain('Secret surgery');
+    }
+});
+
+test('the goal of your own that already feeds an account is named', function () {
+    $user = countingUser();
+    $savings = countingAccount($user);
+    createOneOffGoal($user, ['auto_tag_account_id' => $savings->id]);
+
+    foreach (autoTagAccountAnswers($user, $savings->id) as $form => $response) {
+        $response->assertUnprocessable();
+
+        expect($response->json('errors.auto_tag_account_id'))->toBe(['This account already feeds “Holiday”. Pick another one, or leave contributions to be linked by hand.'], $form);
+    }
+});

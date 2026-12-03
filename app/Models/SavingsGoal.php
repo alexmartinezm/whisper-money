@@ -213,6 +213,17 @@ class SavingsGoal extends Model
             ->first();
     }
 
+    /**
+     * Whether a message $reader sees may name this goal. A goal is its
+     * owner's alone, even in a shared space, so a refusal read by another
+     * member only says that some goal exists. Null for a surface that already
+     * shows the whole space.
+     */
+    public function isNameableTo(?User $reader): bool
+    {
+        return $reader === null || $this->user_id === $reader->id;
+    }
+
     /** @return BelongsTo<Account, $this> */
     public function autoTagAccount(): BelongsTo
     {
