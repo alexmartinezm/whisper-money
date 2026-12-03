@@ -34,6 +34,9 @@ vi.mock('@/lib/forecast/edits', () => ({
 
 vi.mock('@/hooks/use-locale', () => ({ useLocale: () => 'en' }));
 
+// The sheet picks its side from the viewport (#1419): the desktop one here.
+vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));
+
 vi.mock('@/hooks/use-format-amount', () => ({
     useFormatAmount: () => ({
         formatAmount: (amount: number) => `€${amount / 100}`,
