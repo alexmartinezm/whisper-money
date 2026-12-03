@@ -15,7 +15,6 @@ import {
     home,
     line,
     MONTHS,
-    projected,
 } from './forecast.fixture';
 import ForecastPage from './index';
 
@@ -1185,5 +1184,71 @@ describe('the forecast page on a phone', () => {
         expect(within(home).getByText('Cleaning')).toBeInTheDocument();
         expect(within(home).getAllByText('Savings')).toHaveLength(2);
         expect(group('transfers')).toHaveTextContent('← Checking');
+    });
+
+    it('labels an account still encrypted on the device and a line with no name (sync adaptation)', () => {
+        const base = forecast();
+        renderPage(
+            forecast({
+                accounts: base.accounts.map((account) =>
+                    account.id === 'checking'
+                        ? { ...account, name: '' }
+                        : account,
+                ),
+                plan: {
+                    ...base.plan,
+                    expenses: [
+                        {
+                            ...home,
+                            items: home.items.map((item) =>
+                                item.id === 'insurance'
+                                    ? { ...item, name: '' }
+                                    : item,
+                            ),
+                        },
+                    ],
+                    transfers: [
+                        line({
+                            id: 'to-savings',
+                            name: '',
+                            kind: 'transfer',
+                            direction: 'out',
+                            counterpartyName: null,
+                            amounts: { '2027-04': -50000 },
+                        }),
+                    ],
+                },
+            }),
+        );
+
+        expect(
+            within(screen.getByLabelText('Account')).getByRole('option', {
+                name: 'Encrypted account · ⚠',
+            }),
+        ).toBeInTheDocument();
+        expect(
+            within(group('group:expenses:home')).getByText('Unnamed line'),
+        ).toBeInTheDocument();
+        expect(group('transfers')).toHaveTextContent('→ Unnamed line');
+    });
+
+    it('labels an account still encrypted on the device in the "All accounts" month (sync adaptation)', () => {
+        const base = allForecast();
+        renderPage(
+            allForecast({
+                accounts: base.accounts.map((account) =>
+                    account.id === 'savings'
+                        ? { ...account, name: '' }
+                        : account,
+                ),
+            }),
+        );
+
+        fireEvent.click(chip('2026-12'));
+        const home = group('group:expenses:home');
+        fireEvent.click(within(home).getByRole('button', { name: /Home/ }));
+
+        expect(within(home).getAllByText('Encrypted account')).toHaveLength(2);
+        expect(within(home).queryByText('Savings')).toBeNull();
     });
 });

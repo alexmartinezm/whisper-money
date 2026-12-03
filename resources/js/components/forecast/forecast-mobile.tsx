@@ -20,7 +20,7 @@ import {
 import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
 import { shortAccountCount } from '@/lib/forecast/all-accounts';
-import { isShort, monthWithYear } from '@/lib/forecast/format';
+import { accountLabel, isShort, monthWithYear } from '@/lib/forecast/format';
 import {
     accountMonthGroups,
     allMonthGroups,
@@ -91,8 +91,8 @@ function MobileControls({
                 {forecast.accounts.map((account) => (
                     <option key={account.id} value={account.id}>
                         {account.hasAlert
-                            ? `${account.name} · ⚠`
-                            : account.name}
+                            ? `${accountLabel(account.name)} · ⚠`
+                            : accountLabel(account.name)}
                     </option>
                 ))}
             </select>

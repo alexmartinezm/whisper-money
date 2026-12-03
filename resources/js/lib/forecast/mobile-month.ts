@@ -1,6 +1,6 @@
 import { type ForecastEditTarget } from '@/components/forecast/forecast-editor';
 import { accountEstimateGroup } from '@/lib/forecast/all-accounts';
-import { dayOf } from '@/lib/forecast/format';
+import { accountLabel, dayOf, lineLabel } from '@/lib/forecast/format';
 import { groupId } from '@/lib/forecast/plan-rows';
 import {
     type ForecastAllData,
@@ -91,7 +91,7 @@ function currentStatus(
 function lineEntries(
     lines: ForecastLine[],
     scope: Scope,
-    nameOf: (line: ForecastLine) => string = (line) => line.name,
+    nameOf: (line: ForecastLine) => string = (line) => lineLabel(line.name),
 ): MobileMonthEntry[] {
     return lines.flatMap((line) => {
         const planned = line.amounts[scope.column.month];
@@ -214,7 +214,7 @@ function incomeHint(entries: MobileMonthEntry[]): string {
 function transferName(line: ForecastLine): string {
     const arrow = line.direction === 'in' ? '←' : '→';
 
-    return `${arrow} ${line.counterpartyName ?? line.name}`;
+    return `${arrow} ${line.counterpartyName ?? lineLabel(line.name)}`;
 }
 
 function present<T>(value: T | null): value is T {
@@ -345,13 +345,19 @@ export function allMonthGroups(
     );
     const currencyOf = (id: string) =>
         accounts.get(id)?.currencyCode ?? forecast.currencyCode;
+    // A name still encrypted on the device reads with its label (sync adaptation).
+    const accountNameOf = (id: string) => {
+        const account = accounts.get(id);
+
+        return account === undefined ? undefined : accountLabel(account.name);
+    };
 
     return buildMonthGroups<ForecastAllGroup>({
         plan: forecast.plan,
         scope: {
             column,
             currencyOf,
-            accountNameOf: (id) => accounts.get(id)?.name,
+            accountNameOf,
         },
         currencyCode: forecast.currencyCode,
         estimatesOf: (group) =>
@@ -361,7 +367,7 @@ export function allMonthGroups(
                 group: accountEstimateGroup(group, estimate),
                 currencyCode: currencyOf(estimate.accountId),
                 accountId: estimate.accountId,
-                accountName: accounts.get(estimate.accountId)?.name,
+                accountName: accountNameOf(estimate.accountId),
             })),
         totalOf: (group, entries) => group.totals[column.month] ?? sum(entries),
         transfersTotal: () => forecast.plan.transferEffect[column.month] ?? 0,
