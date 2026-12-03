@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Concerns;
 
 use App\Enums\AccountType;
+use App\Models\Account;
 use App\Models\SavingsGoal;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
@@ -37,6 +38,14 @@ trait ValidatesAutoTagAccount
 
                 if ($owner !== null) {
                     $fail(__('This account already feeds “:goal”. Pick another one, or leave contributions to be linked by hand.', ['goal' => $owner->name]));
+                }
+            },
+            // A rule reads the account's name in the clear: built from a name
+            // still encrypted on the device it would store ciphertext and
+            // never match.
+            function (string $attribute, mixed $value, Closure $fail): void {
+                if (is_string($value) && Account::query()->whereKey($value)->whereNotNull('name_iv')->exists()) {
+                    $fail(__('This account’s name is encrypted on your device, so a rule cannot match it. Pick another one, or leave contributions to be linked by hand.'));
                 }
             },
         ];

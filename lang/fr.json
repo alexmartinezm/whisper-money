@@ -2979,5 +2979,6 @@
     "Your plan to reach :amount, and what you have saved": "Votre plan pour atteindre :amount, et ce que vous avez épargné",
     "about :amount a month": "environ :amount par mois",
     "Savings goal": "Objectif d'épargne",
-    "Your plan": "Votre plan"
+    "Your plan": "Votre plan",
+    "This account’s name is encrypted on your device, so a rule cannot match it. Pick another one, or leave contributions to be linked by hand.": "Le nom de ce compte est chiffré sur votre appareil, une règle ne peut donc pas le reconnaître. Choisissez-en un autre ou liez les contributions à la main."
 }

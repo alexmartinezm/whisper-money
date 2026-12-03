@@ -284,3 +284,24 @@ test('a goal with money added on pace during its first month reads on track', fu
     expect($stats['status'])->toBe('on_track')
         ->and($stats['first_check'])->toBe('2026-11-30');
 });
+
+test('an account whose name is still encrypted on the device cannot be counted from, so no rule stores its ciphertext', function () {
+    $user = countingUser();
+    $savings = countingAccount($user);
+    $savings->forceFill(['name' => 'c2VjcmV0', 'name_iv' => 'aXZpdml2aXZpdml2', 'encrypted' => true])->save();
+    $goal = createOneOffGoal($user);
+
+    $this->actingAs($user)->post('/savings-goals', [
+        'name' => 'Car',
+        'target_amount' => 100000,
+        'auto_tag_account_id' => $savings->id,
+    ])->assertSessionHasErrors('auto_tag_account_id');
+
+    $this->actingAs($user)->put("/savings-goals/{$goal->id}/counting", [
+        'auto_tag_account_id' => $savings->id,
+    ])->assertSessionHasErrors('auto_tag_account_id');
+
+    expect($goal->fresh()->auto_tag_account_id)->toBeNull()
+        ->and(SavingsGoal::query()->where('user_id', $user->id)->count())->toBe(1)
+        ->and(AutomationRule::query()->where('user_id', $user->id)->exists())->toBeFalse();
+});
