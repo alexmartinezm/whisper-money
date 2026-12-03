@@ -2,6 +2,9 @@
 
 use App\Features\Forecast;
 use App\Models\Account;
+use App\Models\AccountBalance;
+use App\Models\Budget;
+use App\Models\Category;
 use App\Models\ForecastAccountSetting;
 use App\Models\ForecastAlert;
 use App\Models\ForecastDismissal;
@@ -12,10 +15,10 @@ use App\Models\ForecastItemOverride;
 use App\Models\ForecastItemVersion;
 use App\Models\ForecastMatch;
 use App\Models\ForecastSnapshot;
+use App\Models\RecurringSeries;
 use App\Models\Space;
 use App\Models\Transaction;
 use App\Models\User;
-use App\Notifications\ForecastAlertRaised;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -25,14 +28,14 @@ use Laravel\Pennant\Feature;
 beforeEach(function () {
     $this->travelTo('2026-11-26 12:00:00');
 
-    $this->user = User::factory()->onboarded()->paywallSeen()->create(['currency_code' => 'EUR']);
+    $this->user = User::factory()->onboarded()->create(['currency_code' => 'EUR', 'paywall_seen_at' => now()]);
     Feature::for($this->user)->activate(Forecast::class);
     $this->spaceId = $this->user->activeSpace()->id;
 });
 
 /**
- * One row of every forecast table for `$user` in `$spaceId`, a bell row for
- * its alert, and the alert it names.
+ * One row of every forecast table for `$user` in `$spaceId`, and the alert
+ * among them. This fork has no bell, so no notification row (sync adaptation).
  */
 function seedForecastRows(User $user, string $spaceId): ForecastAlert
 {
@@ -52,10 +55,8 @@ function seedForecastRows(User $user, string $spaceId): ForecastAlert
     ForecastDismissal::factory()->create(['user_id' => $user->id, 'space_id' => $spaceId]);
     ForecastSnapshot::factory()->create(['user_id' => $user->id, 'space_id' => $spaceId]);
     ForecastAccountSetting::factory()->create(['account_id' => $account->id, 'minimum_balance' => 10_000]);
-    $alert = ForecastAlert::factory()->create(['user_id' => $user->id, 'space_id' => $spaceId, 'account_id' => $account->id]);
-    $user->notify(new ForecastAlertRaised('2026-12', sha1($alert->id), [$alert->id]));
 
-    return $alert;
+    return ForecastAlert::factory()->create(['user_id' => $user->id, 'space_id' => $spaceId, 'account_id' => $account->id]);
 }
 
 /**
@@ -80,9 +81,7 @@ function forecastRowCounts(User $user, string $spaceId): array
         'dismissals' => ForecastDismissal::query()->where('user_id', $user->id)->where('space_id', $spaceId)->count(),
         'snapshots' => ForecastSnapshot::query()->where('user_id', $user->id)->where('space_id', $spaceId)->count(),
         'settings' => ForecastAccountSetting::query()->whereIn('account_id', $accounts)->count(),
-        'alerts' => (clone $alerts)->count(),
-        'notifications' => $user->notifications()->where('type', ForecastAlertRaised::class)
-            ->get()->filter(fn ($notification): bool => array_intersect($notification->data['alerts'] ?? [], (clone $alerts)->pluck('id')->all()) !== [])->count(),
+        'alerts' => $alerts->count(),
     ];
 }
 
@@ -91,7 +90,7 @@ function forecastRowCounts(User $user, string $spaceId): array
  */
 function fullForecast(): array
 {
-    return ['items' => 3, 'versions' => 2, 'overrides' => 1, 'matches' => 1, 'excluded' => 1, 'adjustments' => 1, 'dismissals' => 1, 'snapshots' => 1, 'settings' => 1, 'alerts' => 1, 'notifications' => 1];
+    return ['items' => 3, 'versions' => 2, 'overrides' => 1, 'matches' => 1, 'excluded' => 1, 'adjustments' => 1, 'dismissals' => 1, 'snapshots' => 1, 'settings' => 1, 'alerts' => 1];
 }
 
 it('deletes every forecast row of the user in the space they are in', function () {
@@ -101,8 +100,7 @@ it('deletes every forecast row of the user in the space they are in', function (
     $this->actingAs($this->user)->post(route('forecast.start-over'))->assertRedirect(route('forecast.index'));
 
     expect(forecastRowCounts($this->user, $this->spaceId))->each->toBe(0)
-        ->and(ForecastItem::withTrashed()->count())->toBe(0)
-        ->and($this->user->notifications()->count())->toBe(0);
+        ->and(ForecastItem::withTrashed()->count())->toBe(0);
 });
 
 it('leaves no row behind in any forecast table', function () {
@@ -117,14 +115,41 @@ it('leaves no row behind in any forecast table', function () {
     $tables->each(fn (string $table) => expect(DB::table($table)->count())->toBe(0, "{$table} kept rows"));
 });
 
-it('deletes a bell row whose alerts are gone, when none was in another space', function () {
-    $otherSpace = Space::factory()->create(['owner_id' => $this->user->id]);
-    seedForecastRows($this->user, $otherSpace->id);
-    $this->user->notify(new ForecastAlertRaised('2026-12', 'gone', ['an-alert-deleted-long-ago']));
+/**
+ * Every row of every table outside the forecast, by table, so "nothing else
+ * changed" is one comparison.
+ *
+ * @return array<string, string>
+ */
+function startOverOutsideForecast(): array
+{
+    return collect(Schema::getTableListing(schemaQualified: false))
+        ->reject(fn (string $table): bool => str_starts_with($table, 'forecast_'))
+        ->mapWithKeys(fn (string $table): array => [$table => DB::table($table)->get()->toJson()])
+        ->all();
+}
 
-    $this->actingAs($this->user)->post(route('forecast.start-over'))->assertRedirect();
+it('changes nothing outside the forecast: transactions, accounts, budgets, categories, recurring series (sync adaptation)', function () {
+    // Any signed-in request stores the user's flags and their last activity:
+    // one first, so the comparison below sees only what starting over does.
+    $this->actingAs($this->user)->get(route('dashboard'))->assertOk();
+    $alert = seedForecastRows($this->user, $this->spaceId);
+    $account = Account::query()->findOrFail($alert->account_id);
+    $category = Category::factory()->create(['user_id' => $this->user->id, 'space_id' => $this->spaceId]);
+    AccountBalance::factory()->create(['account_id' => $account->id, 'balance_date' => '2026-11-20', 'balance' => 100000]);
+    Transaction::factory()->create(['user_id' => $this->user->id, 'account_id' => $account->id, 'category_id' => $category->id]);
+    Budget::factory()->create(['user_id' => $this->user->id, 'space_id' => $this->spaceId]);
+    RecurringSeries::factory()->create(['user_id' => $this->user->id, 'space_id' => $this->spaceId, 'account_id' => $account->id]);
+    $before = startOverOutsideForecast();
 
-    expect($this->user->notifications()->where('data->signature', 'gone')->exists())->toBeFalse();
+    foreach (['transactions', 'accounts', 'account_balances', 'categories', 'budgets', 'recurring_series'] as $table) {
+        expect(DB::table($table)->count())->toBeGreaterThan(0, "{$table} is empty, so the check below would be vacuous");
+    }
+
+    $this->actingAs($this->user)->post(route('forecast.start-over'))->assertRedirect(route('forecast.index'));
+
+    expect(forecastRowCounts($this->user, $this->spaceId))->each->toBe(0)
+        ->and(startOverOutsideForecast())->toBe($before);
 });
 
 it('keeps the forecast of another member of the same space', function () {
@@ -147,36 +172,6 @@ it('keeps the user\'s forecast in their other spaces', function () {
 
     expect(forecastRowCounts($this->user, $otherSpace->id))->toBe(fullForecast())
         ->and(forecastRowCounts($this->user, $this->spaceId))->each->toBe(0);
-});
-
-it('keeps a bell row that names no alert while the user has alerts in another space', function () {
-    $otherSpace = Space::factory()->create(['owner_id' => $this->user->id]);
-    seedForecastRows($this->user, $otherSpace->id);
-    $this->user->notify(new ForecastAlertRaised('2026-12', 'legacy', []));
-
-    $this->actingAs($this->user)->post(route('forecast.start-over'))->assertRedirect();
-
-    expect($this->user->notifications()->where('data->signature', 'legacy')->exists())->toBeTrue();
-});
-
-it('deletes a bell row that names no alert when every alert was in this space', function () {
-    seedForecastRows($this->user, $this->spaceId);
-    $this->user->notify(new ForecastAlertRaised('2026-12', 'legacy', []));
-
-    $this->actingAs($this->user)->post(route('forecast.start-over'))->assertRedirect();
-
-    expect($this->user->notifications()->count())->toBe(0);
-});
-
-it('keeps a bell row that also names an alert of another space', function () {
-    $otherSpace = Space::factory()->create(['owner_id' => $this->user->id]);
-    $elsewhere = seedForecastRows($this->user, $otherSpace->id);
-    $here = seedForecastRows($this->user, $this->spaceId);
-    $this->user->notify(new ForecastAlertRaised('2026-12', 'both', [$here->id, $elsewhere->id]));
-
-    $this->actingAs($this->user)->post(route('forecast.start-over'))->assertRedirect();
-
-    expect($this->user->notifications()->where('data->signature', 'both')->exists())->toBeTrue();
 });
 
 it('forgets the count of suggestions waiting for an answer', function () {

@@ -15,8 +15,6 @@ use App\Models\ForecastMatch;
 use App\Models\ForecastSnapshot;
 use App\Models\Transaction;
 use App\Models\User;
-use App\Notifications\ForecastAlertRaised;
-use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -26,10 +24,8 @@ use Illuminate\Support\Facades\DB;
  * (lines are force-deleted, with their versions, overrides and matches):
  * another member of a shared space, or the user's other spaces, keep theirs.
  *
- * A bell row about a short month names the alerts it was rung for. It goes
- * unless one of them is in another of the user's spaces. A row from before
- * rows named their alerts goes only when the user has no alert in another
- * space, since it cannot tell which space it was about.
+ * This fork has no bell for forecast alerts, so there is no notification
+ * row to take away with them (sync adaptation).
  */
 class ForecastStartOver
 {
@@ -39,7 +35,6 @@ class ForecastStartOver
     {
         DB::transaction(function () use ($user, $spaceId): void {
             $this->deleteLines($user, $spaceId);
-            $this->deleteAlerts($user, $spaceId);
 
             ForecastExcludedTransaction::query()
                 ->whereIn('transaction_id', Transaction::withTrashed()->select('id')->where('user_id', $user->id)->where('space_id', $spaceId))
@@ -48,7 +43,7 @@ class ForecastStartOver
                 ->whereIn('account_id', Account::withTrashed()->select('id')->where('user_id', $user->id)->where('space_id', $spaceId))
                 ->delete();
 
-            foreach ([ForecastEstimateAdjustment::class, ForecastDismissal::class, ForecastSnapshot::class] as $model) {
+            foreach ([ForecastEstimateAdjustment::class, ForecastDismissal::class, ForecastSnapshot::class, ForecastAlert::class] as $model) {
                 $model::query()->where('user_id', $user->id)->forSpace($spaceId)->delete();
             }
         });
@@ -65,33 +60,5 @@ class ForecastStartOver
         }
 
         ForecastItem::withTrashed()->where('user_id', $user->id)->forSpace($spaceId)->forceDelete();
-    }
-
-    private function deleteAlerts(User $user, string $spaceId): void
-    {
-        $elsewhere = ForecastAlert::query()->where('user_id', $user->id)->where('space_id', '!=', $spaceId)->pluck('id')->all();
-
-        $rung = $user->notifications()->where('type', ForecastAlertRaised::class)->get()
-            ->reject(fn (DatabaseNotification $notification): bool => self::concernsAnotherSpace($notification, $elsewhere));
-
-        DatabaseNotification::query()->whereKey($rung->modelKeys())->delete();
-        ForecastAlert::query()->where('user_id', $user->id)->forSpace($spaceId)->delete();
-    }
-
-    /**
-     * Whether a bell row may be about another space: it names one of that
-     * space's alerts, or names none and the user has alerts elsewhere.
-     *
-     * @param  list<string>  $elsewhere  The ids of the user's alerts in other spaces.
-     */
-    private static function concernsAnotherSpace(DatabaseNotification $notification, array $elsewhere): bool
-    {
-        $named = $notification->data['alerts'] ?? [];
-
-        if (! is_array($named) || $named === []) {
-            return $elsewhere !== [];
-        }
-
-        return array_intersect($named, $elsewhere) !== [];
     }
 }
