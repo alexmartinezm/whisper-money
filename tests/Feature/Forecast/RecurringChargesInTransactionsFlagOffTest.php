@@ -7,6 +7,7 @@ use App\Models\ForecastRecurringView;
 use App\Models\User;
 use App\Services\Forecast\RecurringCharges;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Http\Request;
 use Illuminate\Routing\Route as RoutingRoute;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -186,9 +187,22 @@ function recurringFlagOffTables(array $queries): array
 it('lists every route the flag opens, each behind the flag alone', function () {
     expect(recurringFlagOffRoutes())->toBe([
         'forecast.recurring-charges.kinds.update' => EnsureFeaturesAreActive::using(RecurringChargesInTransactions::class),
+        'forecast.recurring-charges.show' => EnsureFeaturesAreActive::using(RecurringChargesInTransactions::class),
         'forecast.recurring-charges.views.store' => EnsureFeaturesAreActive::using(RecurringChargesInTransactions::class),
     ]);
 });
+
+/*
+ * `kinds` and `views` are literal paths beside `{key}`, which only takes 40
+ * lowercase hex characters: none of the three ever answers for another.
+ */
+it('sends each of the panel\'s paths to its own route', function (string $method, string $uri, string $name) {
+    expect(Route::getRoutes()->match(Request::create($uri, $method))->getName())->toBe($name);
+})->with([
+    'moving a charge' => ['PUT', '/forecast/recurring-charges/kinds', 'forecast.recurring-charges.kinds.update'],
+    'marking charges seen' => ['POST', '/forecast/recurring-charges/views', 'forecast.recurring-charges.views.store'],
+    'opening a charge' => ['GET', '/forecast/recurring-charges/'.sha1('gym'), 'forecast.recurring-charges.show'],
+]);
 
 it('leaves no route of the panel outside the flag', function () {
     $panelRoutes = collect(Route::getRoutes()->getRoutes())
@@ -208,16 +222,29 @@ it('answers 404 on every route the flag opens and writes nothing without it', fu
     $charges = app(RecurringCharges::class)->for($this->user, $this->user->activeSpace()->id);
     // One body every route takes: each would store something with the flag on.
     $body = ['key' => $charges[0]->key, 'kind' => 'fixed', 'keys' => [$charges[0]->key]];
-    $send = function (bool $flagOn) use ($body): void {
+    // The parameters a route of the panel takes in its URL.
+    $bindings = ['key' => $charges[0]->key];
+    $send = function (bool $flagOn) use ($body, $bindings): void {
         foreach (array_keys(recurringFlagOffRoutes()) as $name) {
             $route = Route::getRoutes()->getByName($name);
+            $parameters = collect($route->parameterNames())->mapWithKeys(function (string $parameter) use ($bindings, $name): array {
+                expect(array_key_exists($parameter, $bindings))->toBeTrue("No fixture for {{$parameter}} of {$name}: add one.");
 
-            expect($route->parameterNames())->toBe([], "No fixture for the parameters of {$name}: add one.");
+                return [$parameter => $bindings[$parameter]];
+            })->all();
 
             foreach (array_diff($route->methods(), ['HEAD']) as $method) {
-                $status = $this->actingAs($this->user)->json($method, route($name), $body)->status();
+                $response = $this->actingAs($this->user)->json($method, route($name, $parameters), $body);
 
-                expect($status === 404)->toBe(! $flagOn, "{$method} {$route->uri()} answered {$status}");
+                expect($response->status() === 404)->toBe(! $flagOn, "{$method} {$route->uri()} answered {$response->status()}");
+
+                if (! $flagOn) {
+                    // Nothing of the charge goes out: not its months, not its transactions.
+                    expect($response->json())->not->toHaveKeys(['months', 'transactions'])
+                        ->and($response->getContent())->not->toContain('MAPFRE');
+                } elseif ($method === 'GET') {
+                    expect($response->json('transactions.0.description'))->toBe('MAPFRE HOGAR');
+                }
             }
         }
     };
@@ -227,7 +254,8 @@ it('answers 404 on every route the flag opens and writes nothing without it', fu
 
     expect(recurringFlagOffWrites())->toBe($before);
 
-    // With the flag the same requests reach the endpoints and write: the 404s are the flag's.
+    // With the flag the same requests reach the endpoints and write, and the
+    // charge opens: the 404s are the flag's.
     Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
     $send(true);
 
@@ -275,5 +303,16 @@ it('reads the forecast tables it needs and writes only a charge\'s kind, or the 
     expect(recurringFlagOffTables($seen))->toBe([
         'reads' => ['forecast_account_settings'],
         'writes' => ['forecast_recurring_views'],
+    ]);
+
+    // Opening a charge (upstream #1459) works it out again and reads its
+    // transactions: it writes nothing.
+    $detail = recurringFlagOffQueriesOf(fn () => $this->actingAs($this->user)
+        ->getJson(route('forecast.recurring-charges.show', $key))
+        ->assertOk());
+
+    expect(recurringFlagOffTables($detail))->toBe([
+        'reads' => ['forecast_account_settings'],
+        'writes' => [],
     ]);
 });

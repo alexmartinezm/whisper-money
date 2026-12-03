@@ -447,10 +447,10 @@ describe('the forecast page', function () {
 describe('every forecast route', function () {
     it('is behind the flag, so a new one without it fails here', function () {
         $forecast = EnsureFeaturesAreActive::using(Forecast::class);
-        // Classifying a recurring charge and marking charges seen are the
-        // Transactions page panel's, behind its own flag alone (upstream
-        // #1458, #1460): the Forecast flag does not open them
-        // (RecurringChargesInTransactionsFlagOffTest).
+        // Classifying a recurring charge, opening one and marking charges
+        // seen are the Transactions page panel's, behind its own flag alone
+        // (upstream #1458, #1459, #1460): the Forecast flag does not open
+        // them (RecurringChargesInTransactionsFlagOffTest).
         $panel = EnsureFeaturesAreActive::using(RecurringChargesInTransactions::class);
 
         expect(forecastFlagOffRoutes()->mapWithKeys(fn (Illuminate\Routing\Route $route): array => [
@@ -465,6 +465,7 @@ describe('every forecast route', function () {
             'forecast.items.store' => $forecast,
             'forecast.items.update' => $forecast,
             'forecast.recurring-charges.kinds.update' => $panel,
+            'forecast.recurring-charges.show' => $panel,
             'forecast.recurring-charges.views.store' => $panel,
             'forecast.review.store' => $forecast,
             'forecast.spikes.store' => $forecast,
