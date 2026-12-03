@@ -37,6 +37,7 @@ const mobileLabels: Record<string, Record<string, string>> = {
     fr: {
         dashboard: 'Accueil',
         cashflow: 'Cashflow',
+        forecast: 'Prévision',
         accounts: 'Comptes',
         transactions: 'Mouv.',
         budgets: 'Plan',
@@ -114,6 +115,10 @@ export function getMainNavItems(features: Features, locale: string): NavItem[] {
             mobileTitle: getMobileLabel('recurring', locale),
             href: recurringIndex(),
             icon: Repeat,
+            // With Forecast in the bar it would hold six items, too many
+            // for a phone: the page moves to the user menu's Organize list
+            // instead (sync adaptation; see useUserMenuModel).
+            mobile: !features.forecast,
         });
     }
 

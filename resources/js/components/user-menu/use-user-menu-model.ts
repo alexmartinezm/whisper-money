@@ -1,5 +1,6 @@
 import { index as accountsIndex } from '@/actions/App/Http/Controllers/AccountController';
 import { index as adminIndex } from '@/actions/App/Http/Controllers/AdminController';
+import { index as recurringIndex } from '@/actions/App/Http/Controllers/RecurringSeriesController';
 import { index as bankAccountsIndex } from '@/actions/App/Http/Controllers/Settings/AccountController';
 import { index as apiTokensIndex } from '@/actions/App/Http/Controllers/Settings/ApiTokenController';
 import { index as automationRulesIndex } from '@/actions/App/Http/Controllers/Settings/AutomationRuleController';
@@ -34,6 +35,7 @@ import {
     Layers,
     LifeBuoy,
     MessageSquare,
+    Repeat,
     Shield,
     Tag,
     Zap,
@@ -94,6 +96,12 @@ export interface UserMenuModel {
     /** The mobile-only first tile: the Accounts page, not settings' bank accounts. */
     accounts: UserMenuLink;
     organize: UserMenuLink[];
+    /**
+     * Mobile only, after the Organize rows: the Recurring page, when Forecast
+     * takes its place in the mobile bar (both flags on). Null otherwise; the
+     * desktop sidebar always lists it (sync adaptation).
+     */
+    recurring: UserMenuLink | null;
     settingsGroups: UserMenuGroup[];
     helpGroups: UserMenuGroup[];
     /** The theme, with the current one's label for the submenu trigger. */
@@ -183,6 +191,12 @@ export function useUserMenuModel({
                 { icon: FileText },
             ),
         ],
+        recurring:
+            features?.recurringTransactions && features?.forecast
+                ? link('recurring', __('Recurring'), recurringIndex.url(), {
+                      icon: Repeat,
+                  })
+                : null,
         settingsGroups: nonEmpty([
             {
                 id: 'data',

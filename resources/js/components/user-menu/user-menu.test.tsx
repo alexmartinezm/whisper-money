@@ -109,12 +109,14 @@ const user: User = {
 
 function setPage({
     forecast = false,
+    recurringTransactions = false,
     isAdmin = false,
     hasProPlan = false,
     isDemoAccount = false,
     fullImportSettings = false,
 }: {
     forecast?: boolean;
+    recurringTransactions?: boolean;
     isAdmin?: boolean;
     hasProPlan?: boolean;
     isDemoAccount?: boolean;
@@ -127,7 +129,7 @@ function setPage({
         features: {
             cashflow: true,
             transactionSplitting: true,
-            recurringTransactions: false,
+            recurringTransactions,
             fullImport: false,
             fullImportSettings,
             customDashboards: false,
@@ -463,6 +465,17 @@ describe('user menu (desktop)', () => {
             }),
         ).toBeNull();
     });
+
+    it('never offers Recurring on desktop, where the sidebar lists it (sync adaptation)', () => {
+        setPage({ forecast: true, recurringTransactions: true });
+        render(<NavUser />);
+
+        expect(
+            within(openDropdown()).queryByRole('menuitem', {
+                name: 'Recurring',
+            }),
+        ).toBeNull();
+    });
 });
 
 describe('user menu (phone)', () => {
@@ -495,6 +508,53 @@ describe('user menu (phone)', () => {
         ).toHaveAttribute('aria-checked', 'false');
         expect(within(sheet).queryByText('Admin')).toBeNull();
     });
+
+    /*
+     * With both flags the mobile bar gives Recurring's place to Forecast, so
+     * the sheet lists it after the Organize rows; otherwise the bar keeps it,
+     * or the page is off (sync adaptation).
+     */
+    it.each([
+        { forecast: false, recurringTransactions: false, listed: false },
+        { forecast: false, recurringTransactions: true, listed: false },
+        { forecast: true, recurringTransactions: false, listed: false },
+        { forecast: true, recurringTransactions: true, listed: true },
+    ])(
+        'lists Recurring in the sheet only with both flags: %o',
+        ({ forecast, recurringTransactions, listed }) => {
+            setPage({ forecast, recurringTransactions });
+            mobile.value = true;
+            render(<NavUser />);
+
+            const sheet = openSheet();
+            const recurring = within(sheet).queryByRole('link', {
+                name: 'Recurring',
+            });
+
+            if (!listed) {
+                expect(recurring).toBeNull();
+
+                return;
+            }
+
+            expect(recurring).toHaveAttribute('href', '/recurring');
+            // After the Organize rows, so the tiles do not move.
+            const rows = [...recurring!.parentElement!.querySelectorAll('a')];
+            expect(rows.map((row) => row.textContent)).toEqual([
+                'Month in review',
+                'Recurring',
+            ]);
+            const tiles = within(sheet)
+                .getByText('Organize')
+                .parentElement!.querySelectorAll('a');
+            expect([...tiles].map((tile) => tile.textContent)).toEqual([
+                'Accounts',
+                'Categories',
+                'Labels',
+                'Rules',
+            ]);
+        },
+    );
 
     it('drills into a level and comes back', async () => {
         setPage({ isAdmin: true });

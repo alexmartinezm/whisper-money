@@ -325,7 +325,10 @@ function UserMenuSheetBody({
                             </div>
 
                             <RowCard>
-                                {menu.organize.slice(3).map((entry) => (
+                                {[
+                                    ...menu.organize.slice(3),
+                                    ...(menu.recurring ? [menu.recurring] : []),
+                                ].map((entry) => (
                                     <EntryRow
                                         key={entry.id}
                                         entry={entry}

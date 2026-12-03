@@ -80,32 +80,80 @@ describe('menu item provider', () => {
         ]);
     });
 
-    it('keeps the mobile bar as it is with Recurring on too (sync adaptation)', () => {
-        const items = getMainNavItems(
-            features({ forecast: true, recurringTransactions: true }),
-            'fr',
-        );
-
-        expect(items.map((item) => item.title)).toEqual([
-            'Dashboard',
-            'Cashflow',
-            'Forecast',
-            'Accounts',
-            'Transactions',
-            'Planning',
-            'Recurring',
-        ]);
-        expect(
-            items
-                .filter((item) => item.mobile !== false)
-                .map((item) => item.mobileTitle),
-        ).toEqual([
+    it('gives the French bar its Forecast label (sync adaptation)', () => {
+        expect(mobileBar({ forecast: true }, 'fr')).toEqual([
             'Accueil',
             'Cashflow',
-            'Comptes',
+            'Prévision',
             'Mouv.',
             'Plan',
-            'Récur.',
         ]);
     });
+
+    /*
+     * The fork's Recurring item (sync adaptation): the four combinations of
+     * the two flags, for the sidebar and for the mobile bar. With both, the
+     * bar keeps upstream's five items and Recurring moves to the user menu's
+     * Organize list (use-user-menu-model.ts).
+     */
+    it.each([
+        {
+            flags: {},
+            sidebar: [
+                'Dashboard',
+                'Cashflow',
+                'Accounts',
+                'Transactions',
+                'Planning',
+            ],
+            bar: ['Accueil', 'Cashflow', 'Comptes', 'Mouv.', 'Plan'],
+        },
+        {
+            flags: { recurringTransactions: true },
+            sidebar: [
+                'Dashboard',
+                'Cashflow',
+                'Accounts',
+                'Transactions',
+                'Planning',
+                'Recurring',
+            ],
+            bar: ['Accueil', 'Cashflow', 'Comptes', 'Mouv.', 'Plan', 'Récur.'],
+        },
+        {
+            flags: { forecast: true },
+            sidebar: [
+                'Dashboard',
+                'Cashflow',
+                'Forecast',
+                'Accounts',
+                'Transactions',
+                'Planning',
+            ],
+            bar: ['Accueil', 'Cashflow', 'Prévision', 'Mouv.', 'Plan'],
+        },
+        {
+            flags: { forecast: true, recurringTransactions: true },
+            sidebar: [
+                'Dashboard',
+                'Cashflow',
+                'Forecast',
+                'Accounts',
+                'Transactions',
+                'Planning',
+                'Recurring',
+            ],
+            bar: ['Accueil', 'Cashflow', 'Prévision', 'Mouv.', 'Plan'],
+        },
+    ])(
+        'lays out the sidebar and the mobile bar with $flags (sync adaptation)',
+        ({ flags, sidebar, bar }) => {
+            expect(
+                getMainNavItems(features(flags), 'fr').map(
+                    (item) => item.title,
+                ),
+            ).toEqual(sidebar);
+            expect(mobileBar(flags, 'fr')).toEqual(bar);
+        },
+    );
 });
