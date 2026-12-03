@@ -1,6 +1,7 @@
 <?php
 
 use App\Features\CustomDashboards;
+use App\Features\Forecast;
 use App\Models\User;
 use Laravel\Pennant\Feature;
 use Tests\Support\SampleRolloutFeature;
@@ -45,4 +46,18 @@ test('turns custom dashboards on for one user by email', function () {
 
     expect(Feature::for($user)->active(CustomDashboards::class))->toBeTrue()
         ->and(Feature::for($other)->active(CustomDashboards::class))->toBeFalse();
+});
+
+test('enables and disables the forecast flag for one user by name', function () {
+    $user = User::factory()->create();
+
+    $this->artisan('feature:enable', ['feature' => 'Forecast', 'target' => $user->email])
+        ->assertSuccessful();
+
+    expect(Feature::for($user)->active(Forecast::class))->toBeTrue();
+
+    $this->artisan('feature:disable', ['feature' => 'Forecast', 'target' => $user->email])
+        ->assertSuccessful();
+
+    expect(Feature::for($user)->active(Forecast::class))->toBeFalse();
 });
