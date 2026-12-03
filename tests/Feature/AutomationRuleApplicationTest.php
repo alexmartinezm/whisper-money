@@ -733,3 +733,35 @@ test('applying to every match refreshes the cached uncategorized matches', funct
         ->getJson(route('automation-rules.matches', $this->rule).'?only_uncategorized=1')
         ->assertJsonPath('total', 0);
 });
+
+test('apply endpoint ignores an excluded id that belongs to another user, leaving that row untouched', function () {
+    $stranger = User::factory()->onboarded()->create();
+    $strangerAccount = Account::factory()->create(['user_id' => $stranger->id, 'encrypted' => false]);
+    $strangerCategory = Category::factory()->create(['user_id' => $stranger->id]);
+    $strangers = Transaction::factory()->enableBanking()->create([
+        'user_id' => $stranger->id,
+        'account_id' => $strangerAccount->id,
+        'category_id' => $strangerCategory->id,
+        'description' => 'Grocery Store',
+    ]);
+    $mine = Transaction::factory()->enableBanking()->create([
+        'user_id' => $this->user->id,
+        'account_id' => $this->account->id,
+        'category_id' => null,
+        'description' => 'Grocery Store',
+    ]);
+    $before = $strangers->fresh()->getAttributes();
+
+    $response = $this->actingAs($this->user)
+        ->postJson(route('automation-rules.apply', $this->rule), [
+            'only_uncategorized' => false,
+            'excluded_ids' => [$strangers->id],
+        ])
+        ->assertOk()
+        ->assertJsonPath('total', 1)
+        ->assertJsonPath('applied', 1);
+
+    expect($response->getContent())->not->toContain($strangers->id)
+        ->and($mine->fresh()->category_id)->toBe($this->category->id)
+        ->and($strangers->fresh()->getAttributes())->toBe($before);
+});
