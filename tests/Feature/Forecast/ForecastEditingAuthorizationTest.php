@@ -6,6 +6,7 @@ use App\Models\Account;
 use App\Models\AccountBalance;
 use App\Models\Category;
 use App\Models\ForecastAccountSetting;
+use App\Models\ForecastAlert;
 use App\Models\ForecastEstimateAdjustment;
 use App\Models\ForecastExcludedTransaction;
 use App\Models\ForecastItem;
@@ -32,10 +33,11 @@ use Laravel\Pennant\Feature;
 
 /**
  * A checking and a savings account, a parent expense category, a monthly
- * rent line whose last two payments drift, and a one-off charge, all of
- * `$user` in `$space`.
+ * rent line whose last two payments drift, a one-off charge, and a strong
+ * forecast alert in April 2027 on the checking account, all of `$user` in
+ * `$space`.
  *
- * @return array{account: Account, savings: Account, category: Category, line: ForecastItem, transaction: Transaction}
+ * @return array{account: Account, savings: Account, category: Category, line: ForecastItem, transaction: Transaction, alert: ForecastAlert}
  */
 function forecastAuthzRows(User $user, Space $space): array
 {
@@ -68,7 +70,9 @@ function forecastAuthzRows(User $user, Space $space): array
     // Without model events nothing fills the space in: name it.
     expect($transaction->space_id)->toBe($space->id);
 
-    return ['account' => $account, 'savings' => $savings, 'category' => $category, 'line' => $line, 'transaction' => $transaction];
+    $alert = ForecastAlert::factory()->create(['user_id' => $user->id, 'space_id' => $space->id, 'account_id' => $account->id, 'month' => '2027-04-01']);
+
+    return ['account' => $account, 'savings' => $savings, 'category' => $category, 'line' => $line, 'transaction' => $transaction, 'alert' => $alert];
 }
 
 /**
@@ -85,6 +89,7 @@ function forecastAuthzWrites(): array
         'adjustments' => ForecastEstimateAdjustment::query()->count(),
         'settings' => ForecastAccountSetting::query()->count(),
         'exclusions' => ForecastExcludedTransaction::query()->count(),
+        'alerts' => ForecastAlert::query()->orderBy('id')->get(['id', 'snoozed_until', 'resolved_at'])->toArray(),
     ];
 }
 
@@ -274,3 +279,24 @@ it('reads a spike on an account of the user\'s own that is archived or left out 
 
     expect(forecastAuthzWrites())->toBe($before);
 })->with('set-aside accounts')->with(['one_off', 'repeats']);
+
+/*
+ * Snoozing a forecast alert from the dashboard names it in the URL: one that
+ * is not the user's in their active space reads as missing, and nothing is
+ * put away (sync adaptation; upstream answered 403 for someone else's).
+ */
+it('refuses to snooze an alert of someone else, or of another space, and writes nothing', function (string $whose) {
+    $before = forecastAuthzWrites();
+
+    $this->actingAs($this->user)->post(route('forecast.alerts.snooze', $this->rows[$whose]['alert']))->assertNotFound();
+
+    expect(forecastAuthzWrites())->toBe($before);
+})->with('foreign rows');
+
+it('snoozes the user\'s own alert with the same request', function () {
+    $alert = $this->rows['mine']['alert'];
+
+    $this->actingAs($this->user)->post(route('forecast.alerts.snooze', $alert))->assertNoContent();
+
+    expect($alert->fresh()->snoozed_until->toDateString())->toBe('2027-03-01');
+});

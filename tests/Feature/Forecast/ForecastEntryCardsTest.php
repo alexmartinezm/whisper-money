@@ -216,7 +216,8 @@ describe('snoozing', function () {
         Feature::for($other)->activate(Forecast::class);
         $alert = entryCardsAlert($this->user, $this->checking, '2027-04');
 
-        actingAs($other)->post(route('forecast.alerts.snooze', $alert))->assertForbidden();
+        // Sync adaptation: someone else's alert reads as missing, not forbidden.
+        actingAs($other)->post(route('forecast.alerts.snooze', $alert))->assertNotFound();
 
         expect($alert->fresh()->snoozed_until)->toBeNull();
     });

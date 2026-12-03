@@ -2,11 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\Forecast\SnoozeForecastAlertRequest;
 use App\Models\ForecastAlert;
 use App\Services\Forecast\ForecastDashboardAlert;
-use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Support\Facades\Gate;
 
 /**
  * "Remind me in March" on the dashboard's forecast warning: the card goes
@@ -15,10 +14,8 @@ use Illuminate\Support\Facades\Gate;
  */
 class ForecastAlertSnoozeController extends Controller
 {
-    public function store(Request $request, ForecastAlert $alert, ForecastDashboardAlert $dashboardAlert): Response
+    public function store(SnoozeForecastAlertRequest $request, ForecastAlert $alert, ForecastDashboardAlert $dashboardAlert): Response
     {
-        Gate::authorize('update', $alert);
-
         // The reminder would already be due: there is nothing to put off.
         abort_unless($dashboardAlert->snooze($alert, $request->user()), 422);
 
