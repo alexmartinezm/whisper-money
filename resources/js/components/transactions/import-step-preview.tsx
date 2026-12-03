@@ -301,7 +301,10 @@ export function ImportStepPreview({
                                     <TableCell className="text-right font-mono">
                                         <AmountDisplay
                                             amountInCents={transaction.amount}
-                                            currencyCode={currencyCode}
+                                            currencyCode={
+                                                transaction.currency_code ??
+                                                currencyCode
+                                            }
                                         />
                                     </TableCell>
                                     {hasBalances && (
@@ -313,7 +316,10 @@ export function ImportStepPreview({
                                                     amountInCents={
                                                         transaction.balance
                                                     }
-                                                    currencyCode={currencyCode}
+                                                    currencyCode={
+                                                        transaction.currency_code ??
+                                                        currencyCode
+                                                    }
                                                 />
                                             ) : (
                                                 <span className="text-muted-foreground">

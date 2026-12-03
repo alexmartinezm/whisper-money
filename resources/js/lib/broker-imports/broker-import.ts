@@ -114,13 +114,16 @@ function brokerImportFrom(
                 ),
             };
         }
-        case 'myinvestor_securities':
+        case 'myinvestor_securities': {
+            const parsed = parseMyInvestorSecurities(grid);
+
             return {
                 kind: 'myinvestor_securities',
-                file: parseMyInvestorSecurities(grid),
+                file: parsed,
                 today,
-                plan: defaultMyInvestorSecuritiesPlan(accounts),
+                plan: defaultMyInvestorSecuritiesPlan(parsed, accounts),
             };
+        }
         default:
             return null;
     }
@@ -212,21 +215,41 @@ export function brokerImportsPortfolioOnly(
     }
 }
 
-/** The import with its transactions going to an account picked elsewhere. */
+/**
+ * The import with its transactions going to an account picked elsewhere.
+ * The pick goes through the same rules as the first read of the file: an
+ * account the cash cannot go to, such as one in another currency, leaves the
+ * cash where those rules send it instead.
+ */
 export function withBrokerCashAccount(
     broker: BrokerImport,
     accountId: UUID,
+    accounts: Account[],
 ): BrokerImport {
     switch (broker.kind) {
         case 'trade_republic':
             return {
                 ...broker,
-                plan: { ...broker.plan, cash: { kind: 'existing', accountId } },
+                plan: {
+                    ...broker.plan,
+                    cash: defaultTradeRepublicPlan(
+                        broker.file,
+                        accounts,
+                        accountId,
+                    ).cash,
+                },
             };
         case 'myinvestor_cash':
             return {
                 ...broker,
-                plan: { ...broker.plan, cash: { kind: 'existing', accountId } },
+                plan: {
+                    ...broker.plan,
+                    cash: defaultMyInvestorCashPlan(
+                        broker.file,
+                        accounts,
+                        accountId,
+                    ).cash,
+                },
             };
         case 'myinvestor_securities':
             return broker;

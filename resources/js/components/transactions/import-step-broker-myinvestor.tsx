@@ -67,7 +67,7 @@ export function ImportStepBrokerMyInvestorCash({
     const { file, plan } = broker;
     const balanceFromFile = fileBalanceToday(file) !== null;
     const { to } = myInvestorCashSummary(file);
-    const cashOptions = cashAccountOptions(accounts);
+    const cashOptions = cashAccountOptions(accounts, myInvestorCurrency(file));
     const cashAccount = cashOptions.find(
         (account) => account.id === chosenAccountId(plan.cash),
     );
@@ -173,7 +173,10 @@ export function ImportStepBrokerMyInvestorSecurities({
     const securities = new Set(
         investedOrders(file).map((order) => order.symbol),
     ).size;
-    const portfolioOptions = portfolioAccountOptions(accounts);
+    const portfolioOptions = portfolioAccountOptions(
+        accounts,
+        myInvestorCurrency(file),
+    );
     const portfolioAccount = portfolioOptions.find(
         (account) => account.id === chosenAccountId(plan.portfolio),
     );

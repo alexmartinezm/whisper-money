@@ -112,6 +112,34 @@ describe('readBrokerImport with what was remembered', () => {
         });
     });
 
+    it('ignores a link kept on an account no longer in the file’s currency', async () => {
+        const broker = await readTradeRepublic(
+            [
+                { ...renamedCash, currency_code: 'USD' },
+                { ...renamedPortfolio, currency_code: 'USD' },
+            ],
+            [trLink()],
+        );
+
+        expect(broker?.memory).toBeUndefined();
+        expect(broker?.kind === 'trade_republic' && broker.plan).toMatchObject({
+            cash: { kind: 'create' },
+            portfolio: { kind: 'create' },
+        });
+    });
+
+    it('keeps the remembered cash but not a portfolio now in another currency', async () => {
+        const broker = await readTradeRepublic(
+            [renamedCash, { ...renamedPortfolio, currency_code: 'USD' }],
+            [trLink()],
+        );
+
+        expect(broker?.kind === 'trade_republic' && broker.plan).toMatchObject({
+            cash: { kind: 'existing', accountId: renamedCash.id },
+            portfolio: { kind: 'create' },
+        });
+    });
+
     it("ignores another broker's link", async () => {
         const broker = await readTradeRepublic(
             [renamedCash, renamedPortfolio],

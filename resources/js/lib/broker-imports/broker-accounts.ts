@@ -35,15 +35,35 @@ export function chosenAccountId(choice: PortfolioChoice): UUID | null {
     return choice.kind === 'existing' ? choice.accountId : null;
 }
 
-/** The accounts the cash can go to. */
-export function cashAccountOptions(accounts: Account[]): Account[] {
-    return filterTransactionalAccounts(accounts);
+/*
+ * A file is imported in the account's currency: its rows and balances are
+ * written as the file has them, never converted, so only an account kept in
+ * the file's currency can take it.
+ */
+
+/** The accounts the cash can go to: those kept in the file's currency. */
+export function cashAccountOptions(
+    accounts: Account[],
+    currencyCode: string,
+): Account[] {
+    return filterTransactionalAccounts(accounts).filter(
+        (account) => account.currency_code === currencyCode,
+    );
 }
 
-/** The accounts the portfolio can go to: those that keep what was invested. */
-export function portfolioAccountOptions(accounts: Account[]): Account[] {
+/**
+ * The accounts the portfolio can go to: those that keep what was invested,
+ * in the file's currency.
+ */
+export function portfolioAccountOptions(
+    accounts: Account[],
+    currencyCode: string,
+): Account[] {
     return accounts.filter(
-        (account) => !account.archived_at && supportsInvestedAmount(account),
+        (account) =>
+            !account.archived_at &&
+            supportsInvestedAmount(account) &&
+            account.currency_code === currencyCode,
     );
 }
 

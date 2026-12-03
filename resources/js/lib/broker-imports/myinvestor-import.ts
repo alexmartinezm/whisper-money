@@ -152,14 +152,15 @@ export function fileBalanceToday(file: MyInvestorCashFile): number | null {
 /**
  * Where the current account goes before the user changes anything: the
  * account picked on the first step, else one the user already keeps at
- * MyInvestor (a savings one first), else a new one.
+ * MyInvestor (a savings one first), else a new one. Only accounts in the
+ * file's currency count.
  */
 export function defaultMyInvestorCashPlan(
     file: MyInvestorCashFile,
     accounts: Account[],
     selectedAccountId: UUID | null,
 ): MyInvestorCashPlan {
-    const options = cashAccountOptions(accounts);
+    const options = cashAccountOptions(accounts, myInvestorCurrency(file));
     const atMyInvestor = options.filter(isMyInvestorAccount);
     const cashAccount =
         options.find((account) => account.id === selectedAccountId) ??
@@ -173,13 +174,17 @@ export function defaultMyInvestorCashPlan(
     };
 }
 
-/** Where the portfolio goes by default: the MyInvestor investment account, else a new one. */
+/**
+ * Where the portfolio goes by default: the MyInvestor investment account in
+ * the file's currency, else a new one.
+ */
 export function defaultMyInvestorSecuritiesPlan(
+    file: MyInvestorSecuritiesFile,
     accounts: Account[],
 ): MyInvestorSecuritiesPlan {
     return {
         portfolio: choiceOf(
-            portfolioAccountOptions(accounts).find(
+            portfolioAccountOptions(accounts, myInvestorCurrency(file)).find(
                 (account) =>
                     account.type === 'investment' &&
                     isMyInvestorAccount(account),

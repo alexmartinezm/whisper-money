@@ -101,22 +101,25 @@ export function tradeRepublicCurrency(file: TradeRepublicFile): string {
 /**
  * Where each part goes before the user changes anything: the account picked
  * on the first step, else one the user already keeps at Trade Republic, else
- * a new one.
+ * a new one. Only accounts in the file's currency count.
  */
 export function defaultTradeRepublicPlan(
     file: TradeRepublicFile,
     accounts: Account[],
     selectedAccountId: UUID | null,
 ): TradeRepublicPlan {
+    const currencyCode = tradeRepublicCurrency(file);
+    const cashOptions = cashAccountOptions(accounts, currencyCode);
     const cashAccount =
-        cashAccountOptions(accounts).find(
-            (account) => account.id === selectedAccountId,
-        ) ??
-        cashAccountOptions(accounts).find(
+        cashOptions.find((account) => account.id === selectedAccountId) ??
+        cashOptions.find(
             (account) =>
                 account.type === 'checking' && isTradeRepublicAccount(account),
         );
-    const portfolioAccount = portfolioAccountOptions(accounts).find(
+    const portfolioAccount = portfolioAccountOptions(
+        accounts,
+        currencyCode,
+    ).find(
         (account) =>
             account.type === 'investment' && isTradeRepublicAccount(account),
     );

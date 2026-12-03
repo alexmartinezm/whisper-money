@@ -121,6 +121,20 @@ describe('MyInvestor current-account import', () => {
         });
     });
 
+    it('never takes an account in another currency, picked first or not', async () => {
+        const file = await cashFile();
+        const dollars = account({
+            id: 'mi-savings-usd',
+            type: 'savings',
+            bank: myInvestorBank,
+            currency_code: 'USD',
+        });
+
+        expect(
+            defaultMyInvestorCashPlan(file, [dollars], 'mi-savings-usd').cash,
+        ).toEqual({ kind: 'create' });
+    });
+
     it("uses the file's own balance on each of its days and carries it over the rest", async () => {
         const file = await cashFile();
         const balances = myInvestorCashBalancePayload(file, 123456, TODAY);
@@ -206,7 +220,8 @@ describe('MyInvestor securities import', () => {
         });
     });
 
-    it('goes to the MyInvestor investment account when there is one', () => {
+    it('goes to the MyInvestor investment account when there is one', async () => {
+        const file = await securitiesFile();
         const portfolio = account({
             id: 'mi-portfolio',
             name: 'MyInvestor · Portfolio',
@@ -220,10 +235,27 @@ describe('MyInvestor securities import', () => {
 
         expect(isMyInvestorAccount(portfolio)).toBe(true);
         expect(
-            defaultMyInvestorSecuritiesPlan([savings, portfolio]).portfolio,
+            defaultMyInvestorSecuritiesPlan(file, [savings, portfolio])
+                .portfolio,
         ).toEqual({ kind: 'existing', accountId: 'mi-portfolio' });
-        expect(defaultMyInvestorSecuritiesPlan([savings]).portfolio).toEqual({
+        expect(
+            defaultMyInvestorSecuritiesPlan(file, [savings]).portfolio,
+        ).toEqual({
             kind: 'create',
         });
+    });
+
+    it('makes a new investment account when the only one is in another currency', async () => {
+        const file = await securitiesFile();
+        const dollars = account({
+            id: 'mi-portfolio-usd',
+            name: 'MyInvestor · Portfolio',
+            type: 'investment',
+            currency_code: 'USD',
+        });
+
+        expect(
+            defaultMyInvestorSecuritiesPlan(file, [dollars]).portfolio,
+        ).toEqual({ kind: 'create' });
     });
 });

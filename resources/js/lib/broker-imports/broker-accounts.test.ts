@@ -1,6 +1,8 @@
 import {
     brokerBank,
+    cashAccountOptions,
     isBankConnected,
+    portfolioAccountOptions,
     writeBalanceSeries,
 } from '@/lib/broker-imports/broker-accounts';
 import { testAccount } from '@/lib/broker-imports/testing';
@@ -24,6 +26,32 @@ function account(id: string, changes: Partial<Account> = {}): Account {
 }
 
 const BALANCES = [{ balance_date: '2026-03-02', balance: 100 }];
+
+describe('the accounts a broker file can go to', () => {
+    const euros = account('euros');
+    const dollars = account('dollars', { currency_code: 'USD' });
+    const eurosInvested = account('euros-invested', { type: 'investment' });
+    const dollarsInvested = account('dollars-invested', {
+        type: 'investment',
+        currency_code: 'USD',
+    });
+    const all = [euros, dollars, eurosInvested, dollarsInvested];
+
+    it("offers only the accounts kept in the file's currency", () => {
+        expect(cashAccountOptions(all, 'EUR')).toContain(euros);
+        expect(cashAccountOptions(all, 'EUR')).not.toContain(dollars);
+        expect(portfolioAccountOptions(all, 'EUR')).toEqual([eurosInvested]);
+    });
+
+    it('offers no account at all to a euro file when every one is in dollars', () => {
+        expect(cashAccountOptions([dollars, dollarsInvested], 'EUR')).toEqual(
+            [],
+        );
+        expect(
+            portfolioAccountOptions([dollars, dollarsInvested], 'EUR'),
+        ).toEqual([]);
+    });
+});
 
 describe('writeBalanceSeries', () => {
     beforeEach(() => {

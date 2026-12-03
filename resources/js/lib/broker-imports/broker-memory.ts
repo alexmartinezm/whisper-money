@@ -4,6 +4,7 @@ import {
     portfolioAccountOptions,
 } from '@/lib/broker-imports/broker-accounts';
 import {
+    brokerCurrency,
     unknownBroker,
     type BrokerAccountRole,
     type BrokerImport,
@@ -32,10 +33,14 @@ const LINK_ROLE: Record<BrokerFileKind, BrokerAccountRole> = {
     myinvestor_securities: 'portfolio',
 };
 
-function linkOptions(kind: BrokerFileKind, accounts: Account[]): Account[] {
+function linkOptions(
+    kind: BrokerFileKind,
+    accounts: Account[],
+    currencyCode: string,
+): Account[] {
     return LINK_ROLE[kind] === 'cash'
-        ? cashAccountOptions(accounts)
-        : portfolioAccountOptions(accounts);
+        ? cashAccountOptions(accounts, currencyCode)
+        : portfolioAccountOptions(accounts, currencyCode);
 }
 
 /** The account the plan picks for the role the link is kept on. */
@@ -63,16 +68,17 @@ function latest(links: BrokerLink[]): BrokerLink | null {
  * The remembered import a new one of this broker goes by. An account picked
  * on the first step only goes by its own; otherwise the one on the account
  * the heuristic found, else the latest. Only links on accounts that are
- * still there and not archived count.
+ * still there, not archived and in the file's currency count.
  */
 export function rememberedLink(
     kind: BrokerFileKind,
+    currencyCode: string,
     links: BrokerLink[],
     accounts: Account[],
     selectedAccountId: UUID | null,
     heuristicAccountId: UUID | null,
 ): BrokerLink | null {
-    const options = linkOptions(kind, accounts);
+    const options = linkOptions(kind, accounts, currencyCode);
     const usable = links.filter(
         (link) =>
             link.config.broker === kind &&
@@ -97,7 +103,8 @@ export function rememberedLink(
 /**
  * The import with the accounts it went to last time, when there was one:
  * those take the place of the heuristic's picks, and a remembered portfolio
- * that is gone leaves the heuristic's in place.
+ * that is gone, or no longer in the file's currency, leaves the heuristic's
+ * in place.
  */
 export function withRememberedAccounts(
     broker: BrokerImport,
@@ -105,8 +112,10 @@ export function withRememberedAccounts(
     accounts: Account[],
     selectedAccountId: UUID | null,
 ): BrokerImport {
+    const currencyCode = brokerCurrency(broker);
     const link = rememberedLink(
         broker.kind,
+        currencyCode,
         links,
         accounts,
         selectedAccountId,
@@ -122,9 +131,10 @@ export function withRememberedAccounts(
     switch (broker.kind) {
         case 'trade_republic': {
             const portfolioId = link.config.portfolioAccountId;
-            const portfolioExists = portfolioAccountOptions(accounts).some(
-                (account) => account.id === portfolioId,
-            );
+            const portfolioExists = portfolioAccountOptions(
+                accounts,
+                currencyCode,
+            ).some((account) => account.id === portfolioId);
 
             return {
                 ...broker,

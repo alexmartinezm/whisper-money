@@ -221,6 +221,9 @@ export function ImportTransactionsDrawer({
             setSelectedAccount(null);
             setBroker(null);
             setCreatedAccounts([]);
+            // A broker read still running belongs to this closed drawer: it
+            // must not land in the next opening.
+            brokerRead.current++;
             resetAi();
         }
     }, [open, resetAi]);
@@ -228,7 +231,10 @@ export function ImportTransactionsDrawer({
     const handleAccountSelect = (accountId: UUID) => {
         setState((prev) => ({ ...prev, selectedAccountId: accountId }));
         // A broker file already read follows the account picked for it.
-        setBroker((prev) => prev && withBrokerCashAccount(prev, accountId));
+        setBroker(
+            (prev) =>
+                prev && withBrokerCashAccount(prev, accountId, knownAccounts),
+        );
     };
 
     const handleSingleAccountAutoSelect = (accountId: UUID) => {
@@ -263,7 +269,7 @@ export function ImportTransactionsDrawer({
         try {
             const recognised = await readBrokerImport(
                 file,
-                accounts,
+                knownAccounts,
                 state.selectedAccountId,
                 loadBrokerLinks,
             );
@@ -280,6 +286,12 @@ export function ImportTransactionsDrawer({
                 return true;
             }
         } catch (err) {
+            // A file picked (or the drawer closed) while this one was read
+            // has taken its place: the column mapping must not read it.
+            if (read !== brokerRead.current) {
+                return true;
+            }
+
             // Not a file the broker reader understands: the column mapping
             // reads it, or says why it cannot. Only the message is logged:
             // console output lands in Sentry breadcrumbs.

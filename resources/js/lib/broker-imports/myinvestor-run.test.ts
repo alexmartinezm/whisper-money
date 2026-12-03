@@ -72,13 +72,15 @@ async function cashImport(): Promise<MyInvestorCashImport> {
 async function securitiesImport(
     currentValue: number | null,
 ): Promise<MyInvestorSecuritiesImport> {
+    const file = parseMyInvestorSecurities(
+        await fixtureGrid('myinvestor-salida.xls'),
+    );
+
     return {
         kind: 'myinvestor_securities',
-        file: parseMyInvestorSecurities(
-            await fixtureGrid('myinvestor-salida.xls'),
-        ),
+        file,
         today: TODAY,
-        plan: { ...defaultMyInvestorSecuritiesPlan([]), currentValue },
+        plan: { ...defaultMyInvestorSecuritiesPlan(file, []), currentValue },
     };
 }
 

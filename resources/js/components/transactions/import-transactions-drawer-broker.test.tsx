@@ -1,12 +1,15 @@
 import { fixtureFile, testAccount } from '@/lib/broker-imports/testing';
+import type { BrokerLink } from '@/lib/broker-imports/types';
 import type { Account } from '@/types/account';
 import {
+    act,
     fireEvent,
     render,
     screen,
     waitFor,
     within,
 } from '@testing-library/react';
+import { toast } from 'sonner';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImportTransactionsDrawer } from './import-transactions-drawer';
 
@@ -383,6 +386,165 @@ describe('ImportTransactionsDrawer with broker imports on', () => {
         ).toEqual(['Trade Republic · Portfolio']);
         expect(create).not.toHaveBeenCalled();
         expect(checkDuplicates).not.toHaveBeenCalled();
+    });
+
+    it('plans new accounts for a euro file when the Trade Republic accounts are in dollars', async () => {
+        const tradeRepublicBank = {
+            id: 'bank-tr',
+            user_id: null,
+            name: 'Trade Republic',
+            logo: null,
+        };
+
+        await reachTradeRepublicStep([
+            testAccount({
+                id: 'tr-cash-usd',
+                name: 'Trade Republic',
+                bank: tradeRepublicBank,
+                currency_code: 'USD',
+            }),
+            testAccount({
+                id: 'tr-portfolio-usd',
+                name: 'Trade Republic · Portfolio',
+                type: 'investment',
+                bank: tradeRepublicBank,
+                currency_code: 'USD',
+            }),
+        ]);
+
+        expect(
+            screen.getAllByRole('combobox').map((select) => select.textContent),
+        ).toEqual([
+            'Create “Trade Republic” · Checking',
+            'Create “Trade Republic · Portfolio” · Investment',
+        ]);
+    });
+
+    it('does not send the cash to a dollar account picked on the first step', async () => {
+        renderDrawer([testAccount({ id: 'usd', currency_code: 'USD' })]);
+
+        fireEvent.click(await screen.findByRole('radio'));
+        fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+        upload('trade-republic-sample.csv');
+        await screen.findByText('This is a Trade Republic export');
+        fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+        await screen.findByText('Trade Republic accounts');
+
+        expect(screen.getAllByRole('combobox')[0].textContent).toBe(
+            'Create “Trade Republic” · Checking',
+        );
+    });
+
+    it('reuses the accounts a partial import made when the same file is picked again', async () => {
+        create.mockImplementationOnce(async () => {
+            throw new Error('Server said no');
+        });
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        await reachTradeRepublicStep([]);
+        fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+        fireEvent.click(
+            await screen.findByRole('button', {
+                name: 'Import 22 Transactions',
+            }),
+        );
+        await waitFor(() => expect(toast.warning).toHaveBeenCalled());
+
+        // Back to the upload step, and the same file once more.
+        fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+        await screen.findByText('Trade Republic accounts');
+        fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+        const picked = await screen.findByText('trade-republic-sample.csv');
+        fireEvent.click(
+            picked.closest('.rounded-lg')!.querySelector('button')!,
+        );
+        upload('trade-republic-sample.csv');
+        await screen.findByText('This is a Trade Republic export');
+        fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+        await screen.findByText('Trade Republic accounts');
+
+        expect(
+            screen.getAllByRole('combobox').map((select) => select.textContent),
+        ).toEqual([
+            'Trade Republic · Trade Republic',
+            'Trade Republic · Portfolio · Trade Republic',
+        ]);
+        expect(
+            post.mock.calls.filter(([url]) =>
+                String(url).includes('/settings/accounts'),
+            ),
+        ).toHaveLength(2);
+    });
+
+    describe('a broker read that lands late', () => {
+        function deferredLinks() {
+            let settle: {
+                resolve: (links: BrokerLink[]) => void;
+                reject: (error: Error) => void;
+            } = { resolve: () => {}, reject: () => {} };
+            loadBrokerLinks.mockImplementationOnce(
+                () =>
+                    new Promise<BrokerLink[]>((resolve, reject) => {
+                        settle = { resolve, reject };
+                    }),
+            );
+
+            return () => settle;
+        }
+
+        it('is dropped once the drawer has closed', async () => {
+            const links = deferredLinks();
+            const drawer = (open: boolean) => (
+                <ImportTransactionsDrawer
+                    open={open}
+                    onOpenChange={vi.fn()}
+                    accounts={[checking]}
+                />
+            );
+            const { rerender } = render(drawer(true));
+
+            fireEvent.click(await screen.findByRole('radio'));
+            fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+            upload('trade-republic-sample.csv');
+            await waitFor(() => expect(loadBrokerLinks).toHaveBeenCalled());
+
+            rerender(drawer(false));
+            await act(async () => links().resolve([]));
+            rerender(drawer(true));
+
+            fireEvent.click(await screen.findByRole('radio'));
+            fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+            expect(await screen.findByText('Browse Files')).not.toBeNull();
+            expect(
+                screen.queryByText('This is a Trade Republic export'),
+            ).toBeNull();
+        });
+
+        it('that failed does not send its file anywhere once another was picked', async () => {
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
+            const links = deferredLinks();
+            renderDrawer([]);
+
+            fireEvent.click(
+                await screen.findByText("Upload the file and we'll create it"),
+            );
+            upload('trade-republic-sample.csv');
+            await waitFor(() => expect(loadBrokerLinks).toHaveBeenCalled());
+
+            upload('myinvestor-cash.xlsx');
+            await screen.findByText(
+                'This is a MyInvestor current-account export',
+            );
+            await act(async () => links().reject(new Error('Offline')));
+
+            expect(
+                screen.getByText('This is a MyInvestor current-account export'),
+            ).not.toBeNull();
+            expect(
+                screen.queryByText(/can be imported without an account/),
+            ).toBeNull();
+        });
     });
 
     describe('remembering the import', () => {

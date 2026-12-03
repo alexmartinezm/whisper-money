@@ -109,6 +109,41 @@ describe('defaultTradeRepublicPlan', () => {
     });
 });
 
+describe('defaultTradeRepublicPlan with accounts in another currency', () => {
+    it('offers no existing account to a euro file when every account is in dollars', async () => {
+        const plan = defaultTradeRepublicPlan(
+            await readSample(),
+            [
+                anAccount({
+                    id: 'tr-cash-usd',
+                    bank: tradeRepublic,
+                    currency_code: 'USD',
+                }),
+                anAccount({
+                    id: 'tr-portfolio-usd',
+                    type: 'investment',
+                    bank: tradeRepublic,
+                    currency_code: 'USD',
+                }),
+            ],
+            null,
+        );
+
+        expect(plan.cash).toEqual({ kind: 'create' });
+        expect(plan.portfolio).toEqual({ kind: 'create' });
+    });
+
+    it('does not take the account picked on the first step when it is in dollars', async () => {
+        const plan = defaultTradeRepublicPlan(
+            await readSample(),
+            [anAccount({ id: 'picked-usd', currency_code: 'USD' })],
+            'picked-usd',
+        );
+
+        expect(plan.cash).toEqual({ kind: 'create' });
+    });
+});
+
 describe('defaultTradeRepublicPlan on a re-import', () => {
     it('reuses the accounts a past import created, even with no bank attached', async () => {
         const plan = defaultTradeRepublicPlan(

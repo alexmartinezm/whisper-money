@@ -62,8 +62,8 @@ export function ImportStepBrokerTradeRepublic({
 }: ImportStepBrokerTradeRepublicProps) {
     const { file, plan } = broker;
     const currencyCode = tradeRepublicCurrency(file);
-    const cashOptions = cashAccountOptions(accounts);
-    const portfolioOptions = portfolioAccountOptions(accounts);
+    const cashOptions = cashAccountOptions(accounts, currencyCode);
+    const portfolioOptions = portfolioAccountOptions(accounts, currencyCode);
     const invested = investedToday(file, broker.today);
     const securities = new Set(file.trades.map((trade) => trade.symbol)).size;
     const cashAccountId = brokerCashAccountId(broker);
