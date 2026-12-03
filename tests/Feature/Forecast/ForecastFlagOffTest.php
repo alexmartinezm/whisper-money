@@ -1,0 +1,229 @@
+<?php
+
+use App\Enums\AccountType;
+use App\Features\Forecast;
+use App\Jobs\MatchTransactionsToForecast;
+use App\Listeners\MatchTransactionToForecast;
+use App\Models\Account;
+use App\Models\ForecastItem;
+use App\Models\ForecastMatch;
+use App\Models\ForecastSnapshot;
+use App\Models\Transaction;
+use App\Models\User;
+use App\Services\Forecast\ForecastAudience;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Events\CallQueuedListener;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
+use Laravel\Pennant\Feature;
+use Tests\Support\FullImportFixtures as Fixtures;
+
+/*
+ * The forecast ships dark: with the `Forecast` flag off, none of its
+ * listeners, jobs or the hourly command does anything or stores anything,
+ * and Pennant resolves the flag only for a user who has a forecast line
+ * (nobody can create one yet). Each case is set up so that, with the flag
+ * on, something would happen: a rent line the payment would pay.
+ */
+
+/**
+ * A user with a checking account and, unless told otherwise, a monthly rent
+ * line on it that an `ALQUILER` payment of 900 EUR pays.
+ *
+ * @return array{0: User, 1: Account}
+ */
+function forecastFlagOffOwner(bool $withLine = true): array
+{
+    $user = User::factory()->create(['timezone' => 'Europe/Madrid']);
+    $account = Account::factory()->create(['user_id' => $user->id, 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
+
+    if ($withLine) {
+        ForecastItem::factory()->amount(-90000)->create([
+            'user_id' => $user->id,
+            'account_id' => $account->id,
+            'anchor_date' => '2026-01-01',
+            'date_window_days' => 3,
+            'amount_tolerance' => 500,
+        ]);
+    }
+
+    return [$user, $account];
+}
+
+function forecastFlagOffListenerQueued(): int
+{
+    return Queue::pushed(CallQueuedListener::class)
+        ->filter(fn (CallQueuedListener $job): bool => $job->class === MatchTransactionToForecast::class)
+        ->count();
+}
+
+function forecastFlagRowsFor(User $user): int
+{
+    return DB::table('features')
+        ->where('name', Forecast::class)
+        ->where('scope', User::class.'|'.$user->id)
+        ->count();
+}
+
+beforeEach(function () {
+    config(['full_import.enabled' => true]);
+    $this->travelTo('2026-11-10 12:00:00');
+});
+
+describe('the transaction listener', function () {
+    it('queues nothing and stores no flag value for a user with neither the flag nor a line', function () {
+        [$user, $account] = forecastFlagOffOwner(withLine: false);
+        Queue::fake();
+
+        $payment = forecastCharge($account, '2026-11-01', -90000, 'ALQUILER');
+        $payment->update(['amount' => -90100]);
+
+        expect(forecastFlagOffListenerQueued())->toBe(0)
+            ->and(forecastFlagRowsFor($user))->toBe(0)
+            ->and(DB::table('features')->count())->toBe(0);
+    });
+
+    it('matches nothing for a user with a line the payment pays but no flag', function () {
+        [, $account] = forecastFlagOffOwner();
+
+        // The queue runs in line here: a queued listener would match it.
+        forecastCharge($account, '2026-11-01', -90000, 'ALQUILER');
+
+        expect(ForecastMatch::query()->count())->toBe(0);
+    });
+});
+
+describe('the unmatching listener, which runs for everyone', function () {
+    it('deletes a transaction that never had a match with one bounded delete and writes nothing else', function () {
+        [$user, $account] = forecastFlagOffOwner(withLine: false);
+        $payment = forecastCharge($account, '2026-11-01', -90000, 'ALQUILER');
+        // Someone else's match, which the delete must not reach.
+        [$other, $otherAccount] = forecastFlagOffOwner();
+        Feature::for($other)->activate(Forecast::class);
+        $otherPayment = forecastCharge($otherAccount, '2026-11-01', -90000, 'ALQUILER');
+        expect(ForecastMatch::query()->where('transaction_id', $otherPayment->id)->exists())->toBeTrue();
+
+        $forecastQueries = [];
+        DB::listen(function (QueryExecuted $query) use (&$forecastQueries): void {
+            if (str_contains($query->sql, 'forecast_')) {
+                $forecastQueries[] = $query;
+            }
+        });
+
+        $payment->delete();
+
+        expect($payment->fresh()->trashed())->toBeTrue()
+            ->and($forecastQueries)->toHaveCount(1)
+            ->and($forecastQueries[0]->sql)->toStartWith('delete from `forecast_matches`')
+            ->and($forecastQueries[0]->bindings)->toBe([$payment->id])
+            ->and(ForecastMatch::query()->where('transaction_id', $otherPayment->id)->exists())->toBeTrue()
+            ->and(forecastFlagRowsFor($user))->toBe(0);
+    });
+});
+
+describe('the import', function () {
+    it('dispatches no forecast job and stores no flag value for an owner without a line', function () {
+        [$user, $account] = forecastFlagOffOwner(withLine: false);
+        Queue::fake([MatchTransactionsToForecast::class, CallQueuedListener::class]);
+
+        Fixtures::run($this, $user, Fixtures::plan([['key' => 'a0', 'action' => 'map', 'target_account_id' => $account->id]]), [
+            Fixtures::row('a0', '2026-11-01', -90000, 'ALQUILER NOVIEMBRE'),
+        ]);
+
+        Queue::assertNotPushed(MatchTransactionsToForecast::class);
+        expect(forecastFlagRowsFor($user))->toBe(0);
+    });
+
+    it('dispatches the forecast job once the owner has the flag (the case above is not vacuous)', function () {
+        [$user, $account] = forecastFlagOffOwner();
+        Feature::for($user)->activate(Forecast::class);
+        Queue::fake([MatchTransactionsToForecast::class, CallQueuedListener::class]);
+
+        Fixtures::run($this, $user, Fixtures::plan([['key' => 'a0', 'action' => 'map', 'target_account_id' => $account->id]]), [
+            Fixtures::row('a0', '2026-11-01', -90000, 'ALQUILER NOVIEMBRE'),
+        ]);
+
+        Queue::assertPushed(MatchTransactionsToForecast::class, 1);
+    });
+});
+
+describe('the bulk matching job', function () {
+    it('matches nothing and stores no flag value for owners without the flag, however it is handed the rows', function () {
+        [$withLine, $account] = forecastFlagOffOwner();
+        [$withoutLine, $bare] = forecastFlagOffOwner(withLine: false);
+        $payments = Transaction::withoutEvents(fn () => [
+            forecastCharge($account, '2026-11-01', -90000, 'ALQUILER'),
+            forecastCharge($bare, '2026-11-01', -90000, 'ALQUILER'),
+        ]);
+
+        MatchTransactionsToForecast::dispatchSync(array_map(fn (Transaction $payment): string => $payment->id, $payments));
+
+        expect(ForecastMatch::query()->count())->toBe(0)
+            ->and(forecastFlagRowsFor($withoutLine))->toBe(0);
+
+        Feature::for($withLine)->activate(Forecast::class);
+        MatchTransactionsToForecast::dispatchSync(array_map(fn (Transaction $payment): string => $payment->id, $payments));
+
+        expect(ForecastMatch::query()->pluck('transaction_id')->all())->toBe([$payments[0]->id]);
+    });
+
+    it('does not fail on a transaction that is gone by the time it runs', function () {
+        [$user, $account] = forecastFlagOffOwner();
+        Feature::for($user)->activate(Forecast::class);
+        $payment = Transaction::withoutEvents(fn () => forecastCharge($account, '2026-11-01', -90000, 'ALQUILER'));
+        $gone = Transaction::withoutEvents(fn () => forecastCharge($account, '2026-11-02', -1500, 'CAFE'));
+        Transaction::withoutEvents(fn () => $gone->forceDelete());
+
+        MatchTransactionsToForecast::dispatchSync([$payment->id, $gone->id, 'not-a-transaction']);
+
+        expect(ForecastMatch::query()->pluck('transaction_id')->all())->toBe([$payment->id]);
+    });
+});
+
+describe('forecast:refresh', function () {
+    it('reads nobody, freezes nothing and resolves the flag for nobody when no one has it', function () {
+        [, $account] = forecastFlagOffOwner();
+        Transaction::withoutEvents(fn () => forecastCharge($account, '2026-11-01', -90000, 'ALQUILER'));
+
+        $this->artisan('forecast:refresh')
+            ->expectsOutputToContain('Refreshed the forecast of 0 users (0 with a failed step)')
+            ->assertSuccessful();
+
+        expect(ForecastSnapshot::query()->count())->toBe(0)
+            ->and(ForecastMatch::query()->count())->toBe(0)
+            ->and(DB::table('features')->count())->toBe(0);
+    });
+
+    it('leaves every other user untouched while it refreshes the one with the flag', function () {
+        [$flagged, $flaggedAccount] = forecastFlagOffOwner();
+        [$other, $otherAccount] = forecastFlagOffOwner();
+        Feature::for($flagged)->activate(Forecast::class);
+        $flaggedPayment = Transaction::withoutEvents(fn () => forecastCharge($flaggedAccount, '2026-11-01', -90000, 'ALQUILER'));
+        Transaction::withoutEvents(fn () => forecastCharge($otherAccount, '2026-11-01', -90000, 'ALQUILER'));
+
+        $this->artisan('forecast:refresh')
+            ->expectsOutputToContain('Refreshed the forecast of 1 users')
+            ->assertSuccessful();
+
+        expect(ForecastSnapshot::query()->pluck('user_id')->all())->toBe([$flagged->id])
+            ->and(ForecastMatch::query()->pluck('transaction_id')->all())->toBe([$flaggedPayment->id])
+            ->and(forecastFlagRowsFor($other))->toBe(0);
+    });
+});
+
+describe('the audience', function () {
+    it('finds a user the flag was turned on for with feature:enable, and loses them with feature:disable', function () {
+        [$user] = forecastFlagOffOwner();
+        forecastFlagOffOwner();
+
+        expect(app(ForecastAudience::class)->users()->all())->toBe([]);
+
+        $this->artisan('feature:enable', ['feature' => 'Forecast', 'target' => $user->email])->assertSuccessful();
+
+        expect(app(ForecastAudience::class)->users()->map->id->values()->all())->toBe([$user->id]);
+
+        $this->artisan('feature:disable', ['feature' => 'Forecast', 'target' => $user->email])->assertSuccessful();
+
+        expect(app(ForecastAudience::class)->users()->all())->toBe([]);
+    });
+});

@@ -15,3 +15,13 @@ it('formats cents with the currency symbol', function (int $cents, string $curre
     'thousands separator' => [123456, 'eur', '€1,234.56'],
     'zero' => [0, 'eur', '€0.00'],
 ]);
+
+it('converts major units to the integer the database stores', function (float $major, string $currency, int $expected) {
+    expect(Money::toMinor($major, $currency))->toBe($expected);
+})->with([
+    'eur' => [3.99, 'eur', 399],
+    'every currency is stored in hundredths' => [1000.0, 'jpy', 100000],
+    'negative' => [-3.99, 'eur', -399],
+    'rounds half away from zero' => [3.995, 'eur', 400],
+    'zero' => [0.0, 'eur', 0],
+]);
