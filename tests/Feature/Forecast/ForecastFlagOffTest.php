@@ -2,6 +2,8 @@
 
 use App\Enums\AccountType;
 use App\Features\Forecast;
+use App\Features\RecurringChargesInTransactions;
+use App\Http\Middleware\EnsureAnyFeatureIsActive;
 use App\Jobs\MatchTransactionsToForecast;
 use App\Listeners\MatchTransactionToForecast;
 use App\Mcp\Servers\WhisperMoneyServer;
@@ -19,6 +21,7 @@ use App\Models\ForecastItemOverride;
 use App\Models\ForecastItemVersion;
 use App\Models\ForecastMatch;
 use App\Models\ForecastRecurringDrop;
+use App\Models\ForecastRecurringKind;
 use App\Models\ForecastReviewCompletion;
 use App\Models\ForecastSnapshot;
 use App\Models\Transaction;
@@ -124,6 +127,7 @@ function forecastFlagOffWrites(): array
         'alerts' => ForecastAlert::query()->orderBy('id')->get(['id', 'snoozed_until', 'resolved_at'])->toArray(),
         'dismissals' => ForecastDismissal::query()->count(),
         'drops' => ForecastRecurringDrop::query()->orderBy('id')->get(['id', 'reduction'])->toArray(),
+        'recurring kinds' => ForecastRecurringKind::query()->orderBy('id')->get(['id', 'kind', 'source'])->toArray(),
         'review completions' => ForecastReviewCompletion::query()->orderBy('id')->get(['id', 'completed_at'])->toArray(),
     ];
 }
@@ -441,26 +445,32 @@ describe('the forecast page', function () {
 
 describe('every forecast route', function () {
     it('is behind the flag, so a new one without it fails here', function () {
-        expect(forecastFlagOffRoutes()->map->getName()->sort()->values()->all())->toBe([
-            'forecast.accounts.update',
-            'forecast.alerts.snooze',
-            'forecast.estimates.store',
-            'forecast.index',
-            'forecast.items.destroy',
-            'forecast.items.drift',
-            'forecast.items.store',
-            'forecast.items.update',
-            'forecast.recurring-charges.drops.destroy',
-            'forecast.recurring-charges.drops.store',
-            'forecast.recurring-charges.keeps.destroy',
-            'forecast.recurring-charges.keeps.store',
-            'forecast.review.store',
-            'forecast.spikes.store',
-            'forecast.start-over',
-        ]);
+        $forecast = EnsureFeaturesAreActive::using(Forecast::class);
+        // Keeping, dropping and classifying a recurring charge: the
+        // Transactions page's panel shares them, so either flag opens them
+        // (upstream #1454); the Forecast flag still opens every one.
+        $either = EnsureAnyFeatureIsActive::using(Forecast::class, RecurringChargesInTransactions::class);
 
-        forecastFlagOffRoutes()->each(fn (Illuminate\Routing\Route $route) => expect($route->gatherMiddleware())
-            ->toContain(EnsureFeaturesAreActive::using(Forecast::class)));
+        expect(forecastFlagOffRoutes()->mapWithKeys(fn (Illuminate\Routing\Route $route): array => [
+            $route->getName() => collect([$forecast, $either])->first(fn (string $gate): bool => in_array($gate, $route->gatherMiddleware(), true)),
+        ])->sortKeys()->all())->toBe([
+            'forecast.accounts.update' => $forecast,
+            'forecast.alerts.snooze' => $forecast,
+            'forecast.estimates.store' => $forecast,
+            'forecast.index' => $forecast,
+            'forecast.items.destroy' => $forecast,
+            'forecast.items.drift' => $forecast,
+            'forecast.items.store' => $forecast,
+            'forecast.items.update' => $forecast,
+            'forecast.recurring-charges.drops.destroy' => $either,
+            'forecast.recurring-charges.drops.store' => $either,
+            'forecast.recurring-charges.keeps.destroy' => $either,
+            'forecast.recurring-charges.keeps.store' => $either,
+            'forecast.recurring-charges.kinds.update' => $either,
+            'forecast.review.store' => $forecast,
+            'forecast.spikes.store' => $forecast,
+            'forecast.start-over' => $forecast,
+        ]);
     });
 
     it('answers 404 and writes nothing for a user with a line but no flag, with a body that would write', function () {
@@ -486,6 +496,9 @@ describe('every forecast route', function () {
             'type' => 'expense', 'name' => 'Gifts', 'account_id' => $account->id, 'amount' => 100, 'date' => '2026-12-15',
             'frequency' => 'once', 'month' => '2026-12', 'scope' => 'from_here', 'occurrence_date' => '2026-12-01',
             // The side of an "Other spending" estimate, which has no category.
+            // Moving a charge's kind refuses it (422), so that route writes
+            // nothing here: RecurringChargesInTransactionsFlagOffTest has a
+            // body it takes.
             'kind' => 'expense',
             'answer' => 'one_off', 'minimum_balance' => 1,
             // The charge the card drops and keeps.
