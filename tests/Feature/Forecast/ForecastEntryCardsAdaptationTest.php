@@ -7,8 +7,10 @@ use App\Models\Account;
 use App\Models\AccountBalance;
 use App\Models\ForecastAlert;
 use App\Models\ForecastItem;
+use App\Models\Space;
 use App\Models\User;
 use App\Services\Forecast\ForecastAlertService;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 use Laravel\Pennant\Feature;
 
@@ -190,4 +192,52 @@ describe('the owner\'s today', function () {
         expect($rest['month'])->toBe($month)
             ->and($rest['lines'])->toBe([['name' => 'Phone', 'date' => $month.'-30', 'amount' => -3000]]);
     })->with('owners either side of UTC');
+});
+
+/*
+ * The user is a member of a shared space, the one they are in; its owner
+ * has accounts, lines and alerts there too. Neither card adds anything of
+ * the owner's, nor of the member's other space.
+ */
+describe('a shared space', function () {
+    beforeEach(function () {
+        $owner = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
+        Feature::for($owner)->activate(Forecast::class);
+        $this->household = Space::factory()->create(['owner_id' => $owner->id]);
+        $personal = $this->user->provisionPersonalSpace();
+        $this->household->members()->attach($this->user->id, ['id' => (string) Str::uuid(), 'role' => 'member']);
+        $this->user->forceFill(['current_space_id' => $this->household->id])->save();
+
+        $this->ownersAccount = entryAdaptAccount($owner, 'Owner checking', 900000, ['space_id' => $this->household->id]);
+        $this->mine = entryAdaptAccount($this->user, 'My checking', 100000, ['space_id' => $this->household->id]);
+        $this->elsewhere = entryAdaptAccount($this->user, 'My personal checking', 500000, ['space_id' => $personal->id]);
+
+        expect($this->user->fresh()->activeSpace()->id)->toBe($this->household->id);
+    });
+
+    it('warns the member only of their own accounts there', function () {
+        // The soonest two are the owner's and the member's in their other space.
+        ForecastAlert::factory()->create(['user_id' => $this->ownersAccount->user_id, 'space_id' => $this->household->id, 'account_id' => $this->ownersAccount->id, 'month' => '2027-02-01']);
+        ForecastAlert::factory()->create(['user_id' => $this->user->id, 'space_id' => $this->elsewhere->space_id, 'account_id' => $this->elsewhere->id, 'month' => '2027-03-01']);
+
+        expect(entryAdaptProps($this->user, 'dashboard')['forecastAlert'])->toBeNull();
+
+        ForecastAlert::factory()->create(['user_id' => $this->user->id, 'space_id' => $this->household->id, 'account_id' => $this->mine->id, 'month' => '2027-04-01']);
+
+        expect(entryAdaptProps($this->user, 'dashboard')['forecastAlert'])
+            ->accountId->toBe($this->mine->id)
+            ->month->toBe('2027-04');
+    });
+
+    it('forecasts the rest of the month from the member\'s own accounts and lines there only', function () {
+        entryAdaptLine($this->ownersAccount, 'Owner gym', -4000, '2026-01-28');
+        entryAdaptLine($this->elsewhere, 'Personal gym', -1000, '2026-01-28');
+        entryAdaptLine($this->mine, 'My gym', -2000, '2026-01-28');
+
+        $rest = entryAdaptProps($this->user, 'cashflow')['forecastRestOfMonth'];
+
+        expect($rest['lines'])->toBe([['name' => 'My gym', 'date' => '2026-11-28', 'amount' => -2000]])
+            ->and($rest['estimates'])->toBe([])
+            ->and($rest['endBalance'])->toBe(100000 - 2000);
+    });
 });
