@@ -18,6 +18,9 @@ class CashflowController extends Controller
             'compare' => $request->boolean('compare'),
             // Isolating lives in the comparison, as the page's URL writes it.
             'category' => $request->boolean('compare') ? $this->isolatedCategory($request) : null,
+            // The owner's today: the page opens on the period holding it when
+            // the query names none, not on the browser's or the server's.
+            'today' => $request->user()->localToday()->toDateString(),
         ]);
     }
 

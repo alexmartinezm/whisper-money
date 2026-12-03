@@ -12,6 +12,7 @@ type PageProps = {
     to?: string | null;
     compare?: boolean;
     category?: string | null;
+    today?: string;
 };
 
 const pageProps = vi.hoisted(() => ({
@@ -208,6 +209,17 @@ describe('CashflowPage', () => {
             '2026-11-30',
         );
         expect(screen.queryByTestId('comparison')).toBeNull();
+    });
+
+    it("opens on the owner's month when the URL names no period", () => {
+        pageProps.current = { period: null, today: '2026-12-01' };
+        render(<CashflowPage />);
+
+        expectBlockLinks(
+            ['fixed', 'variable', 'general'],
+            '2026-12-01',
+            '2026-12-31',
+        );
     });
 
     it('compares with the same length right before, and toggles it off', () => {

@@ -60,7 +60,23 @@ const breadcrumbs: BreadcrumbItem[] = [
 
 type CashflowPageProps = CashflowUrlState & {
     auth: { user: { currency_code: string } };
+    /** The owner's today (`YYYY-MM-DD`), on their calendar rather than the browser's. */
+    today?: string;
 };
+
+/** The day the page opens on when the URL names no period: the owner's today. */
+function ownerToday(props: CashflowPageProps): Date {
+    return props.today ? toLocalDate(props.today) : new Date();
+}
+
+/** The calendar day the page opens on: the URL's period, or the owner's today. */
+function initialDate(props: CashflowPageProps): Date {
+    if (!props.period || props.periodType === 'custom') {
+        return ownerToday(props);
+    }
+
+    return parsePeriodParam(props.period, props.periodType);
+}
 
 /** The custom range the page opens on: the URL's, or the calendar period's. */
 function initialCustomRange(props: CashflowPageProps): DateRange {
@@ -68,7 +84,7 @@ function initialCustomRange(props: CashflowPageProps): DateRange {
         return { from: toLocalDate(props.from), to: toLocalDate(props.to) };
     }
 
-    return calendarPeriodRange(new Date(), 'month');
+    return calendarPeriodRange(ownerToday(props), 'month');
 }
 
 /**
@@ -96,10 +112,7 @@ export default function CashflowPage() {
     );
 
     const [currentDate, setCurrentDate] = useState<Date>(() =>
-        parsePeriodParam(
-            pageProps.period,
-            pageProps.periodType === 'custom' ? 'month' : pageProps.periodType,
-        ),
+        initialDate(pageProps),
     );
     const [customRange, setCustomRange] = useState<DateRange>(() =>
         initialCustomRange(pageProps),
