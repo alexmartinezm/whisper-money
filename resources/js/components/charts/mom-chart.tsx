@@ -1,6 +1,6 @@
 import { AmountDisplay } from '@/components/ui/amount-display';
 import { ChartConfig, ChartContainer } from '@/components/ui/chart';
-import { useLocale } from '@/hooks/use-locale';
+import { useFormatAmount } from '@/hooks/use-format-amount';
 import { ChangeDataPoint } from '@/lib/chart-calculations';
 import { cn } from '@/lib/utils';
 import { __ } from '@/utils/i18n';
@@ -60,8 +60,10 @@ function CustomTooltip({ active, payload, currencyCode }: CustomTooltipProps) {
                 <span
                     className={cn(
                         'font-mono font-medium tabular-nums',
-                        change !== null && change > 0 && 'text-emerald-600',
-                        change !== null && change < 0 && 'text-red-600',
+                        change !== null && change > 0 && 'text-success',
+                        change !== null &&
+                            change < 0 &&
+                            'text-muted-foreground',
                     )}
                 >
                     <AmountDisplay
@@ -83,7 +85,7 @@ export function MoMChart({
 }: MoMChartProps) {
     const scrollContainerRef = useRef<HTMLDivElement>(null);
     const minChartWidth = data.length * minBarWidth;
-    const locale = useLocale();
+    const { formatCompactAmount } = useFormatAmount();
 
     useEffect(() => {
         if (scrollContainerRef.current) {
@@ -119,12 +121,9 @@ export function MoMChart({
                     <YAxis
                         tickLine={false}
                         axisLine={false}
-                        tickFormatter={(value: number) => {
-                            return new Intl.NumberFormat(locale, {
-                                notation: 'compact',
-                                compactDisplay: 'short',
-                            }).format(value / 100);
-                        }}
+                        tickFormatter={(value: number) =>
+                            formatCompactAmount(value, currencyCode)
+                        }
                         width={50}
                     />
 

@@ -1,4 +1,5 @@
 import { AmountDisplay } from '@/components/ui/amount-display';
+import { EmptyState, EmptyStateDescription } from '@/components/ui/empty-state';
 import { Progress } from '@/components/ui/progress';
 import type {
     BudgetStatus,
@@ -14,19 +15,19 @@ interface Props {
 }
 
 function statusClass(status: BudgetStatus): string {
-    if (status === 'over_limit') return 'text-red-600 dark:text-red-400';
+    if (status === 'over_limit') return 'text-warning';
     if (status === 'close_to_limit') {
-        return 'text-amber-700 dark:text-amber-300';
+        return 'text-warning/70';
     }
-    return 'text-green-600 dark:text-green-400';
+    return 'text-success';
 }
 
 function progressIndicatorClass(status: BudgetStatus): string {
-    if (status === 'over_limit') return 'bg-destructive';
+    if (status === 'over_limit') return 'bg-warning';
     if (status === 'close_to_limit') {
-        return 'bg-amber-500 dark:bg-amber-400';
+        return 'bg-warning/70';
     }
-    return 'bg-green-600 dark:bg-green-400';
+    return 'bg-success';
 }
 
 /**
@@ -119,7 +120,7 @@ export function BudgetOverviewCard({ budgetSummary, currencyCode }: Props) {
                                 {attentionSummary}
                             </span>
                         ) : (
-                            <span className="flex items-center gap-1 text-green-600 dark:text-green-400">
+                            <span className="flex items-center gap-1 text-success">
                                 <CheckCircle2 className="h-4 w-4" />
                                 {__('On track')}
                             </span>
@@ -200,12 +201,15 @@ export function BudgetOverviewCard({ budgetSummary, currencyCode }: Props) {
                     />
                 </div>
             ) : (
-                <div
+                <EmptyState
+                    size="inline"
                     data-testid="budget-overview-monthly-empty"
-                    className="rounded-xl bg-muted/50 p-4 text-sm text-muted-foreground sm:p-5"
+                    className="rounded-xl bg-muted/50 p-4 sm:p-5"
                 >
-                    {__('No active monthly budgets')}
-                </div>
+                    <EmptyStateDescription>
+                        {__('No active monthly budgets')}
+                    </EmptyStateDescription>
+                </EmptyState>
             )}
 
             {(quarterlySummary || yearlySummary) && (

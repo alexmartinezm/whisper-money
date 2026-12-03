@@ -20,9 +20,9 @@ import { ImportBalancesDrawer } from '@/components/accounts/import-balances-draw
 import { UpdateBalanceDialog } from '@/components/accounts/update-balance-dialog';
 import { BankLogo } from '@/components/bank-logo';
 import { AmountTrendIndicator } from '@/components/dashboard/amount-trend-indicator';
-import HeadingSmall from '@/components/heading-small';
 import InputError from '@/components/input-error';
 import { MobileBackButton } from '@/components/mobile-back-button';
+import { PageHeader } from '@/components/page-header';
 import { AddTransactionLabel } from '@/components/transactions/add-transaction-button';
 import { EditTransactionDialog } from '@/components/transactions/edit-transaction-dialog';
 import { TransactionList } from '@/components/transactions/transaction-list';
@@ -40,6 +40,7 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { EmptyState, EmptyStateDescription } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -49,9 +50,15 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import {
+    StatTile,
+    StatTileDescription,
+    StatTileTrend,
+    StatTileValue,
+} from '@/components/ui/stat-tile';
 import { Textarea } from '@/components/ui/textarea';
-import { useChartColors } from '@/hooks/use-chart-color-scheme';
 import AppSidebarLayout from '@/layouts/app/app-sidebar-layout';
+import { chartRoleColors } from '@/lib/chart-colors';
 import { BreadcrumbItem } from '@/types';
 import {
     Account,
@@ -282,77 +289,86 @@ export default function AccountShow({
             <Head title={__('Account Details')} />
 
             <div className="space-y-6 p-6">
-                <div className="sm flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
-                    <div className="flex items-center gap-4 pl-1">
-                        {account.bank && (
+                <PageHeader
+                    media={
+                        account.bank && (
                             <BankLogo
                                 src={account.bank.logo}
                                 name={account.bank.name}
                                 className="size-12"
                                 fallback="letter"
                             />
-                        )}
-                        <HeadingSmall
-                            title={account.name}
-                            description={`${account.bank ? `${account.bank.name} · ` : ''}${formatAccountType(account.type)}`}
-                        />
-                        {isArchived && (
-                            <Badge variant="secondary">{__('Archived')}</Badge>
-                        )}
-                    </div>
-
-                    {hasLinkedLoan ? (
-                        <ButtonGroup>
+                        )
+                    }
+                    title={account.name}
+                    description={
+                        <div className="flex flex-wrap items-center gap-2">
+                            <span>
+                                {`${account.bank ? `${account.bank.name} · ` : ''}${formatAccountType(account.type)}`}
+                            </span>
+                            {isArchived && (
+                                <Badge variant="secondary">
+                                    {__('Archived')}
+                                </Badge>
+                            )}
+                        </div>
+                    }
+                    actions={
+                        hasLinkedLoan ? (
                             <ButtonGroup>
-                                <Button
-                                    variant="outline"
-                                    onClick={() => setUpdateBalanceOpen(true)}
-                                >
-                                    {__('Update market value')}
-                                </Button>
-                                <Button
-                                    variant="outline"
-                                    onClick={() =>
-                                        setUpdateLoanBalanceOpen(true)
-                                    }
-                                >
-                                    {__('Update owed amount')}
-                                </Button>
-                            </ButtonGroup>
-                            <ButtonGroup>
-                                <MoreOptionsMenu>
-                                    <DropdownMenuItem
-                                        onClick={() => setBalancesOpen(true)}
-                                    >
-                                        {__('See market values')}
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem
+                                <ButtonGroup>
+                                    <Button
+                                        variant="outline"
                                         onClick={() =>
-                                            setImportBalancesOpen(true)
+                                            setUpdateBalanceOpen(true)
                                         }
                                     >
-                                        {__('Import market values')}
-                                    </DropdownMenuItem>
-                                    <DropdownMenuSeparator />
-                                    <DropdownMenuItem
-                                        onClick={() => setEditOpen(true)}
-                                    >
-                                        {__('Edit account')}
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem
+                                        {__('Update market value')}
+                                    </Button>
+                                    <Button
+                                        variant="outline"
                                         onClick={() =>
-                                            setEditLoanDialogOpen(true)
+                                            setUpdateLoanBalanceOpen(true)
                                         }
                                     >
-                                        {__('Edit loan details')}
-                                    </DropdownMenuItem>
-                                    <DropdownMenuSeparator />
-                                    {archiveMenuItem}
-                                </MoreOptionsMenu>
+                                        {__('Update owed amount')}
+                                    </Button>
+                                </ButtonGroup>
+                                <ButtonGroup>
+                                    <MoreOptionsMenu>
+                                        <DropdownMenuItem
+                                            onClick={() =>
+                                                setBalancesOpen(true)
+                                            }
+                                        >
+                                            {__('See market values')}
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem
+                                            onClick={() =>
+                                                setImportBalancesOpen(true)
+                                            }
+                                        >
+                                            {__('Import market values')}
+                                        </DropdownMenuItem>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem
+                                            onClick={() => setEditOpen(true)}
+                                        >
+                                            {__('Edit account')}
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem
+                                            onClick={() =>
+                                                setEditLoanDialogOpen(true)
+                                            }
+                                        >
+                                            {__('Edit loan details')}
+                                        </DropdownMenuItem>
+                                        <DropdownMenuSeparator />
+                                        {archiveMenuItem}
+                                    </MoreOptionsMenu>
+                                </ButtonGroup>
                             </ButtonGroup>
-                        </ButtonGroup>
-                    ) : (
-                        <div className="flex flex-wrap gap-2">
+                        ) : (
                             <ButtonGroup>
                                 {!isCreditCard && (
                                     <>
@@ -393,9 +409,9 @@ export default function AccountShow({
                                     {archiveMenuItem}
                                 </MoreOptionsMenu>
                             </ButtonGroup>
-                        </div>
-                    )}
-                </div>
+                        )
+                    }
+                />
 
                 {isCreditCard && account.credit_card_usage ? (
                     <CreditCardUsageChart
@@ -670,7 +686,7 @@ function EquitySummaryCards({
     currencyCode,
 }: EquitySummaryCardsProps) {
     const { accountMainLineColor, mortgageLineColor, equityLineColor } =
-        useChartColors();
+        chartRoleColors;
 
     const { valueHistory, companionHistory, remainderHistory } = useMemo(
         () => splitHistories(chartData, (point) => point.mortgage_balance),
@@ -726,7 +742,7 @@ function InvestmentSummaryCards({
     currencyCode,
 }: InvestmentSummaryCardsProps) {
     const { accountMainLineColor, accountGainLineColor, equityLineColor } =
-        useChartColors();
+        chartRoleColors;
 
     const { valueHistory, companionHistory, remainderHistory } = useMemo(
         () => splitHistories(chartData, (point) => point.invested_amount),
@@ -802,35 +818,34 @@ function SparklineCard({
             </CardHeader>
             <CardContent>
                 <div className="flex items-center justify-between gap-6">
-                    <div className="flex flex-col gap-1">
-                        <div className="px-0 py-1">
+                    <StatTile size="lg">
+                        <StatTileValue className="py-1">
                             <AmountDisplay
                                 amountInCents={amountInCents}
                                 currencyCode={currencyCode}
-                                size="2xl"
-                                weight="medium"
                                 minimumFractionDigits={0}
                                 maximumFractionDigits={0}
                             />
-                        </div>
+                        </StatTileValue>
                         {trend && (
-                            <AmountTrendIndicator
-                                isPositive={trend.diff >= 0}
-                                trend={Math.abs(trend.diff)}
-                                label={__('vs start')}
-                                className="text-sm"
-                                previousAmount={trend.previous}
-                                currentAmount={trend.current}
-                                tooltipSide="bottom"
-                                currencyCode={currencyCode}
-                            />
+                            <StatTileTrend>
+                                <AmountTrendIndicator
+                                    isPositive={trend.diff >= 0}
+                                    trend={Math.abs(trend.diff)}
+                                    label={__('vs start')}
+                                    previousAmount={trend.previous}
+                                    currentAmount={trend.current}
+                                    tooltipSide="bottom"
+                                    currencyCode={currencyCode}
+                                />
+                            </StatTileTrend>
                         )}
                         {subtitle && (
-                            <p className="text-sm text-muted-foreground">
+                            <StatTileDescription>
                                 {subtitle}
-                            </p>
+                            </StatTileDescription>
                         )}
-                    </div>
+                    </StatTile>
                     {history.length > 1 && (
                         <div className="h-[70px] w-full max-w-[250px] flex-1">
                             <ResponsiveContainer
@@ -1524,11 +1539,13 @@ function LoanDetailsCard({
                     </Button>
                 </CardHeader>
                 <CardContent>
-                    <p className="text-sm text-muted-foreground">
-                        {__(
-                            'No loan details yet. Add interest rate, term, and amount to track amortization.',
-                        )}
-                    </p>
+                    <EmptyState size="inline">
+                        <EmptyStateDescription>
+                            {__(
+                                'No loan details yet. Add interest rate, term, and amount to track amortization.',
+                            )}
+                        </EmptyStateDescription>
+                    </EmptyState>
                 </CardContent>
             </Card>
         );

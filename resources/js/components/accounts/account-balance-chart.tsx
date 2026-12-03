@@ -29,19 +29,20 @@ import {
     ChartTooltip,
     ChartTooltipContent,
 } from '@/components/ui/chart';
-import { useChartColors } from '@/hooks/use-chart-color-scheme';
+import { EmptyState, EmptyStateDescription } from '@/components/ui/empty-state';
 import {
     convertSingleAccountData,
     useChartViews,
 } from '@/hooks/use-chart-views';
+import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { chartRoleColors } from '@/lib/chart-colors';
 import {
     Account,
     isRealEstateAccount,
     supportsInvestedAmount,
 } from '@/types/account';
-import { formatCurrency } from '@/utils/currency';
 import { formatDayFromDate, formatMonthFromYearMonth } from '@/utils/date';
 import { __ } from '@/utils/i18n';
 import { format, subDays, subMonths } from 'date-fns';
@@ -120,7 +121,7 @@ function InvestmentTooltipContent({
                                 {__('Gain/loss')}
                             </span>
                             <span
-                                className={`font-mono font-medium whitespace-nowrap tabular-nums ${gain >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}
+                                className={`font-mono font-medium whitespace-nowrap tabular-nums ${gain >= 0 ? 'text-success' : 'text-muted-foreground'}`}
                             >
                                 {gain >= 0 ? '+' : ''}
                                 {valueFormatter(gain)}
@@ -148,7 +149,7 @@ function RealEstateTooltipContent({
     }>;
     valueFormatter: (value: number) => string;
 }) {
-    const { accountMainLineColor, mortgageLineColor } = useChartColors();
+    const { accountMainLineColor, mortgageLineColor } = chartRoleColors;
 
     if (!active || !payload?.length) return null;
 
@@ -216,7 +217,7 @@ function RealEstateTooltipContent({
                                 {__('Equity')}
                             </span>
                             <span
-                                className={`font-mono font-medium whitespace-nowrap tabular-nums ${equity >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}
+                                className={`font-mono font-medium whitespace-nowrap tabular-nums ${equity >= 0 ? 'text-success' : ''}`}
                             >
                                 {valueFormatter(equity)}
                             </span>
@@ -352,14 +353,6 @@ function createXAxisFormatter(locale: string, granularity: ChartGranularity) {
     };
 }
 
-function formatChartCurrency(
-    value: number,
-    currencyCode: string,
-    locale: string,
-): string {
-    return formatCurrency(value, currencyCode, locale);
-}
-
 function calculateTrend(
     data: Array<{ value: number }>,
     periodsBack: number,
@@ -409,6 +402,7 @@ export function AccountBalanceChart({
     onDataLoaded,
 }: AccountBalanceChartProps) {
     const locale = useLocale();
+    const { formatAmount } = useFormatAmount();
     const isMobile = useIsMobile();
     const isLoan = account.type === 'loan';
     const isRealEstate = isRealEstateAccount(account);
@@ -680,7 +674,7 @@ export function AccountBalanceChart({
         hasStackedView: true,
     });
 
-    const { accountMainLineColor, mortgageLineColor } = useChartColors();
+    const { accountMainLineColor, mortgageLineColor } = chartRoleColors;
 
     const chartConfig: ChartConfig = {
         value: {
@@ -738,9 +732,8 @@ export function AccountBalanceChart({
             : format(now, 'yyyy-MM');
     }, [granularity]);
 
-    const valueFormatter = (value: number): string => {
-        return formatChartCurrency(value, activeCurrencyCode, locale);
-    };
+    const valueFormatter = (value: number): string =>
+        formatAmount(value, activeCurrencyCode);
 
     const scrollContainerRef = useRef<HTMLDivElement>(null);
     const minBarWidth = granularity === 'daily' ? 20 : 50;
@@ -798,9 +791,11 @@ export function AccountBalanceChart({
                     <CardTitle>{chartTitle}</CardTitle>
                 </CardHeader>
                 <CardContent>
-                    <div className="flex h-[300px] items-center justify-center text-muted-foreground">
-                        {emptyMessage}
-                    </div>
+                    <EmptyState size="inline" className="h-[300px]">
+                        <EmptyStateDescription>
+                            {emptyMessage}
+                        </EmptyStateDescription>
+                    </EmptyState>
                 </CardContent>
             </Card>
         );
@@ -828,7 +823,7 @@ export function AccountBalanceChart({
                                     {__('Equity')}
                                 </span>
                                 <span
-                                    className={`text-lg font-semibold tabular-nums ${currentEquity >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}
+                                    className={`text-lg font-semibold tabular-nums ${currentEquity >= 0 ? 'text-success' : ''}`}
                                 >
                                     <AmountDisplay
                                         amountInCents={currentEquity}

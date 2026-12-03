@@ -24,17 +24,17 @@ export default function ConnectionComplete({
                 <main className="flex flex-1 items-center justify-center px-6 py-32">
                     <div className="mx-auto flex w-full max-w-xl flex-col items-center gap-8 text-center">
                         {isSuccess ? (
-                            <div className="flex size-16 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-950/60">
-                                <CheckCircle2 className="size-8 text-emerald-600 dark:text-emerald-300" />
+                            <div className="flex size-16 items-center justify-center rounded-full bg-success/10">
+                                <CheckCircle2 className="size-8 text-success" />
                             </div>
                         ) : (
-                            <div className="flex size-16 items-center justify-center rounded-full bg-red-100 dark:bg-red-950/60">
-                                <XCircle className="size-8 text-red-600 dark:text-red-300" />
+                            <div className="flex size-16 items-center justify-center rounded-full bg-destructive/10">
+                                <XCircle className="size-8 text-destructive" />
                             </div>
                         )}
 
                         <div className="flex flex-col gap-3">
-                            <h1 className="font-heading text-3xl font-semibold sm:text-4xl">
+                            <h1 className="text-3xl font-semibold sm:text-4xl">
                                 {title}
                             </h1>
                             <p className="text-lg text-[#706f6c] dark:text-[#A1A09A]">

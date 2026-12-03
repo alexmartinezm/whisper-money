@@ -1,5 +1,13 @@
 import { AmountDisplay } from '@/components/ui/amount-display';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+    StatTile,
+    StatTileDescription,
+    StatTileHeader,
+    StatTileLabel,
+    StatTileTrend,
+    StatTileValue,
+} from '@/components/ui/stat-tile';
 import { CashflowSummary } from '@/hooks/use-cashflow-data';
 import { cn } from '@/lib/utils';
 import { __ } from '@/utils/i18n';
@@ -8,7 +16,11 @@ import { type ComponentProps, type ReactNode } from 'react';
 
 // One color per side of what was contributed, shared by every place that draws
 // the split so savings and investments read the same across the page.
+// They paint a bar, so they are a data-viz palette, not a semantic color: they
+// move with the cashflow block tones (lib/cashflow-block.ts), not in #1358.
+// eslint-disable-next-line no-restricted-syntax
 export const SAVINGS_TONE = 'bg-green-300';
+// eslint-disable-next-line no-restricted-syntax
 export const INVESTMENTS_TONE = 'bg-green-700 dark:bg-green-600';
 
 type WholeAmountProps = Omit<
@@ -28,9 +40,7 @@ export function WholeAmount(props: WholeAmountProps) {
 }
 
 function trendColor(isFavorable: boolean): string {
-    return isFavorable
-        ? 'text-green-600 dark:text-green-400'
-        : 'text-red-600 dark:text-red-400';
+    return isFavorable ? 'text-success' : 'text-muted-foreground';
 }
 
 /**
@@ -196,7 +206,6 @@ interface SummaryFigureProps {
     currency: string;
     /** Omitted when there is no previous period to compare against. */
     comparison?: { diff: number; isFavorable?: boolean } | null;
-    highlightPositive?: boolean;
     caption?: string;
 }
 
@@ -207,36 +216,32 @@ export function SummaryFigure({
     amount,
     currency,
     comparison,
-    highlightPositive = false,
     caption,
 }: SummaryFigureProps) {
     return (
-        <div>
+        <StatTile size="sm">
             {badge ? (
-                <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs text-muted-foreground">{label}</p>
+                <StatTileHeader>
+                    <StatTileLabel>{label}</StatTileLabel>
                     {badge}
-                </div>
+                </StatTileHeader>
             ) : (
-                <p className="text-xs text-muted-foreground">{label}</p>
+                <StatTileLabel>{label}</StatTileLabel>
             )}
-            <WholeAmount
-                amountInCents={amount}
-                currencyCode={currency}
-                weight="medium"
-                highlightPositive={highlightPositive}
-            />
-            {caption && (
-                <p className="text-xs text-muted-foreground">{caption}</p>
-            )}
+            <StatTileValue>
+                <WholeAmount amountInCents={amount} currencyCode={currency} />
+            </StatTileValue>
+            {caption && <StatTileDescription>{caption}</StatTileDescription>}
             {comparison && (
-                <AmountComparison
-                    diff={comparison.diff}
-                    isFavorable={comparison.isFavorable}
-                    currency={currency}
-                />
+                <StatTileTrend>
+                    <AmountComparison
+                        diff={comparison.diff}
+                        isFavorable={comparison.isFavorable}
+                        currency={currency}
+                    />
+                </StatTileTrend>
             )}
-        </div>
+        </StatTile>
     );
 }
 
@@ -259,7 +264,6 @@ export function IncomeFigure({
             label={__('Income')}
             amount={current.income}
             currency={currency}
-            highlightPositive
             comparison={
                 hasPreviousData
                     ? { diff: current.income - previous.income }

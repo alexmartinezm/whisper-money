@@ -3,7 +3,16 @@ import {
     SYSTEM_DASHBOARD_LAYOUT,
     type SystemWidgetId,
 } from '@/components/dashboard/widgets/registry';
+import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
+import {
+    EmptyState,
+    EmptyStateContent,
+    EmptyStateDescription,
+    EmptyStateHeader,
+    EmptyStateMedia,
+    EmptyStateTitle,
+} from '@/components/ui/empty-state';
 import {
     type DashboardProps,
     type SelectedDashboard,
@@ -31,17 +40,24 @@ import { useUserWidgetSlots } from './use-user-widget-slots';
 
 interface Props {
     data: DashboardProps;
-    heading: ReactNode;
-    /** Drawn between the heading and the widgets, as on the system dashboard. */
+    /** The page's title and description, drawn as its PageHeader. */
+    title: string;
+    description: string;
+    /** Drawn between the header and the widgets, as on the system dashboard. */
     notice: ReactNode;
 }
 
 /**
- * The dashboard page with the user's own dashboards: a picker next to the
- * heading, and the selected dashboard drawn on the 12-column grid. The system
- * dashboard keeps its fixed, read-only layout.
+ * The dashboard page with the user's own dashboards: a picker in the page
+ * header's actions, and the selected dashboard drawn on the 12-column grid.
+ * The system dashboard keeps its fixed, read-only layout.
  */
-export function CustomDashboardsView({ data, heading, notice }: Props) {
+export function CustomDashboardsView({
+    data,
+    title,
+    description,
+    notice,
+}: Props) {
     const { auth } = data;
     const selected = data.selectedDashboard;
     // The CustomDashboards flag already let the user in: there is no plan to
@@ -70,58 +86,66 @@ export function CustomDashboardsView({ data, heading, notice }: Props) {
 
     return (
         <>
-            <div className="flex flex-wrap items-start justify-between gap-4">
-                {heading}
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    {/* An empty dashboard offers its own Add widget button. */}
-                    {isEditing && placed.length > 0 && (
-                        <AddWidgetMenu
-                            available={missingSystemWidgets(placed)}
-                            onAdd={(widget) =>
-                                dashboardActions.addWidget(selected.id, widget)
+            <PageHeader
+                title={title}
+                description={description}
+                actions={
+                    <>
+                        {/* An empty dashboard offers its own Add widget button. */}
+                        {isEditing && placed.length > 0 && (
+                            <AddWidgetMenu
+                                available={missingSystemWidgets(placed)}
+                                onAdd={(widget) =>
+                                    dashboardActions.addWidget(
+                                        selected.id,
+                                        widget,
+                                    )
+                                }
+                                userWidgets={missingUserWidgets(
+                                    placed,
+                                    data.widgetDefinitions ?? [],
+                                )}
+                                onAddUserWidget={(definitionId) =>
+                                    dashboardActions.addUserWidget(
+                                        selected.id,
+                                        definitionId,
+                                    )
+                                }
+                            />
+                        )}
+                        {canEdit && selected !== null && (
+                            <Button
+                                variant={isEditing ? 'default' : 'outline'}
+                                size="sm"
+                                onClick={() =>
+                                    setEditingId(isEditing ? null : selected.id)
+                                }
+                            >
+                                {isEditing ? (
+                                    <Check className="size-4" />
+                                ) : (
+                                    <Pencil className="size-4" />
+                                )}
+                                {isEditing ? __('Done') : __('Edit')}
+                            </Button>
+                        )}
+                        <DashboardPicker
+                            dashboards={dashboards}
+                            selectedId={selected?.id ?? null}
+                            selectedName={
+                                selected?.name ?? systemDashboardName()
                             }
-                            userWidgets={missingUserWidgets(
-                                placed,
-                                data.widgetDefinitions ?? [],
-                            )}
-                            onAddUserWidget={(definitionId) =>
-                                dashboardActions.addUserWidget(
-                                    selected.id,
-                                    definitionId,
-                                )
-                            }
+                            defaultId={data.defaultDashboardId}
+                            canCreate={canEdit}
+                            canManage={canManage}
+                            isLoading={data.dashboards === undefined}
+                            onCreate={() => setCreating(true)}
+                            onCreateWithAi={() => setAiGuideOpen(true)}
+                            onManage={() => setManaging(true)}
                         />
-                    )}
-                    {canEdit && selected !== null && (
-                        <Button
-                            variant={isEditing ? 'default' : 'outline'}
-                            size="sm"
-                            onClick={() =>
-                                setEditingId(isEditing ? null : selected.id)
-                            }
-                        >
-                            {isEditing ? (
-                                <Check className="size-4" />
-                            ) : (
-                                <Pencil className="size-4" />
-                            )}
-                            {isEditing ? __('Done') : __('Edit')}
-                        </Button>
-                    )}
-                    <DashboardPicker
-                        dashboards={dashboards}
-                        selectedId={selected?.id ?? null}
-                        selectedName={selected?.name ?? systemDashboardName()}
-                        defaultId={data.defaultDashboardId}
-                        canCreate={canEdit}
-                        canManage={canManage}
-                        isLoading={data.dashboards === undefined}
-                        onCreate={() => setCreating(true)}
-                        onCreateWithAi={() => setAiGuideOpen(true)}
-                        onManage={() => setManaging(true)}
-                    />
-                </div>
-            </div>
+                    </>
+                }
+            />
 
             {notice}
 
@@ -262,27 +286,33 @@ function EmptyDashboard({
     onAddUserWidget: (definitionId: string) => void;
 }) {
     return (
-        <div className="flex flex-col items-center gap-3 rounded-xl border-2 border-dashed px-6 py-16 text-center">
-            <LayoutGrid className="size-8 text-muted-foreground" />
-            <div className="flex flex-col gap-1">
-                <p className="font-medium">{__('This dashboard is empty')}</p>
+        <EmptyState>
+            <EmptyStateHeader>
+                <EmptyStateMedia>
+                    <LayoutGrid />
+                </EmptyStateMedia>
+                <EmptyStateTitle>
+                    {__('This dashboard is empty')}
+                </EmptyStateTitle>
                 {canEdit && (
-                    <p className="text-sm text-muted-foreground">
+                    <EmptyStateDescription>
                         {__(
                             'Add the widgets you want to see here, then drag them into place.',
                         )}
-                    </p>
+                    </EmptyStateDescription>
                 )}
-            </div>
+            </EmptyStateHeader>
             {canEdit && (
-                <AddWidgetMenu
-                    variant="default"
-                    available={missingSystemWidgets([])}
-                    onAdd={onAdd}
-                    userWidgets={userWidgets}
-                    onAddUserWidget={onAddUserWidget}
-                />
+                <EmptyStateContent>
+                    <AddWidgetMenu
+                        variant="default"
+                        available={missingSystemWidgets([])}
+                        onAdd={onAdd}
+                        userWidgets={userWidgets}
+                        onAddUserWidget={onAddUserWidget}
+                    />
+                </EmptyStateContent>
             )}
-        </div>
+        </EmptyState>
     );
 }

@@ -16,7 +16,10 @@ import {
     BetaConnectorBadge,
     BetaConnectorNotice,
 } from '@/components/open-banking/beta-connector';
+import { usePwaConnectNotice } from '@/components/open-banking/pwa-bank-redirect-notice';
 import { ReplaceConnectionWarning } from '@/components/open-banking/replace-connection-warning';
+import { Card, CardContent } from '@/components/ui/card';
+import { EmptyState, EmptyStateDescription } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import {
     Select,
@@ -79,6 +82,10 @@ export function ConnectAccountInline({
     const { openBankingEnabled } = usePage<SharedData>().props;
 
     const { trigger } = useWebHaptics();
+
+    const pwaNotice = usePwaConnectNotice();
+    // An API-key provider connects in place; only a bank redirect can get lost.
+    const warnPwa = pwaNotice.warn && !provider;
 
     const handleBack = useCallback(() => {
         if (step === 'country') {
@@ -196,11 +203,13 @@ export function ConnectAccountInline({
                             })}
                         </StepList>
                     ) : (
-                        <p className="py-6 text-center text-sm text-muted-foreground">
-                            {openBankingEnabled
-                                ? __('No banks found.')
-                                : __('No providers found.')}
-                        </p>
+                        <EmptyState size="inline">
+                            <EmptyStateDescription>
+                                {openBankingEnabled
+                                    ? __('No banks found.')
+                                    : __('No providers found.')}
+                            </EmptyStateDescription>
+                        </EmptyState>
                     )}
                 </>
             ),
@@ -215,32 +224,36 @@ export function ConnectAccountInline({
         confirm: {
             body: selectedBank && (
                 <>
-                    <div className="flex items-center gap-3.5 rounded-lg border p-4">
-                        <BankLogo
-                            src={selectedBank.logo}
-                            name={selectedBank.name}
-                            fallback="letter"
-                            className="size-11 shrink-0 rounded-md p-1"
-                        />
-                        <div className="flex flex-col gap-0.5">
-                            <p className="text-base font-medium">
-                                {selectedBank.name}
-                            </p>
-                            <p className="text-sm text-muted-foreground">
-                                {provider
-                                    ? __(provider.cardDescription)
-                                    : __(
-                                          'You will be redirected to authorize access to your account data.',
-                                      )}
-                            </p>
-                        </div>
-                    </div>
+                    <Card size="sm">
+                        <CardContent className="flex items-center gap-3.5">
+                            <BankLogo
+                                src={selectedBank.logo}
+                                name={selectedBank.name}
+                                fallback="letter"
+                                className="size-11 shrink-0 rounded-md p-1"
+                            />
+                            <div className="flex flex-col gap-0.5">
+                                <p className="text-base font-medium">
+                                    {selectedBank.name}
+                                </p>
+                                <p className="text-sm text-muted-foreground">
+                                    {provider
+                                        ? __(provider.cardDescription)
+                                        : __(
+                                              'You will be redirected to authorize access to your account data.',
+                                          )}
+                                </p>
+                            </div>
+                        </CardContent>
+                    </Card>
 
                     {selectedBank.beta && (
                         <BetaConnectorNotice
                             source={provider ? 'native' : 'provider'}
                         />
                     )}
+
+                    {!provider && pwaNotice.notice}
 
                     {isAlreadyConnected && (
                         <ReplaceConnectionWarning
@@ -262,7 +275,13 @@ export function ConnectAccountInline({
             ),
             action: (
                 <StepButton
-                    text={isSubmitting ? __('Connecting...') : __('Connect')}
+                    text={
+                        isSubmitting
+                            ? __('Connecting...')
+                            : warnPwa
+                              ? __('Connect here anyway')
+                              : __('Connect')
+                    }
                     onClick={handleAuthorize}
                     disabled={!canSubmit}
                 />

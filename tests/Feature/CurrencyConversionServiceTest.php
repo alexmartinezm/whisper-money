@@ -393,3 +393,130 @@ test('a failed bounded lookup leaves the next plain lookup as if it had not run'
     expect($service->getRatesForCurrency('EUR', '2026-01-15'))->toBe(['btc' => 0.5])
         ->and($calls->count)->toBe(3);
 });
+
+test('answers a date before the first release without any request (regression for PHP-LARAVEL-80)', function () {
+    Http::fake();
+
+    $service = new CurrencyConversionService;
+
+    expect($service->getRatesForCurrency('EUR', '2022-10-19'))->toBe([])
+        ->and($service->convert('BTC', 'EUR', 1.0, '2024-03-01'))->toBe(0.0);
+
+    Http::assertNothingSent();
+});
+
+test('drops lookback dates before the first release', function () {
+    Http::fake(['*' => Http::response('Not Found', 404)]);
+
+    (new CurrencyConversionService)->getRatesForCurrency('EUR', '2024-03-03');
+
+    // 2024-03-03 and 2024-03-02, primary + fallback each; nothing earlier.
+    Http::assertSentCount(4);
+});
+
+test('caches a historical date every source 404s for as long as a real release', function () {
+    Http::fake(['*' => Http::response('Not Found', 404)]);
+
+    (new CurrencyConversionService)->getRatesForCurrency('EUR', '2025-06-10');
+
+    $this->travel(29)->days();
+
+    expect(Cache::get('currency-rates:eur:2025-06-10'))->toBe([]);
+});
+
+test('a bounded lookup keeps the note of a historical date every source 404s for as long as a real release', function () {
+    $calls = fakeRateSources([]);
+
+    expect((new CurrencyConversionService)->ratesOrNullOnFailure('EUR', '2025-06-10'))->toBe([]);
+
+    $this->travel(29)->days();
+
+    expect(Cache::get('currency-rates-no-release:eur:2025-06-10'))->toBe([])
+        ->and((new CurrencyConversionService)->ratesOrNullOnFailure('EUR', '2025-06-10'))->toBe([])
+        ->and($calls->count)->toBe(16);
+});
+
+test('a bounded lookup notes a recent date every source 404s for only a few minutes', function () {
+    $calls = fakeRateSources([]);
+    $date = now()->subDays(2)->toDateString();
+
+    expect((new CurrencyConversionService)->ratesOrNullOnFailure('EUR', $date))->toBe([])
+        ->and(Cache::has("currency-rates-no-release:eur:{$date}"))->toBeTrue()
+        ->and($calls->count)->toBe(16);
+
+    $this->travel(11)->minutes();
+
+    expect(Cache::has("currency-rates-no-release:eur:{$date}"))->toBeFalse()
+        ->and((new CurrencyConversionService)->ratesOrNullOnFailure('EUR', $date))->toBe([])
+        ->and($calls->count)->toBe(32);
+});
+
+test('a bounded lookup that fails on a settled date notes nothing and asks again next time', function (Closure $answer) {
+    $calls = new stdClass;
+    $calls->count = 0;
+    Http::fake(function () use ($answer, $calls) {
+        $calls->count++;
+
+        return $answer();
+    });
+
+    expect((new CurrencyConversionService)->ratesOrNullOnFailure('EUR', '2025-06-10'))->toBeNull()
+        ->and(Cache::has('currency-rates:eur:2025-06-10'))->toBeFalse()
+        ->and(Cache::has('currency-rates-no-release:eur:2025-06-10'))->toBeFalse()
+        ->and($calls->count)->toBe(2);
+
+    expect((new CurrencyConversionService)->ratesOrNullOnFailure('EUR', '2025-06-10'))->toBeNull()
+        ->and($calls->count)->toBe(4);
+})->with([
+    'server error' => [
+        fn () => fn () => Http::response('Error', 500),
+    ],
+    'source unreachable' => [
+        fn () => function () {
+            throw new ConnectionException('cURL error 28: Operation timed out');
+        },
+    ],
+]);
+
+test('a bounded lookup answers a date before the first release without any request', function () {
+    Http::fake();
+
+    expect((new CurrencyConversionService)->ratesOrNullOnFailure('EUR', '2022-10-19'))->toBe([]);
+
+    Http::assertNothingSent();
+});
+
+test('caches an empty result briefly when it may not be permanent', function (string $date, Closure $fake) {
+    Http::fake($fake);
+
+    (new CurrencyConversionService)->getRatesForCurrency('EUR', $date);
+
+    $this->travel(11)->minutes();
+
+    expect(Cache::has("currency-rates:eur:{$date}"))->toBeFalse();
+})->with([
+    'recent date, not published yet' => [
+        fn (): string => now()->subDays(2)->toDateString(),
+        fn () => fn () => Http::response('Not Found', 404),
+    ],
+    'historical date, source unreachable' => [
+        '2025-06-10',
+        fn () => function () {
+            throw new ConnectionException('cURL error 28: Operation timed out');
+        },
+    ],
+    'historical date, server error' => [
+        '2025-06-10',
+        fn () => fn () => Http::response('Error', 500),
+    ],
+]);
+
+test('still looks up the first release day itself', function () {
+    Http::fake([
+        'cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@2024-03-02/*' => Http::response(['eur' => ['usd' => 1.08]]),
+    ]);
+
+    expect((new CurrencyConversionService)->getRatesForCurrency('EUR', '2024-03-02'))->toBe(['usd' => 1.08]);
+
+    Http::assertSentCount(1);
+});

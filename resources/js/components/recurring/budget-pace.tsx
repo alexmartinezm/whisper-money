@@ -1,5 +1,5 @@
 import { Card, CardContent } from '@/components/ui/card';
-import { useLocale } from '@/hooks/use-locale';
+import { useFormatAmount } from '@/hooks/use-format-amount';
 import { index as budgetsIndex } from '@/routes/budgets';
 import { type BudgetPace } from '@/types/recurring';
 import { __ } from '@/utils/i18n';
@@ -21,18 +21,14 @@ interface Props {
  * much.
  */
 export function BudgetPaceNotice({ budgets, currencyCode }: Props) {
-    const locale = useLocale();
+    const { formatAmount } = useFormatAmount();
 
     if (budgets.length === 0) {
         return null;
     }
 
     const money = (cents: number) =>
-        new Intl.NumberFormat(locale, {
-            style: 'currency',
-            currency: currencyCode,
-            maximumFractionDigits: 0,
-        }).format(cents / 100);
+        formatAmount(cents, currencyCode, { fractionDigits: 0 });
 
     return (
         <Card>

@@ -3,7 +3,7 @@ import {
     status,
 } from '@/actions/App/Http/Controllers/RecurringDetectionController';
 import { index } from '@/actions/App/Http/Controllers/RecurringSeriesController';
-import HeadingSmall from '@/components/heading-small';
+import { PageHeader } from '@/components/page-header';
 import { BudgetPaceNotice } from '@/components/recurring/budget-pace';
 import { CashflowForecastCard } from '@/components/recurring/cashflow-forecast';
 import { RecurringOutlook } from '@/components/recurring/recurring-outlook';
@@ -11,6 +11,12 @@ import { RecurringSeriesRow } from '@/components/recurring/recurring-series-row'
 import { RecurringSummaryCards } from '@/components/recurring/recurring-summary-cards';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import {
+    EmptyState,
+    EmptyStateDescription,
+    EmptyStateHeader,
+    EmptyStateTitle,
+} from '@/components/ui/empty-state';
 import { Spinner } from '@/components/ui/spinner';
 import AppSidebarLayout from '@/layouts/app/app-sidebar-layout';
 import { getCsrfToken } from '@/lib/csrf';
@@ -160,40 +166,40 @@ export default function RecurringIndex({
             <Head title={__('Recurring')} />
 
             <div className="space-y-8 p-6">
-                <div className="flex items-start justify-between gap-2">
-                    <HeadingSmall
-                        title={__('Recurring')}
-                        description={__(
-                            'Subscriptions and bills detected from your transactions',
-                        )}
-                    />
-                    <Button
-                        variant="outline"
-                        onClick={() => void rescan()}
-                        disabled={scanning}
-                    >
-                        {scanning ? (
-                            <Spinner className="size-4" />
-                        ) : (
-                            <RefreshCw className="size-4" />
-                        )}
-                        {scanning ? __('Scanning…') : __('Scan again')}
-                    </Button>
-                </div>
+                <PageHeader
+                    title={__('Recurring')}
+                    description={__(
+                        'Subscriptions and bills detected from your transactions',
+                    )}
+                    actions={
+                        <Button
+                            variant="outline"
+                            onClick={() => void rescan()}
+                            disabled={scanning}
+                        >
+                            {scanning ? (
+                                <Spinner className="size-4" />
+                            ) : (
+                                <RefreshCw className="size-4" />
+                            )}
+                            {scanning ? __('Scanning…') : __('Scan again')}
+                        </Button>
+                    }
+                />
 
                 {series.length === 0 ? (
-                    <Card>
-                        <CardContent className="flex flex-col items-center gap-2 p-10 text-center">
-                            <p className="font-medium">
+                    <EmptyState className="p-10">
+                        <EmptyStateHeader>
+                            <EmptyStateTitle>
                                 {__('No recurring charges yet')}
-                            </p>
-                            <p className="max-w-md text-sm text-muted-foreground">
+                            </EmptyStateTitle>
+                            <EmptyStateDescription>
                                 {__(
                                     'A charge needs to appear at least three times on a steady cadence before it shows up here.',
                                 )}
-                            </p>
-                        </CardContent>
-                    </Card>
+                            </EmptyStateDescription>
+                        </EmptyStateHeader>
+                    </EmptyState>
                 ) : (
                     <>
                         <RecurringSummaryCards summary={summary} />

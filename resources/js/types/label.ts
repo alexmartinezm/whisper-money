@@ -12,6 +12,20 @@ export interface Label {
     created_at: string;
     updated_at: string;
     deleted_at: string | null;
+    // Set while the label is archived: it stays on past transactions and in
+    // filters, but cannot be assigned anew.
+    archived_at?: string | null;
+}
+
+export function isArchivedLabel(label: Pick<Label, 'archived_at'>): boolean {
+    return Boolean(label.archived_at);
+}
+
+/** The labels that can still be assigned: archived ones only stay where they are. */
+export function assignableLabels<T extends Pick<Label, 'archived_at'>>(
+    labels: T[],
+): T[] {
+    return labels.filter((label) => !isArchivedLabel(label));
 }
 
 export const LABEL_COLORS = [

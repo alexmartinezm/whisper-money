@@ -6,7 +6,7 @@ describe('PlanningPeriodNotice', () => {
     it('explains that a planning period has no activity yet', () => {
         render(<PlanningPeriodNotice />);
 
-        expect(screen.getByRole('alert')).toHaveClass('bg-amber-50');
+        expect(screen.getByRole('alert')).toHaveClass('bg-warning/10');
         expect(screen.getByText('Planning next period')).toBeInTheDocument();
         expect(
             screen.getByText(

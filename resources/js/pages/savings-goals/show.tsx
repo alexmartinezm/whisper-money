@@ -1,7 +1,7 @@
 import { index } from '@/actions/App/Http/Controllers/BudgetController';
 import { show } from '@/actions/App/Http/Controllers/SavingsGoalController';
-import HeadingSmall from '@/components/heading-small';
 import { MobileBackButton } from '@/components/mobile-back-button';
+import { PageHeader } from '@/components/page-header';
 import { ArchiveSavingsGoalDialog } from '@/components/savings-goals/archive-savings-goal-dialog';
 import { DeleteSavingsGoalDialog } from '@/components/savings-goals/delete-savings-goal-dialog';
 import { EditSavingsGoalDialog } from '@/components/savings-goals/edit-savings-goal-dialog';
@@ -23,6 +23,7 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Progress } from '@/components/ui/progress';
+import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
 import AppSidebarLayout from '@/layouts/app/app-sidebar-layout';
 import { BreadcrumbItem } from '@/types';
@@ -37,7 +38,6 @@ import {
     SavingsGoalStats,
 } from '@/types/savings-goal';
 import { ServerTransaction } from '@/types/transaction';
-import { formatCurrency } from '@/utils/currency';
 import { formatDate, formatMonthYear } from '@/utils/date';
 import { __ } from '@/utils/i18n';
 import { Head } from '@inertiajs/react';
@@ -102,124 +102,114 @@ export default function SavingsGoalShow({
             <Head title={savingsGoal.name} />
 
             <div className="space-y-6 p-6">
-                <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
-                    {/* min-w-0 + anywhere: a long name without spaces wraps
-                        inside the page instead of pushing it sideways. */}
-                    <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                        <HeadingSmall
-                            title={savingsGoal.name}
-                            description={
-                                <div className="flex flex-row flex-wrap items-center gap-1 text-sm">
-                                    {archived && (
-                                        <Badge variant="secondary">
-                                            {__('Archived')}
-                                        </Badge>
-                                    )}
-                                    {savingsGoal.kind === 'monthly' && (
-                                        <MonthlyBadge>
-                                            {__('Monthly')} ·{' '}
-                                            <MonthlyTargetRule
-                                                goal={savingsGoal}
-                                                currencyCode={currencyCode}
-                                            />
-                                        </MonthlyBadge>
-                                    )}
-                                    {savingsGoal.label && (
-                                        <span className="max-w-full truncate">
-                                            <LabelBadge
-                                                label={savingsGoal.label}
-                                            />
-                                        </span>
-                                    )}
-                                    {autoTagAccount && !archived && (
-                                        <Badge
-                                            variant="outline"
-                                            className="max-w-full gap-1"
-                                        >
-                                            <Wand2 className="size-3 shrink-0" />
-                                            <span className="truncate">
-                                                {__(
-                                                    'Auto-tags transfers into :account',
-                                                    {
-                                                        account:
-                                                            autoTagAccount.name,
-                                                    },
-                                                )}
-                                            </span>
-                                        </Badge>
-                                    )}
-                                    {savingsGoal.kind === 'monthly' && (
-                                        <span className="opacity-50">
-                                            {__('Since :month', {
-                                                month: formatMonthYear(
-                                                    new Date(
-                                                        savingsGoal.created_at,
-                                                    ),
-                                                    locale,
-                                                ),
-                                            })}
-                                        </span>
-                                    )}
-                                    {savingsGoal.target_date && (
-                                        <span className="opacity-50">
-                                            {__('Target :date', {
-                                                date: formatDate(
-                                                    savingsGoal.target_date,
-                                                    'MMM d, yyyy',
-                                                    locale,
-                                                ),
-                                            })}
-                                        </span>
-                                    )}
-                                </div>
-                            }
-                        />
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                        {/* Linking would change a frozen amount, so it goes
+                <PageHeader
+                    title={savingsGoal.name}
+                    description={
+                        <div className="flex flex-row flex-wrap items-center gap-1">
+                            {archived && (
+                                <Badge variant="secondary">
+                                    {__('Archived')}
+                                </Badge>
+                            )}
+                            {savingsGoal.kind === 'monthly' && (
+                                <MonthlyBadge>
+                                    {__('Monthly')} ·{' '}
+                                    <MonthlyTargetRule
+                                        goal={savingsGoal}
+                                        currencyCode={currencyCode}
+                                    />
+                                </MonthlyBadge>
+                            )}
+                            {savingsGoal.label && (
+                                <span className="max-w-full truncate">
+                                    <LabelBadge label={savingsGoal.label} />
+                                </span>
+                            )}
+                            {autoTagAccount && !archived && (
+                                <Badge
+                                    variant="outline"
+                                    className="max-w-full gap-1"
+                                >
+                                    <Wand2 className="size-3 shrink-0" />
+                                    <span className="truncate">
+                                        {__(
+                                            'Auto-tags transfers into :account',
+                                            {
+                                                account: autoTagAccount.name,
+                                            },
+                                        )}
+                                    </span>
+                                </Badge>
+                            )}
+                            {savingsGoal.kind === 'monthly' && (
+                                <span>
+                                    {__('Since :month', {
+                                        month: formatMonthYear(
+                                            new Date(savingsGoal.created_at),
+                                            locale,
+                                        ),
+                                    })}
+                                </span>
+                            )}
+                            {savingsGoal.target_date && (
+                                <span>
+                                    {__('Target :date', {
+                                        date: formatDate(
+                                            savingsGoal.target_date,
+                                            'MMM d, yyyy',
+                                            locale,
+                                        ),
+                                    })}
+                                </span>
+                            )}
+                        </div>
+                    }
+                    actions={
+                        <>
+                            {/* Linking would change a frozen amount, so it goes
                             away with the rest of the editing. */}
-                        {!archived && (
-                            <>
-                                <Button onClick={() => setLinkOpen(true)}>
-                                    {__('Link transactions')}
-                                </Button>
-                                <Button
-                                    variant="outline"
-                                    onClick={() => setEditOpen(true)}
-                                >
-                                    {__('Edit')}
-                                </Button>
-                                <Button
-                                    variant="outline"
-                                    onClick={() => setArchiveOpen(true)}
-                                >
-                                    {__('Archive')}
-                                </Button>
-                            </>
-                        )}
+                            {!archived && (
+                                <>
+                                    <Button onClick={() => setLinkOpen(true)}>
+                                        {__('Link transactions')}
+                                    </Button>
+                                    <Button
+                                        variant="outline"
+                                        onClick={() => setEditOpen(true)}
+                                    >
+                                        {__('Edit')}
+                                    </Button>
+                                    <Button
+                                        variant="outline"
+                                        onClick={() => setArchiveOpen(true)}
+                                    >
+                                        {__('Archive')}
+                                    </Button>
+                                </>
+                            )}
 
-                        <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                                <Button
-                                    variant="outline"
-                                    size="icon"
-                                    aria-label={__('More options')}
-                                >
-                                    <ChevronDown className="h-4 w-4" />
-                                </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                                <DropdownMenuItem
-                                    onClick={() => setDeleteOpen(true)}
-                                    variant="destructive"
-                                >
-                                    {__('Delete goal')}
-                                </DropdownMenuItem>
-                            </DropdownMenuContent>
-                        </DropdownMenu>
-                    </div>
-                </div>
+                            <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                    <Button
+                                        variant="outline"
+                                        size="icon"
+                                        aria-label={__('More options')}
+                                    >
+                                        <ChevronDown className="h-4 w-4" />
+                                    </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end">
+                                    <DropdownMenuItem
+                                        onClick={() => setDeleteOpen(true)}
+                                        variant="destructive"
+                                    >
+                                        {__('Delete goal')}
+                                    </DropdownMenuItem>
+                                </DropdownMenuContent>
+                            </DropdownMenu>
+                        </>
+                    }
+                />
 
                 {monthly ? (
                     <MonthlySavingsGoalView
@@ -306,6 +296,7 @@ function OneOffGoalBody({
     currencyCode: string;
 }) {
     const locale = useLocale();
+    const { formatAmount } = useFormatAmount();
     const statusColor = stats.status
         ? getSavingsGoalStatusColor(stats.status)
         : 'text-muted-foreground';
@@ -339,10 +330,9 @@ function OneOffGoalBody({
                     {savingsGoal.initial_amount > 0 && (
                         <p className="text-sm text-muted-foreground">
                             {__('Includes :amount you had already saved.', {
-                                amount: formatCurrency(
+                                amount: formatAmount(
                                     savingsGoal.initial_amount,
                                     currencyCode,
-                                    locale,
                                 ),
                             })}
                         </p>

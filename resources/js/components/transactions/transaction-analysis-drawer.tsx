@@ -16,15 +16,23 @@ import {
     DrawerHeader,
     DrawerTitle,
 } from '@/components/ui/drawer';
+import { EmptyState, EmptyStateDescription } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import {
     Popover,
     PopoverContent,
     PopoverTrigger,
 } from '@/components/ui/popover';
-import { useChartColors } from '@/hooks/use-chart-color-scheme';
+import {
+    StatTile,
+    StatTileHeader,
+    StatTileLabel,
+    StatTileValue,
+} from '@/components/ui/stat-tile';
 import { useExpandableCategories } from '@/hooks/use-expandable-categories';
+import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
+import { categoryChartColor } from '@/lib/chart-colors';
 import {
     filtersFingerprint,
     serializeFilters,
@@ -115,14 +123,6 @@ function detectMode(
     }
 
     return hasSignificantIncome(income, expense) ? 'income' : 'expense';
-}
-
-/** Compact axis ticks: an amount in cents in, "1.2K" out. */
-function compactAmount(value: number, locale: string): string {
-    return new Intl.NumberFormat(locale, {
-        notation: 'compact',
-        compactDisplay: 'short',
-    }).format(value / 100);
 }
 
 function modeLabel(mode: AnalysisMode): string {
@@ -699,9 +699,13 @@ export function TransactionAnalysisDrawer({
                     )}
 
                     {!isLoading && !error && !hasTransactions && (
-                        <p className="py-12 text-center text-sm text-muted-foreground">
-                            {__('No transactions match the current filters.')}
-                        </p>
+                        <EmptyState size="inline">
+                            <EmptyStateDescription>
+                                {__(
+                                    'No transactions match the current filters.',
+                                )}
+                            </EmptyStateDescription>
+                        </EmptyState>
                     )}
 
                     {!isLoading && !error && data && hasTransactions && (
@@ -736,7 +740,6 @@ export function TransactionAnalysisDrawer({
                                     months={monthlyPoints}
                                     average={trendRates.average}
                                     currency={currency}
-                                    locale={locale}
                                     showsIncome={showsIncome}
                                     firstDate={data.summary.first_date ?? null}
                                 />
@@ -744,7 +747,6 @@ export function TransactionAnalysisDrawer({
                                 <OverTimeChart
                                     points={data.over_time.points}
                                     currency={currency}
-                                    locale={locale}
                                     mode={boundedMode}
                                 />
                             )}
@@ -769,7 +771,6 @@ export function TransactionAnalysisDrawer({
                                 <PayeeBreakdown
                                     slices={data.by_payee}
                                     currency={currency}
-                                    locale={locale}
                                 />
                             )}
 
@@ -872,21 +873,16 @@ function SummaryCards({
                         currency={currency}
                         tone={net >= 0 ? 'income' : 'expense'}
                     />
-                    <div className="rounded-lg bg-muted/50 p-4">
-                        <div className="flex h-6 items-center">
-                            <p className="text-xs text-muted-foreground">
-                                {__('Margin')}
-                            </p>
-                        </div>
-                        <p
-                            className={cn(
-                                'mt-1 text-lg font-semibold tabular-nums',
-                                net >= 0 ? 'text-emerald-600' : 'text-red-600',
-                            )}
+                    <StatTile variant="muted">
+                        <StatTileHeader className="h-6">
+                            <StatTileLabel>{__('Margin')}</StatTileLabel>
+                        </StatTileHeader>
+                        <StatTileValue
+                            className={cn(net >= 0 && 'text-success')}
                         >
                             {margin}%
-                        </p>
-                    </div>
+                        </StatTileValue>
+                    </StatTile>
                 </div>
             ) : (
                 <div className="grid grid-cols-2 gap-3">
@@ -896,24 +892,23 @@ function SummaryCards({
                         currency={currency}
                         tone="expense"
                     />
-                    <div className="rounded-lg bg-muted/50 p-4">
-                        <div className="flex h-6 items-center justify-between">
-                            <p className="text-xs text-muted-foreground">
-                                {__('Avg / day')}
-                            </p>
+                    <StatTile variant="muted">
+                        <StatTileHeader className="h-6">
+                            <StatTileLabel>{__('Avg / day')}</StatTileLabel>
                             <DayEditorPopover
                                 days={days}
                                 isOverridden={isDaysOverridden}
                                 isSaved={isSaved}
                                 onApply={onApplyDays}
                             />
-                        </div>
-                        <AmountDisplay
-                            amountInCents={averagePerDay}
-                            currencyCode={currency}
-                            className="mt-1 text-lg font-semibold text-red-600 tabular-nums"
-                        />
-                    </div>
+                        </StatTileHeader>
+                        <StatTileValue>
+                            <AmountDisplay
+                                amountInCents={averagePerDay}
+                                currencyCode={currency}
+                            />
+                        </StatTileValue>
+                    </StatTile>
                 </div>
             )}
 
@@ -942,23 +937,22 @@ function SummaryCard({
     badge?: ReactNode;
 }) {
     return (
-        <div className="rounded-lg bg-muted/50 p-4">
-            <div className="flex h-6 items-center">
-                <p className="text-xs text-muted-foreground">{label}</p>
-            </div>
-            <div className="mt-1 flex flex-wrap items-baseline gap-x-2">
-                <AmountDisplay
-                    amountInCents={amount}
-                    currencyCode={currency}
-                    className={cn(
-                        'text-lg font-semibold tabular-nums',
-                        tone === 'income' && 'text-emerald-600',
-                        tone === 'expense' && 'text-red-600',
-                    )}
-                />
+        <StatTile variant="muted">
+            <StatTileHeader className="h-6">
+                <StatTileLabel>{label}</StatTileLabel>
+            </StatTileHeader>
+            <div className="flex flex-wrap items-baseline gap-x-2">
+                <StatTileValue
+                    className={cn(tone === 'income' && 'text-success')}
+                >
+                    <AmountDisplay
+                        amountInCents={amount}
+                        currencyCode={currency}
+                    />
+                </StatTileValue>
                 {badge}
             </div>
-        </div>
+        </StatTile>
     );
 }
 
@@ -1058,10 +1052,11 @@ function TrendCards({
                                             'flex items-center gap-0.5 font-medium tabular-nums',
                                             change === 0 &&
                                                 'text-muted-foreground',
-                                            isAdverse && 'text-amber-500',
+                                            isAdverse &&
+                                                'text-muted-foreground',
                                             change !== 0 &&
                                                 !isAdverse &&
-                                                'text-emerald-500',
+                                                'text-success',
                                         )}
                                     >
                                         <ChangeIcon className="size-3.5" />
@@ -1147,7 +1142,7 @@ function ModeToggle({
                         );
                     })}
                     {unavailable && (
-                        <p className="px-2 pt-1 text-xs text-amber-600">
+                        <p className="px-2 pt-1 text-xs text-warning">
                             {__(
                                 'Monthly trend needs at least one whole calendar month.',
                             )}
@@ -1259,14 +1254,13 @@ function DayEditorPopover({
 function OverTimeChart({
     points,
     currency,
-    locale,
     mode,
 }: {
     points: OverTimePoint[];
     currency: string;
-    locale: string;
     mode: BoundedMode;
 }) {
+    const { formatCompactAmount } = useFormatAmount();
     const cumulativeKey =
         mode === 'income' ? 'cumulative_net' : 'cumulative_expense';
     const cumulativeLabel =
@@ -1296,7 +1290,9 @@ function OverTimeChart({
                         tickLine={false}
                         axisLine={false}
                         width={48}
-                        tickFormatter={(value) => compactAmount(value, locale)}
+                        tickFormatter={(value) =>
+                            formatCompactAmount(value, currency)
+                        }
                     />
                     <Tooltip
                         content={
@@ -1431,17 +1427,16 @@ function MonthlyTrendChart({
     months,
     average,
     currency,
-    locale,
     showsIncome,
     firstDate,
 }: {
     months: MonthlyPoint[];
     average: number;
     currency: string;
-    locale: string;
     showsIncome: boolean;
     firstDate: string | null;
 }) {
+    const { formatCompactAmount } = useFormatAmount();
     const config: ChartConfig = {
         expense: { label: __('Expenses'), color: 'var(--color-chart-5)' },
         ...(showsIncome
@@ -1470,7 +1465,9 @@ function MonthlyTrendChart({
                         tickLine={false}
                         axisLine={false}
                         width={48}
-                        tickFormatter={(value) => compactAmount(value, locale)}
+                        tickFormatter={(value) =>
+                            formatCompactAmount(value, currency)
+                        }
                     />
                     <Tooltip
                         content={
@@ -1699,7 +1696,7 @@ function LargestTransactions({
                                     <AmountDisplay
                                         amountInCents={-item.amount}
                                         currencyCode={currency}
-                                        className="font-mono text-red-600 tabular-nums"
+                                        className="font-mono tabular-nums"
                                     />
                                 </td>
                             </tr>
@@ -1775,7 +1772,6 @@ function CategoryBreakdown({
     slices: CategorySlice[];
     currency: string;
 }) {
-    const { categoryBarColor } = useChartColors();
     const total = slices.reduce((sum, slice) => sum + slice.amount, 0);
 
     const childrenById = useMemo(() => {
@@ -1800,7 +1796,7 @@ function CategoryBreakdown({
         getAmount: (item) => item.amount,
         getPercentage: (item) => (total > 0 ? (item.amount / total) * 100 : 0),
         getBarColor: (item, index) =>
-            categoryBarColor((item.color ?? 'gray') as CategoryColor, index),
+            categoryChartColor((item.color ?? 'gray') as CategoryColor, index),
         renderLeading: (item) => categoryLeading(item.color, item.icon),
         canExpand: (item) => (item.children?.length ?? 0) > 0,
     };
@@ -1828,15 +1824,14 @@ function HorizontalBarBreakdown({
     title,
     data,
     currency,
-    locale,
     color,
 }: {
     title: string;
     data: { name: string; amount: number }[];
     currency: string;
-    locale: string;
     color: string;
 }) {
+    const { formatCompactAmount } = useFormatAmount();
     const config: ChartConfig = {
         amount: { label: __('Spent'), color },
     };
@@ -1858,7 +1853,7 @@ function HorizontalBarBreakdown({
                             type="number"
                             hide
                             tickFormatter={(value) =>
-                                compactAmount(value, locale)
+                                formatCompactAmount(value, currency)
                             }
                         />
                         <YAxis
@@ -1894,7 +1889,6 @@ function TagBreakdown({
     slices: TagSlice[];
     currency: string;
 }) {
-    const { categoryBarColor } = useChartColors();
     const total = slices.reduce((sum, slice) => sum + slice.amount, 0);
 
     const adapter: CategoryBreakdownAdapter<TagSlice> = {
@@ -1904,12 +1898,12 @@ function TagBreakdown({
         getAmount: (item) => item.amount,
         getPercentage: (item) => (total > 0 ? (item.amount / total) * 100 : 0),
         getBarColor: (item, index) =>
-            categoryBarColor((item.color ?? 'gray') as CategoryColor, index),
+            categoryChartColor((item.color ?? 'gray') as CategoryColor, index),
         renderLeading: (item, index) => (
             <span
                 className="size-3 shrink-0 rounded-full"
                 style={{
-                    backgroundColor: categoryBarColor(
+                    backgroundColor: categoryChartColor(
                         (item.color ?? 'gray') as CategoryColor,
                         index,
                     ),
@@ -1938,18 +1932,15 @@ function TagBreakdown({
 function PayeeBreakdown({
     slices,
     currency,
-    locale,
 }: {
     slices: PayeeSlice[];
     currency: string;
-    locale: string;
 }) {
     return (
         <HorizontalBarBreakdown
             title={__('Spending by payee')}
             data={slices.slice(0, 8)}
             currency={currency}
-            locale={locale}
             color="var(--color-chart-3)"
         />
     );

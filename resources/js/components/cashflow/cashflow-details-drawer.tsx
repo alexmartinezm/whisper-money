@@ -14,6 +14,7 @@ import {
     WholeAmount,
 } from '@/components/cashflow/summary-card-parts';
 import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
 import {
     Drawer,
     DrawerClose,
@@ -22,6 +23,12 @@ import {
     DrawerHeader,
     DrawerTitle,
 } from '@/components/ui/drawer';
+import {
+    StatTile,
+    StatTileDescription,
+    StatTileLabel,
+    StatTileValue,
+} from '@/components/ui/stat-tile';
 import {
     CashflowBudgetMargin,
     CashflowPeriodType,
@@ -51,7 +58,8 @@ interface CashflowDetailsDrawerProps {
     hrefs?: CashflowBlockHrefs;
 }
 
-function StatTile({
+/** One of the four figures above the income bar. */
+function DrawerFigure({
     label,
     caption,
     children,
@@ -61,15 +69,11 @@ function StatTile({
     children: ReactNode;
 }) {
     return (
-        <div className="rounded-lg bg-muted/50 p-4">
-            <p className="text-xs text-muted-foreground">{label}</p>
-            <div className="mt-1 text-lg font-semibold tabular-nums">
-                {children}
-            </div>
-            {caption && (
-                <p className="text-xs text-muted-foreground">{caption}</p>
-            )}
-        </div>
+        <StatTile variant="muted">
+            <StatTileLabel>{label}</StatTileLabel>
+            <StatTileValue>{children}</StatTileValue>
+            {caption && <StatTileDescription>{caption}</StatTileDescription>}
+        </StatTile>
     );
 }
 
@@ -145,7 +149,7 @@ function IncomeBar({
                 </p>
             )}
             {hasIncome && available < 0 && (
-                <p className="text-xs text-red-600 dark:text-red-400">
+                <p className="text-xs text-warning">
                     {__('You allocated more than you earned:')}{' '}
                     <WholeAmount
                         amountInCents={-available}
@@ -190,9 +194,7 @@ function PreviousChange({
             <Icon
                 className={cn(
                     'size-3',
-                    isFavorable
-                        ? 'text-green-600 dark:text-green-400'
-                        : 'text-red-600 dark:text-red-400',
+                    isFavorable ? 'text-success' : 'text-muted-foreground',
                 )}
             />
             <span className="whitespace-nowrap">
@@ -319,56 +321,58 @@ function BudgetsPanel({
     );
 
     return (
-        <section className="rounded-lg border p-4">
-            <div className="flex items-baseline justify-between gap-2">
-                <h3 className="text-sm font-medium">{title}</h3>
-                <p className="text-xs text-muted-foreground">
-                    <WholeAmount
-                        amountInCents={reserved}
-                        currencyCode={currency}
-                        className="text-xs"
-                    />{' '}
-                    {__('reserved')}
-                </p>
-            </div>
-            {budgets.length === 0 ? (
-                <p className="mt-3 text-xs text-muted-foreground">
-                    {emptyText}
-                </p>
-            ) : (
-                <ul className="mt-3 flex flex-col gap-2">
-                    {budgets.map((budget) => (
-                        <li
-                            key={budget.budget_period_id}
-                            className="flex items-center justify-between gap-3 text-sm"
-                        >
-                            <div className="min-w-0">
-                                <p className="truncate">{budget.name}</p>
-                                <p className="text-xs text-muted-foreground">
-                                    <WholeAmount
-                                        amountInCents={budget.spent}
-                                        currencyCode={currency}
-                                        className="text-xs"
-                                    />{' '}
-                                    {__('of')}{' '}
-                                    <WholeAmount
-                                        amountInCents={budget.allocated}
-                                        currencyCode={currency}
-                                        className="text-xs"
-                                    />
-                                </p>
-                            </div>
-                            <WholeAmount
-                                amountInCents={budget.margin}
-                                currencyCode={currency}
-                                weight="medium"
-                                className={signTone(budget.margin)}
-                            />
-                        </li>
-                    ))}
-                </ul>
-            )}
-        </section>
+        <Card size="sm">
+            <CardContent>
+                <div className="flex items-baseline justify-between gap-2">
+                    <h3 className="text-sm font-medium">{title}</h3>
+                    <p className="text-xs text-muted-foreground">
+                        <WholeAmount
+                            amountInCents={reserved}
+                            currencyCode={currency}
+                            className="text-xs"
+                        />{' '}
+                        {__('reserved')}
+                    </p>
+                </div>
+                {budgets.length === 0 ? (
+                    <p className="mt-3 text-xs text-muted-foreground">
+                        {emptyText}
+                    </p>
+                ) : (
+                    <ul className="mt-3 flex flex-col gap-2">
+                        {budgets.map((budget) => (
+                            <li
+                                key={budget.budget_period_id}
+                                className="flex items-center justify-between gap-3 text-sm"
+                            >
+                                <div className="min-w-0">
+                                    <p className="truncate">{budget.name}</p>
+                                    <p className="text-xs text-muted-foreground">
+                                        <WholeAmount
+                                            amountInCents={budget.spent}
+                                            currencyCode={currency}
+                                            className="text-xs"
+                                        />{' '}
+                                        {__('of')}{' '}
+                                        <WholeAmount
+                                            amountInCents={budget.allocated}
+                                            currencyCode={currency}
+                                            className="text-xs"
+                                        />
+                                    </p>
+                                </div>
+                                <WholeAmount
+                                    amountInCents={budget.margin}
+                                    currencyCode={currency}
+                                    weight="medium"
+                                    className={signTone(budget.margin)}
+                                />
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </CardContent>
+        </Card>
     );
 }
 
@@ -439,28 +443,26 @@ export function CashflowDetailsDrawer({
                     </DrawerHeader>
 
                     <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                        <StatTile label={__('Income')}>
+                        <DrawerFigure label={__('Income')}>
                             <WholeAmount
                                 amountInCents={current.income}
                                 currencyCode={currency}
-                                className="text-lg"
                             />
-                        </StatTile>
-                        <StatTile label={__('Allocated')}>
+                        </DrawerFigure>
+                        <DrawerFigure label={__('Allocated')}>
                             <WholeAmount
                                 amountInCents={allocatedOf(current)}
                                 currencyCode={currency}
-                                className="text-lg"
                             />
-                        </StatTile>
-                        <StatTile label={__('Available')}>
+                        </DrawerFigure>
+                        <DrawerFigure label={__('Available')}>
                             <WholeAmount
                                 amountInCents={available}
                                 currencyCode={currency}
-                                className={cn('text-lg', signTone(available))}
+                                className={signTone(available)}
                             />
-                        </StatTile>
-                        <StatTile
+                        </DrawerFigure>
+                        <DrawerFigure
                             label={__('Free (cashflow)')}
                             caption={
                                 <>
@@ -476,9 +478,9 @@ export function CashflowDetailsDrawer({
                             <WholeAmount
                                 amountInCents={free}
                                 currencyCode={currency}
-                                className={cn('text-lg', signTone(free))}
+                                className={signTone(free)}
                             />
-                        </StatTile>
+                        </DrawerFigure>
                     </div>
 
                     <IncomeBar summary={current} currency={currency} />

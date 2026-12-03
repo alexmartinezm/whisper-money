@@ -2,6 +2,7 @@ import { BetaConnectorBadge } from '@/components/open-banking/beta-connector';
 import { ConnectAccountDialog } from '@/components/open-banking/connect-account-dialog';
 import { ConnectionStatusBadge } from '@/components/open-banking/connection-status-badge';
 import { DisconnectDialog } from '@/components/open-banking/disconnect-dialog';
+import { usePwaReconnectGate } from '@/components/open-banking/pwa-bank-redirect-notice';
 import { UpdateCredentialsDialog } from '@/components/open-banking/update-credentials-dialog';
 import { UpgradeDialog } from '@/components/subscription/upgrade-dialog';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -33,6 +34,7 @@ import {
 import { CONNECT_PROVIDERS } from '@/lib/connect-providers';
 import { getCsrfToken } from '@/lib/csrf';
 import { leavePage } from '@/lib/leave-page';
+import { reconnect } from '@/routes/open-banking';
 import type { SharedData } from '@/types';
 import type { BankingConnection } from '@/types/banking';
 import { __ } from '@/utils/i18n';
@@ -55,14 +57,12 @@ interface Props {
     connections: BankingConnection[];
 }
 
-/** The amber "nothing is broken, but do something" notice under a card. */
-function AmberNotice({ children }: { children: ReactNode }) {
+/** The warning "nothing is broken, but do something" notice under a card. */
+function WarningNotice({ children }: { children: ReactNode }) {
     return (
-        <Alert className="mt-3 border-amber-500/20 bg-amber-500/10 text-amber-700 dark:text-amber-300">
+        <Alert variant="warning" className="mt-3">
             <Clock />
-            <AlertDescription className="text-amber-700 dark:text-amber-300">
-                {children}
-            </AlertDescription>
+            <AlertDescription>{children}</AlertDescription>
         </Alert>
     );
 }
@@ -109,6 +109,7 @@ export default function ConnectionsPage({ connections }: Props) {
     const [updateCredentialsConnection, setUpdateCredentialsConnection] =
         useState<BankingConnection | null>(null);
     const [reconnectingId, setReconnectingId] = useState<string | null>(null);
+    const { requestReconnect, reconnectDialog } = usePwaReconnectGate();
 
     const hasSyncing = connections.some(isFirstSyncRunning);
 
@@ -135,7 +136,16 @@ export default function ConnectionsPage({ connections }: Props) {
         router.post(`/settings/connections/${connection.id}/sync`);
     }
 
-    async function handleReconnect(connection: BankingConnection) {
+    function handleReconnect(connection: BankingConnection) {
+        requestReconnect({
+            bankName: connection.aspsp_name,
+            browserUrl: reconnect.url(connection.id),
+            beta: connection.is_beta,
+            reconnectHere: () => startReconnect(connection),
+        });
+    }
+
+    async function startReconnect(connection: BankingConnection) {
         setReconnectingId(connection.id);
         try {
             const response = await fetch(
@@ -494,7 +504,7 @@ export default function ConnectionsPage({ connections }: Props) {
                                         </div>
                                         {(isWaitingForBank(connection) ||
                                             isBackingOff(connection)) && (
-                                            <AmberNotice>
+                                            <WarningNotice>
                                                 <p>
                                                     {__(
                                                         'Your bank limits how often we can fetch your data. We will retry automatically.',
@@ -508,10 +518,10 @@ export default function ConnectionsPage({ connections }: Props) {
                                                         )}
                                                     </p>
                                                 )}
-                                            </AmberNotice>
+                                            </WarningNotice>
                                         )}
                                         {isExpiringSoon(connection) && (
-                                            <AmberNotice>
+                                            <WarningNotice>
                                                 <p>
                                                     {__(
                                                         'Your bank only grants access for a limited time, and this permission runs out shortly. Renew it now and your transactions keep arriving without a gap.',
@@ -530,14 +540,14 @@ export default function ConnectionsPage({ connections }: Props) {
                                                         )
                                                     }
                                                 />
-                                            </AmberNotice>
+                                            </WarningNotice>
                                         )}
                                         {connection.status === 'error' && (
-                                            <div className="mt-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3 dark:bg-destructive/10">
+                                            <div className="mt-3 rounded-lg border border-destructive/30 bg-destructive/10 p-3">
                                                 <div className="flex items-start gap-2">
-                                                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive dark:text-destructive-foreground" />
+                                                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
                                                     <div className="space-y-2">
-                                                        <p className="text-sm text-destructive dark:text-foreground">
+                                                        <p className="text-sm text-destructive">
                                                             {__(
                                                                 connection.error_message ??
                                                                     'An unexpected error occurred during sync.',
@@ -660,6 +670,8 @@ export default function ConnectionsPage({ connections }: Props) {
                         }}
                     />
                 )}
+
+                {reconnectDialog}
             </SettingsLayout>
         </AppLayout>
     );

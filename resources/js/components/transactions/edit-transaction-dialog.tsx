@@ -5,6 +5,7 @@ import { Shortcut } from '@/components/shortcuts/shortcut';
 import { ShortcutKbd } from '@/components/shortcuts/shortcut-kbd';
 import { CategorySelect } from '@/components/transactions/category-select';
 import { TransactionRowDropdownMenuContent } from '@/components/transactions/transaction-row-dropdown-menu';
+import { AmountDisplay } from '@/components/ui/amount-display';
 import { AmountInput } from '@/components/ui/amount-input';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -33,6 +34,7 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useSyncContext } from '@/contexts/sync-context';
+import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
 import { ownsBalanceUpdates } from '@/hooks/use-owns-balance-updates';
 import { useShortcutHint } from '@/hooks/use-shortcut';
@@ -60,9 +62,8 @@ import {
 } from '@/types/account';
 import { type AutomationRule } from '@/types/automation-rule';
 import { type Category } from '@/types/category';
-import { type Label } from '@/types/label';
+import { isArchivedLabel, type Label } from '@/types/label';
 import { type DecryptedTransaction } from '@/types/transaction';
-import { formatCurrency } from '@/utils/currency';
 import { formatDate, todayDateString } from '@/utils/date';
 import { __ } from '@/utils/i18n';
 import { router, usePage } from '@inertiajs/react';
@@ -85,7 +86,7 @@ import {
     Split,
     Trash2,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { toast } from 'sonner';
 
@@ -224,6 +225,10 @@ function formatSourceDate(date: string, locale: string): string {
     return formatted.charAt(0).toUpperCase() + formatted.slice(1);
 }
 
+function labelIdsOf(source: DecryptedTransaction): string[] {
+    return source.label_ids || source.labels?.map((l) => l.id) || [];
+}
+
 export function EditTransactionDialog({
     transaction,
     categories,
@@ -246,6 +251,7 @@ export function EditTransactionDialog({
     onRequestEdit,
 }: EditTransactionDialogProps) {
     const locale = useLocale();
+    const { formatAmount } = useFormatAmount();
     const { auth, currencies } = usePage<SharedData>().props;
     const userCurrencyCode = auth.user.currency_code;
 
@@ -346,16 +352,25 @@ export function EditTransactionDialog({
             ? formatSourceDate(sourceDate, locale)
             : null;
 
+    // A duplicate is a new transaction, and an archived label can't be
+    // assigned anew, so the copy leaves those behind. An effect event, so new
+    // labels arriving don't re-run the effect below and reset the form.
+    const withoutArchivedLabels = useEffectEvent((labelIds: string[]) => {
+        const archivedIds = new Set(
+            labels.filter(isArchivedLabel).map((label) => label.id),
+        );
+
+        return labelIds.filter((id) => !archivedIds.has(id));
+    });
+
     useEffect(() => {
-        function fillFrom(source: DecryptedTransaction) {
+        function fillFrom(source: DecryptedTransaction, labelIds: string[]) {
             setDescription(source.decryptedDescription);
             setUnsignedAmount(Math.abs(source.amount));
             setTransactionType(source.amount > 0 ? 'income' : 'expense');
             setCurrencyCode(source.currency_code);
             setCategoryId(source.category_id || 'null');
-            setSelectedLabelIds(
-                source.label_ids || source.labels?.map((l) => l.id) || [],
-            );
+            setSelectedLabelIds(labelIds);
             setNotes(source.decryptedNotes || '');
             setShowNotes(!!source.decryptedNotes);
         }
@@ -363,7 +378,7 @@ export function EditTransactionDialog({
         if (mode === 'edit' && transaction) {
             setTransactionDate(transaction.transaction_date);
             setAccountId(transaction.account_id);
-            fillFrom(transaction);
+            fillFrom(transaction, labelIdsOf(transaction));
         } else if (mode === 'create' && open) {
             const today = todayDateString();
             setTransactionDate(today);
@@ -402,7 +417,10 @@ export function EditTransactionDialog({
             setSelectedLabelIds([]);
             setNotes('');
             if (duplicateFrom) {
-                fillFrom(duplicateFrom);
+                fillFrom(
+                    duplicateFrom,
+                    withoutArchivedLabels(labelIdsOf(duplicateFrom)),
+                );
             }
             isDuplicate.current = !!duplicateFrom;
             defaultCategoryId.current = duplicateFrom?.category_id || 'null';
@@ -1078,12 +1096,7 @@ export function EditTransactionDialog({
             : null;
 
     const formattedAmount = transaction
-        ? new Intl.NumberFormat(locale, {
-              style: 'currency',
-              currency: transaction.currency_code,
-          })
-              .format(transaction.amount / 100)
-              .replace(/\s/g, '\u202F')
+        ? formatAmount(transaction.amount, transaction.currency_code)
         : '';
 
     // The editable branch mirrors the input, which is unsigned - the toggle owns
@@ -1097,11 +1110,7 @@ export function EditTransactionDialog({
     const formattedConvertedAmount =
         convertedAmount === null || !selectedAccount
             ? null
-            : formatCurrency(
-                  convertedAmount,
-                  selectedAccount.currency_code,
-                  locale,
-              );
+            : formatAmount(convertedAmount, selectedAccount.currency_code);
 
     // What the source reported and the user cannot change. The date is only
     // here on a part of a split: this fork lets every other transaction be
@@ -1581,9 +1590,15 @@ export function EditTransactionDialog({
                                                 {accountName ?? ''}
                                             </div>
                                         </div>
-                                        <div className="shrink-0 text-2xl font-semibold tabular-nums">
-                                            {formattedAmount}
-                                        </div>
+                                        <AmountDisplay
+                                            amountInCents={transaction.amount}
+                                            currencyCode={
+                                                transaction.currency_code
+                                            }
+                                            className="shrink-0 tabular-nums"
+                                            size="2xl"
+                                            weight="semibold"
+                                        />
                                     </div>
 
                                     <div className="space-y-2">

@@ -37,7 +37,7 @@ import {
     RolloverType,
 } from '@/types/budget';
 import { Category } from '@/types/category';
-import { Label } from '@/types/label';
+import { assignableLabels, Label } from '@/types/label';
 import { __ } from '@/utils/i18n';
 import { router, usePage } from '@inertiajs/react';
 import React, { useState } from 'react';
@@ -308,7 +308,7 @@ export function CreateBudgetDialog({
                                         <MultiSelect
                                             id="labels"
                                             options={labelTrackingOptions(
-                                                allLabels,
+                                                assignableLabels(allLabels),
                                             )}
                                             selected={selectedLabelIds}
                                             onChange={setSelectedLabelIds}

@@ -3,12 +3,14 @@ import {
     matches as matchesRoute,
     status as statusRoute,
 } from '@/actions/App/Http/Controllers/Settings/AutomationRuleApplicationController';
+import { AmountDisplay } from '@/components/ui/amount-display';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { EmptyState, EmptyStateDescription } from '@/components/ui/empty-state';
 import type { AutomationRule } from '@/types/automation-rule';
+import { assignableLabels } from '@/types/label';
 import type { ServerTransaction } from '@/types/transaction';
-import { formatCurrency } from '@/utils/currency';
 import { __ } from '@/utils/i18n';
 import { format, parseISO } from 'date-fns';
 import { ArrowLeft, ArrowRight, Loader2, Sparkles } from 'lucide-react';
@@ -348,11 +350,13 @@ export function ApplyAutomationRuleFlow({
                         <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
                     </div>
                 ) : transactions.length === 0 ? (
-                    <div className="p-6 text-center text-sm text-muted-foreground">
-                        {__(
-                            'No matching transactions. Future transactions will still be categorized automatically.',
-                        )}
-                    </div>
+                    <EmptyState size="inline">
+                        <EmptyStateDescription>
+                            {__(
+                                'No matching transactions. Future transactions will still be categorized automatically.',
+                            )}
+                        </EmptyStateDescription>
+                    </EmptyState>
                 ) : (
                     <ul className="divide-y">
                         {transactions.map((tx) => (
@@ -432,7 +436,8 @@ function PreviewRow({
         : '';
     const currentCategory = transaction.category?.name ?? __('Uncategorized');
     const newCategory = rule.category?.name ?? null;
-    const newLabels = rule.labels ?? [];
+    // The server skips archived labels when it runs the rule.
+    const newLabels = assignableLabels(rule.labels ?? []);
     const existingLabelIds = new Set(
         transaction.labels?.map((l) => l.id) ?? [],
     );
@@ -444,12 +449,11 @@ function PreviewRow({
                 <span className="line-clamp-1 font-medium">
                     {transaction.description}
                 </span>
-                <span className="shrink-0 tabular-nums">
-                    {formatCurrency(
-                        transaction.amount,
-                        transaction.currency_code,
-                    )}
-                </span>
+                <AmountDisplay
+                    amountInCents={transaction.amount}
+                    currencyCode={transaction.currency_code}
+                    className="shrink-0 tabular-nums"
+                />
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 <span>{date}</span>

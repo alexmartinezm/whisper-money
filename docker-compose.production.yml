@@ -13,9 +13,13 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
-    # Long enough for supervisor to stop the queue workers in order (see
-    # docker/supervisor/supervisord.conf) instead of the default 10s, after which
-    # Docker SIGKILLs them mid-poll and every one reports a lost connection.
+    # Instead of the default 10s, after which Docker SIGKILLs the queue workers
+    # mid-poll and every one reports a lost connection. Supervisor stops the
+    # programs one at a time (see docker/supervisor/supervisord.conf); this
+    # covers the usual stop (idle workers exit at once, nginx, php-fpm and the
+    # stores in under a second) plus one long job finishing. If several workers
+    # are each mid-way through a long job, Docker kills the container when the
+    # period runs out.
     stop_grace_period: 150s
     restart: unless-stopped
 
