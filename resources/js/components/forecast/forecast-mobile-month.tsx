@@ -1,17 +1,9 @@
 import { useForecastEditor } from '@/components/forecast/forecast-editor';
 import { KindBadge } from '@/components/forecast/forecast-plan-cells';
 import { AddLineButton } from '@/components/forecast/forecast-plan-table';
-import { UpgradeDialog } from '@/components/subscription/upgrade-dialog';
 import { AmountDisplay } from '@/components/ui/amount-display';
-import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import {
-    EmptyState,
-    EmptyStateDescription,
-    EmptyStateHeader,
-    EmptyStateMedia,
-    EmptyStateTitle,
-} from '@/components/ui/empty-state';
+import { EmptyState, EmptyStateDescription } from '@/components/ui/empty-state';
 import {
     StatTile,
     StatTileDescription,
@@ -33,7 +25,7 @@ import { type ProjectedMonth } from '@/lib/forecast/types';
 import { cn } from '@/lib/utils';
 import { type ForecastMonthColumn } from '@/types/forecast';
 import { __ } from '@/utils/i18n';
-import { ChevronRightIcon, LockIcon } from 'lucide-react';
+import { ChevronRightIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 const CHIP =
@@ -41,7 +33,8 @@ const CHIP =
 
 /**
  * The months as a row of chips that scrolls sideways: the one picked filled,
- * those that run short marked ⚠, those of the free plan locked.
+ * those that run short marked ⚠. Every month is shown to everyone: this fork
+ * has no free-plan state (sync adaptation).
  */
 export function ForecastMonthChips({
     months,
@@ -73,8 +66,7 @@ export function ForecastMonthChips({
         >
             {months.map((column) => {
                 const selected = column.month === selectedMonth;
-                const locked = column.status === 'locked';
-                const short = !locked && isShortMonth(column.month);
+                const short = isShortMonth(column.month);
 
                 return (
                     <button
@@ -91,17 +83,9 @@ export function ForecastMonthChips({
                             !selected &&
                                 short &&
                                 'border-destructive/30 text-destructive',
-                            !selected && locked && 'text-muted-foreground',
                         )}
                         data-test={`forecast-month-chip-${column.month}`}
-                        data-locked={locked || undefined}
                     >
-                        {locked && (
-                            <LockIcon
-                                aria-label={__('Available with Pro')}
-                                className="size-3"
-                            />
-                        )}
                         {monthShortLabel(column.month, locale)}
                         {short && (
                             <span role="img" aria-label={__('has a warning')}>
@@ -266,43 +250,6 @@ function GroupRow({
                 </div>
             )}
         </div>
-    );
-}
-
-/** A month the free plan does not show: what Pro would show instead of its figures. */
-export function LockedMonthCard({ month }: { month: string }) {
-    const locale = useLocale();
-    const [open, setOpen] = useState(false);
-
-    return (
-        <Card size="sm" data-test="forecast-month-locked">
-            <h2 className="px-(--card-px) text-base font-semibold first-letter:uppercase">
-                {monthWithYear(month, locale)}
-            </h2>
-            <EmptyState size="inline">
-                <EmptyStateHeader>
-                    <EmptyStateMedia variant="icon">
-                        <LockIcon />
-                    </EmptyStateMedia>
-                    <EmptyStateTitle>
-                        {__('Available with Pro')}
-                    </EmptyStateTitle>
-                    <EmptyStateDescription>
-                        {__(
-                            'On the free plan you see next month. With Pro you see 12 months, we warn you before an account runs short and you can edit your plan.',
-                        )}
-                    </EmptyStateDescription>
-                </EmptyStateHeader>
-                <Button onClick={() => setOpen(true)}>
-                    {__('Unlock 12 months with Pro')}
-                </Button>
-            </EmptyState>
-            <UpgradeDialog
-                open={open}
-                onOpenChange={setOpen}
-                source="forecast"
-            />
-        </Card>
     );
 }
 

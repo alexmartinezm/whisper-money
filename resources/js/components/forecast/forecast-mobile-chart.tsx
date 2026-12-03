@@ -30,7 +30,8 @@ interface ForecastMobileChartProps {
 
 /**
  * The months the phone's chart draws: the last closed month, for context,
- * then the month in progress, the projected months and the locked ones.
+ * then the month in progress and the projected months (this fork has no
+ * locked months: sync adaptation).
  */
 export function mobileChartPoints(
     forecast: ForecastData | ForecastAllData,
@@ -178,11 +179,7 @@ export function ForecastMobileChart({
                                 data-test={`forecast-mobile-bar-${point.month}`}
                             >
                                 <span
-                                    className={cn(
-                                        'w-3/5 rounded-t-[2px]',
-                                        point.status === 'locked' &&
-                                            'border border-dashed border-muted-foreground/40',
-                                    )}
+                                    className="w-3/5 rounded-t-[2px]"
                                     style={{
                                         height: barHeight(point, highest),
                                         background: barBackground(point, color),

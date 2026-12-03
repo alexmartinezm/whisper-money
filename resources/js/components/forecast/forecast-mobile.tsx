@@ -7,7 +7,6 @@ import { ForecastMobileChart } from '@/components/forecast/forecast-mobile-chart
 import {
     ForecastMonthCard,
     ForecastMonthChips,
-    LockedMonthCard,
 } from '@/components/forecast/forecast-mobile-month';
 import { AmountDisplay } from '@/components/ui/amount-display';
 import { Button } from '@/components/ui/button';
@@ -215,7 +214,7 @@ export function ForecastMobileView({
         (candidate) => candidate.month === selectedMonth,
     );
     const groups = useMemo(() => {
-        if (column === undefined || column.status === 'locked') {
+        if (column === undefined) {
             return [];
         }
 
@@ -262,27 +261,23 @@ export function ForecastMobileView({
                 onSelectMonth={onSelectMonth}
             />
             {reviewAction}
-            {column?.status === 'locked' ? (
-                <LockedMonthCard month={column.month} />
-            ) : (
-                column && (
-                    <ForecastMonthCard
-                        key={column.month}
-                        month={column.month}
-                        projected={projectionByMonth[column.month]}
-                        threshold={threshold}
-                        currencyCode={forecast.currencyCode}
-                        groups={groups}
-                        initiallyOpen={
-                            forecast.scope === 'all'
-                                ? []
-                                : initiallyExpandedGroups(
-                                      forecast.plan,
-                                      column.month,
-                                  )
-                        }
-                    />
-                )
+            {column && (
+                <ForecastMonthCard
+                    key={column.month}
+                    month={column.month}
+                    projected={projectionByMonth[column.month]}
+                    threshold={threshold}
+                    currencyCode={forecast.currencyCode}
+                    groups={groups}
+                    initiallyOpen={
+                        forecast.scope === 'all'
+                            ? []
+                            : initiallyExpandedGroups(
+                                  forecast.plan,
+                                  column.month,
+                              )
+                    }
+                />
             )}
         </div>
     );
