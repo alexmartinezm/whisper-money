@@ -7,7 +7,12 @@ import {
     unwrap,
 } from './ast-helpers';
 import { describeUnknownClass } from './class-names';
-import { INPUT_TYPES, type PropKind } from './component-props';
+import {
+    INPUT_TYPES,
+    isPlainChartKey,
+    type PropKind,
+    TICK_KEYS,
+} from './component-props';
 import type { ValidationContext } from './validation-context';
 
 /** A JSX attribute's value; `true` for a bare attribute (`<Line dot />`). */
@@ -16,17 +21,6 @@ export type JsxAttributeValue = ts.Expression | true;
 const STYLE_KEYS: Readonly<Record<string, PropKind>> = Object.fromEntries(
     [...STYLE_PROPERTIES].map((key) => [key, 'value']),
 );
-
-const TICK_KEYS: Readonly<Record<string, PropKind>> = {
-    fontSize: 'value',
-    fontWeight: 'value',
-    opacity: 'value',
-    angle: 'value',
-    dx: 'value',
-    dy: 'value',
-    textAnchor: 'value',
-    fill: 'color',
-};
 
 /**
  * Check one prop value against its kind (see PropKind) and walk whatever code
@@ -98,6 +92,13 @@ export function checkPropValue(
             break;
         case 'value':
             checkPlainValue(context, label, value);
+            break;
+        case 'id':
+            checkPlainValue(context, label, value);
+            checkChartKeyLiterals(context, label, value, false);
+            break;
+        case 'dataKey':
+            checkChartKeyLiterals(context, label, value, true);
             break;
         case 'formatter':
             break;
@@ -367,6 +368,41 @@ function checkText(
             `\`${label}\` only takes text (a string, number or template literal).`,
         );
     }
+}
+
+/**
+ * A chart key or id written as text is a plain name (isPlainChartKey). Only
+ * literals are checked here, through conditions; the chart drops any other
+ * text that is not one when it draws.
+ */
+function checkChartKeyLiterals(
+    context: ValidationContext,
+    label: string,
+    value: ts.Expression,
+    takesFunction: boolean,
+): void {
+    const node = unwrap(value);
+
+    if (ts.isConditionalExpression(node)) {
+        checkChartKeyLiterals(context, label, node.whenTrue, takesFunction);
+        checkChartKeyLiterals(context, label, node.whenFalse, takesFunction);
+
+        return;
+    }
+
+    if (!ts.isStringLiteralLike(node) || isPlainChartKey(node.text)) {
+        return;
+    }
+
+    const prop = label.split(' ')[0];
+
+    context.report(
+        node,
+        'component-prop',
+        takesFunction
+            ? `\`${label}\` is a chart key: the name of one field of each row, as it is (${prop}="total"), or a function that reads the row (${prop}={(row) => row.totals.net}).`
+            : `\`${label}\` is a plain name or a number (${prop}="right").`,
+    );
 }
 
 /** Data props never take functions or elements, not even nested. */

@@ -2,11 +2,10 @@ import { cn } from '@/lib/utils';
 import { maskDigits } from '@/utils/currency';
 import { type ReactNode } from 'react';
 import { Tooltip } from 'recharts';
+import { callWithCopies, type WidgetFunction } from '../chart-boundary';
 import { hasExternalUrl } from '../validator/allowlist';
 import { useWidgetEnv } from './context';
 import { primitiveText } from './widget-input';
-
-type Formatter = (value: unknown, name?: unknown) => unknown;
 
 interface TooltipItem {
     name?: unknown;
@@ -31,14 +30,17 @@ interface ChartTooltipProps {
     cursor?: unknown;
 }
 
-/** What a widget's formatter returns, as text: never a node it built. */
+/**
+ * What a widget's formatter returns, as text: never a node it built. The
+ * formatter gets clean, frozen copies of the values, as a plain call, never
+ * the objects Recharts keeps.
+ */
 function formatWith(formatter: unknown, ...values: unknown[]): string {
-    const formatted =
+    return primitiveText(
         typeof formatter === 'function'
-            ? (formatter as Formatter)(...(values as [unknown, unknown]))
-            : values[0];
-
-    return primitiveText(formatted);
+            ? callWithCopies(formatter as WidgetFunction, values)
+            : values[0],
+    );
 }
 
 /** A series color, unless it would load something. */
@@ -71,7 +73,7 @@ export function ChartTooltipContent({
             {title !== '' && <div className="font-medium">{title}</div>}
             {payload.map((item, index) => (
                 <div
-                    key={`${String(item.dataKey ?? item.name)}-${index}`}
+                    key={`${primitiveText(item.dataKey ?? item.name)}-${index}`}
                     className="flex items-center gap-2"
                 >
                     <span

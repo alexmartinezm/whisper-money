@@ -1,5 +1,6 @@
+import { createElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { sanitizeChartData } from './sanitize-chart-data';
+import { cleanCopy, sanitizeChartData } from './sanitize-chart-data';
 
 const leak = (): void => {};
 
@@ -188,5 +189,55 @@ describe('sanitizeChartData', () => {
         const rows = [{ total: 1 }];
 
         expect(sanitizeChartData(rows)).toBe(sanitizeChartData(rows));
+    });
+
+    it('keeps only data: no element, symbol or element-shaped object', () => {
+        const element = createElement('b');
+        const shaped = { $$typeof: Symbol.for('react.transitional.element') };
+
+        expect(
+            sanitizeChartData([
+                { element, shaped, mark: Symbol('x'), list: [element] },
+            ]),
+        ).toEqual([{ list: [undefined] }]);
+    });
+
+    it('freezes the dates it copies', () => {
+        const [row] = sanitizeChartData([{ when: new Date(0) }]) as [
+            { when: Date },
+        ];
+
+        expect(Object.isFrozen(row.when)).toBe(true);
+    });
+});
+
+describe('cleanCopy', () => {
+    it('answers a primitive as it is and drops a function or a symbol', () => {
+        expect(cleanCopy(1)).toBe(1);
+        expect(cleanCopy('a')).toBe('a');
+        expect(cleanCopy(null)).toBeNull();
+        expect(cleanCopy(leak)).toBeUndefined();
+        expect(cleanCopy(Symbol('x'))).toBeUndefined();
+        expect(cleanCopy('url(https://evil.test/x)')).toBeUndefined();
+    });
+
+    it('answers a copy of its own as it is', () => {
+        const copy = cleanCopy({ a: [1] }) as { a: number[] };
+        const [row] = sanitizeChartData([{ total: 1 }])!;
+
+        expect(cleanCopy(copy)).toBe(copy);
+        expect(cleanCopy(copy.a)).toBe(copy.a);
+        expect(cleanCopy(row)).toBe(row);
+        expect(cleanCopy({ row }) as { row: unknown }).toEqual({ row });
+        expect((cleanCopy({ row }) as { row: unknown }).row).toBe(row);
+    });
+
+    it('keeps the same copy for the same frozen value, and copies a value that may change', () => {
+        const frozen = Object.freeze({ a: 1 });
+        const open = { a: 1 };
+
+        expect(cleanCopy(frozen)).toBe(cleanCopy(frozen));
+        expect(cleanCopy(open)).not.toBe(cleanCopy(open));
+        expect(Object.isFrozen(cleanCopy(open))).toBe(true);
     });
 });

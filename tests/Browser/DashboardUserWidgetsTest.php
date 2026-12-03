@@ -435,6 +435,108 @@ it('gives the widgets of a wider dashboard\'s row one height, the tallest one\'s
     $page->assertNoJavascriptErrors();
 });
 
+/** A line chart: a key read by a function, a date axis with its own tick text. */
+function groceriesLineChartWidgetSource(): string
+{
+    return <<<'TSX'
+        import { useWidgetData } from '@whisper-money/widget-sdk';
+        import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+
+        export default function GroceriesLine() {
+            const { groceries } = useWidgetData();
+
+            return (
+                <div className="h-full p-4">
+                    <ResponsiveContainer width="100%" height="100%">
+                        <LineChart data={groceries.data}>
+                            <XAxis dataKey="transaction_date" tickFormatter={(date) => `día ${date.slice(5)}`} />
+                            <YAxis hide />
+                            <Tooltip formatter={(value) => `${value} céntimos`} />
+                            <Line dataKey={(row) => Math.abs(row.amount)} stroke="var(--color-chart-2)" strokeWidth={2} />
+                        </LineChart>
+                    </ResponsiveContainer>
+                </div>
+            );
+        }
+        TSX;
+}
+
+/** A pie chart with a colour per slice and a legend of their names. */
+function groceriesPieChartWidgetSource(): string
+{
+    return <<<'TSX'
+        import { useWidgetData } from '@whisper-money/widget-sdk';
+        import { Cell, Legend, Pie, PieChart, ResponsiveContainer } from 'recharts';
+
+        const COLORS = ['var(--color-chart-1)', 'var(--color-chart-3)'];
+
+        export default function GroceriesPie() {
+            const { groceries } = useWidgetData();
+            const months = groceries.data.map((row) => ({ month: row.transaction_date.slice(0, 7), total: Math.abs(row.amount) }));
+
+            return (
+                <div className="h-full p-4">
+                    <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                            <Pie data={months} dataKey="total" nameKey="month" innerRadius={30} outerRadius={60}>
+                                {months.map((month, index) => (
+                                    <Cell key={month.month} fill={COLORS.at(index % COLORS.length)} />
+                                ))}
+                            </Pie>
+                            <Legend formatter={(month) => `Mes ${month}`} />
+                        </PieChart>
+                    </ResponsiveContainer>
+                </div>
+            );
+        }
+        TSX;
+}
+
+it('draws a line chart and a pie chart as their widgets ask', function (bool $dark) {
+    [$user, $dashboard] = dashboardWithUserWidget();
+    $service = app(WidgetDefinitionService::class);
+    $line = $service->create($user, [...groceriesManifest(), 'name' => 'Groceries line'], groceriesLineChartWidgetSource(), WidgetOrigin::Mcp);
+    $pie = $service->create($user, [...groceriesManifest(), 'name' => 'Groceries pie'], groceriesPieChartWidgetSource(), WidgetOrigin::Mcp);
+    $service->place($dashboard, $line);
+    $service->place($dashboard, $pie);
+    actingAs($user);
+
+    $page = visit('/dashboard');
+
+    if ($dark) {
+        $page = $page->inDarkMode();
+    }
+
+    $page = $page->navigate('/dashboard')
+        ->assertPresent(userWidgetCell($line).' .recharts-line-curve')
+        ->assertPresent(userWidgetCell($pie).' .recharts-pie-sector')
+        ->assertSee('día 09-03')
+        ->assertSee('día 10-11')
+        ->assertSee('Mes 2026-09')
+        ->assertSee('Mes 2026-10');
+
+    $charts = $page->script(<<<JS
+        (() => {
+            const line = document.querySelector('[data-user-widget="{$line->id}"]');
+            const pie = document.querySelector('[data-user-widget="{$pie->id}"]');
+
+            return {
+                curve: line.querySelector('.recharts-line-curve')?.getAttribute('d') ?? '',
+                stroke: line.querySelector('.recharts-line-curve')?.getAttribute('stroke'),
+                sectors: [...pie.querySelectorAll('.recharts-pie-sector path')].map((path) => path.getAttribute('fill')),
+            };
+        })()
+    JS);
+
+    expect($charts['curve'])->toStartWith('M')
+        ->and($charts['stroke'])->toBe('var(--color-chart-2)')
+        ->and($charts['sectors'])->toBe(['var(--color-chart-1)', 'var(--color-chart-3)']);
+
+    $page->assertMissing(userWidgetCell($line).' [role="alert"]')
+        ->assertMissing(userWidgetCell($pie).' [role="alert"]')
+        ->assertNoJavascriptErrors();
+})->with(['light' => false, 'dark' => true]);
+
 /**
  * A dashboard of the user's with the net worth chart (1/2, m), the groceries
  * widget at the auto height beside it (1/2, a), and a copy of it alone on the

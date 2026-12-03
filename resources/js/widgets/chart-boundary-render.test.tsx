@@ -1,0 +1,900 @@
+import { act, fireEvent, render } from '@testing-library/react';
+import { Component, type ReactNode } from 'react';
+import {
+    afterAll,
+    beforeAll,
+    beforeEach,
+    describe,
+    expect,
+    it,
+    vi,
+} from 'vitest';
+import { loadWidgetModule, registerWidgetModules } from './load-widget-module';
+import { widgetSdkModule } from './runtime/widget-runtime';
+import * as widgetSdk from './sdk';
+import { WidgetSdkProvider, type WidgetSdkValue } from './sdk/context';
+import { compileWidget } from './testing/compile-widget';
+import {
+    type PropKind,
+    RECHARTS_COMPONENTS,
+} from './validator/component-props';
+import { createWidgetModuleRegistry } from './widget-module-registry';
+
+/**
+ * Recharts components as widgets get them from the registry, drawn by the
+ * real Recharts in jsdom. Widgets that need the validator out of the way are
+ * written as compiled code, or built from the registry's own JSX runtime the
+ * way compiled code builds them: the boundary has to hold on its own.
+ */
+
+type Props = Record<string, unknown>;
+type Jsx = (type: unknown, props: Props, key?: unknown) => ReactNode;
+
+interface Probe {
+    /** Called by anything the chart must never run. */
+    handler: ReturnType<typeof vi.fn>;
+    /** Records what a widget function was called with. */
+    args: ReturnType<typeof vi.fn>;
+}
+
+const REGISTRY_KEY = Symbol.for('whisper-money.widget-modules');
+
+const rows = [
+    { name: 'Ene', v: 10, w: 4 },
+    { name: 'Feb', v: 20, w: 6 },
+    { name: 'Mar', v: 15, w: 5 },
+];
+
+const sdkValue: WidgetSdkValue = {
+    data: {},
+    state: { values: {} },
+    env: {
+        theme: 'light',
+        width: '1/2',
+        height: 'm',
+        isCompact: false,
+        privacyMode: false,
+        currency: 'EUR',
+        locale: 'es-ES',
+    },
+    accounts: {},
+    categories: [],
+    labels: [],
+};
+
+let recharts: Readonly<Record<string, unknown>>;
+let jsx: Jsx;
+let probe: Probe;
+
+class CatchAll extends Component<{ children: ReactNode }, { failed: boolean }> {
+    override state = { failed: false };
+
+    static getDerivedStateFromError(): { failed: boolean } {
+        return { failed: true };
+    }
+
+    override render(): ReactNode {
+        return this.state.failed ? null : this.props.children;
+    }
+}
+
+function draw(node: ReactNode) {
+    return render(
+        <WidgetSdkProvider value={sdkValue}>
+            <CatchAll>{node}</CatchAll>
+        </WidgetSdkProvider>,
+    );
+}
+
+/** Hover, press and click everything the chart drew, legend included. */
+function interact(container: HTMLElement): void {
+    const targets = container.querySelectorAll(
+        'path, rect, circle, text, li, .recharts-wrapper, .recharts-surface',
+    );
+
+    act(() => {
+        targets.forEach((target) => {
+            fireEvent.mouseEnter(target);
+            fireEvent.mouseOver(target);
+            fireEvent.mouseMove(target, { clientX: 100, clientY: 100 });
+            fireEvent.mouseDown(target);
+            fireEvent.mouseUp(target);
+            fireEvent.click(target);
+            fireEvent.touchStart(target);
+            fireEvent.focus(target);
+            fireEvent.keyDown(target, { key: 'ArrowRight' });
+        });
+    });
+}
+
+/**
+ * How many times the probe's handler runs while a chart is drawn and used.
+ * The widget's JSX runtime reads (and so runs the getters of) the props it
+ * freezes when the elements are created, inside the widget; only what runs
+ * from drawing on counts.
+ */
+function callsWhileDrawn(node: ReactNode): number {
+    probe.handler.mockClear();
+
+    const { container, unmount } = draw(node);
+
+    interact(container);
+    unmount();
+
+    return probe.handler.mock.calls.length;
+}
+
+function el(name: string, props: Props, key?: string): ReactNode {
+    return jsx(recharts[name], props, key);
+}
+
+/** A chart around `name`, with `props` on that component. */
+function chartWith(name: string, props: Props): ReactNode {
+    const size = { width: 400, height: 300 };
+    const axes = (except: string) => [
+        except === 'XAxis' ? null : el('XAxis', { dataKey: 'name' }, 'x'),
+        except === 'YAxis' ? null : el('YAxis', {}, 'y'),
+        except === 'Tooltip' ? null : el('Tooltip', { shared: false }, 't'),
+        except === 'Legend' ? null : el('Legend', {}, 'l'),
+    ];
+    const series = (type: string, extra: Props = {}) =>
+        el(type, { dataKey: 'v', isAnimationActive: false, ...extra }, 's');
+
+    switch (name) {
+        case 'ResponsiveContainer':
+            return el('ResponsiveContainer', {
+                width: 400,
+                height: 300,
+                ...props,
+                children: el('BarChart', {
+                    data: rows,
+                    children: [...axes(''), series('Bar')],
+                }),
+            });
+        case 'BarChart':
+        case 'LineChart':
+        case 'AreaChart':
+            return el(name, {
+                ...size,
+                data: rows,
+                ...props,
+                children: [...axes(''), series(name.replace('Chart', ''))],
+            });
+        case 'PieChart':
+            return el('PieChart', {
+                ...size,
+                ...props,
+                children: [
+                    el('Pie', pieProps({}), 'p'),
+                    el('Tooltip', {}, 't'),
+                    el('Legend', {}, 'l'),
+                ],
+            });
+        case 'Pie':
+            return el('PieChart', {
+                ...size,
+                children: [
+                    el('Pie', pieProps(props), 'p'),
+                    el('Tooltip', {}, 't'),
+                    el('Legend', {}, 'l'),
+                ],
+            });
+        case 'Cell':
+            return el('PieChart', {
+                ...size,
+                children: el('Pie', {
+                    ...pieProps({}),
+                    children: rows.map((row) => el('Cell', props, row.name)),
+                }),
+            });
+        case 'Bar':
+        case 'Line':
+        case 'Area':
+            return el(name === 'Bar' ? 'BarChart' : `${name}Chart`, {
+                ...size,
+                data: rows,
+                children: [...axes(''), series(name, props)],
+            });
+        default:
+            return el('BarChart', {
+                ...size,
+                data: rows,
+                children: [
+                    ...axes(name),
+                    series('Bar'),
+                    el(
+                        name,
+                        name === 'XAxis'
+                            ? { dataKey: 'name', ...props }
+                            : props,
+                        'c',
+                    ),
+                ],
+            });
+    }
+}
+
+function pieProps(props: Props): Props {
+    return {
+        data: rows,
+        dataKey: 'v',
+        nameKey: 'name',
+        isAnimationActive: false,
+        ...props,
+    };
+}
+
+/** Whether a value holds nothing a widget could call or change. */
+function isInert(value: unknown, depth = 0): boolean {
+    if (typeof value === 'function' || typeof value === 'symbol') {
+        return false;
+    }
+
+    if (typeof value !== 'object' || value === null) {
+        return true;
+    }
+
+    if (depth > 12 || !Object.isFrozen(value)) {
+        return false;
+    }
+
+    const prototype = Object.getPrototypeOf(value);
+
+    if (
+        prototype !== Object.prototype &&
+        prototype !== Array.prototype &&
+        prototype !== Date.prototype &&
+        prototype !== null
+    ) {
+        return false;
+    }
+
+    return Reflect.ownKeys(value).every((key) => {
+        const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
+
+        return 'value' in descriptor && isInert(descriptor.value, depth + 1);
+    });
+}
+
+/** Whether a value, or anything reachable from it, is a function. */
+function holdsFunction(value: unknown, seen = new Set<unknown>()): boolean {
+    if (typeof value === 'function') {
+        return true;
+    }
+
+    if (typeof value !== 'object' || value === null || seen.has(value)) {
+        return false;
+    }
+
+    seen.add(value);
+
+    return Reflect.ownKeys(value).some((key) => {
+        const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
+
+        return 'value' in descriptor
+            ? holdsFunction(descriptor.value, seen)
+            : true;
+    });
+}
+
+function expectNoFunctionReceived(): void {
+    expect(probe.args.mock.calls.length).toBeGreaterThan(0);
+
+    for (const call of probe.args.mock.calls) {
+        expect(holdsFunction(call[0])).toBe(false);
+    }
+}
+
+function expectOnlyCopiesReceived(): void {
+    expect(probe.args.mock.calls.length).toBeGreaterThan(0);
+
+    for (const call of probe.args.mock.calls) {
+        for (const argument of call[0] as unknown[]) {
+            expect(isInert(argument)).toBe(true);
+        }
+    }
+}
+
+/** The compiled-code prelude of the raw widgets below. */
+const PRELUDE =
+    'import{jsx as j}from"react/jsx-runtime";import{BarChart,Bar,Cell,XAxis,YAxis,Tooltip,Legend,PieChart,Pie,LineChart,Line}from"recharts";const p=globalThis.__chartProbe;const rows=[{name:"Ene",v:10},{name:"Feb",v:20}];const seen=(...a)=>{p.args(a);return "t"};';
+
+async function drawRaw(body: string) {
+    const Widget = await loadWidgetModule(`${PRELUDE}${body}`);
+    const view = draw(<Widget />);
+
+    interact(view.container);
+
+    return view;
+}
+
+beforeAll(async () => {
+    vi.stubGlobal('matchMedia', () => ({
+        matches: false,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+    }));
+    (globalThis as Record<string, unknown>).__chartProbe = {
+        handler: (...args: unknown[]) => probe.handler(...args),
+        args: (...args: unknown[]) => probe.args(...args),
+    };
+    registerWidgetModules(
+        await createWidgetModuleRegistry(widgetSdkModule(widgetSdk)),
+    );
+
+    const registry = (globalThis as unknown as Record<symbol, unknown>)[
+        REGISTRY_KEY
+    ] as Record<string, Readonly<Record<string, unknown>>>;
+
+    recharts = registry.recharts;
+    jsx = registry['react/jsx-runtime'].jsx as Jsx;
+});
+
+afterAll(() => vi.unstubAllGlobals());
+
+beforeEach(() => {
+    probe = { handler: vi.fn(), args: vi.fn() };
+});
+
+describe('chart keys', () => {
+    it.each([
+        ['a path (1)', 'constructor.constructor'],
+        ['a path (2)', 'constructor.prototype'],
+        ['a path (3)', 'name.length'],
+        ['an index', 'rows[0]'],
+        ['a built-in name (1)', 'constructor'],
+        ['a built-in name (2)', 'toString'],
+        ['a built-in name (3)', 'valueOf'],
+        ['a built-in name (4)', 'hasOwnProperty'],
+        ['a built-in name (5)', '__proto__'],
+    ])(
+        'chart keys are plain names: with %s as a text key, widget functions receive copies only',
+        async (_, key) => {
+            const k = JSON.stringify(key);
+            const { container } = await drawRaw(
+                `export default function W(){return j(BarChart,{width:400,height:300,data:rows,children:[j(XAxis,{dataKey:${k},tickFormatter:seen},"x"),j(YAxis,{tickFormatter:seen},"y"),j(Tooltip,{formatter:seen,labelFormatter:seen,shared:false},"t"),j(Legend,{formatter:seen},"l"),j(Bar,{dataKey:${k},isAnimationActive:false},"a"),j(Bar,{dataKey:"v",isAnimationActive:false},"b")]})}`,
+            );
+
+            expect(container.querySelector('svg')).not.toBeNull();
+            expectNoFunctionReceived();
+        },
+    );
+
+    it.each([
+        ['a path', 'constructor.constructor'],
+        ['a built-in name (1)', 'constructor'],
+        ['a built-in name (2)', 'toString'],
+    ])(
+        'pie name keys are plain names: with %s as the name key, widget functions receive copies only',
+        async (_, key) => {
+            const k = JSON.stringify(key);
+
+            await drawRaw(
+                `export default function W(){return j(PieChart,{width:400,height:300,children:[j(Pie,{data:rows,dataKey:"v",nameKey:${k},isAnimationActive:false},"p"),j(Tooltip,{formatter:seen,labelFormatter:seen},"t"),j(Legend,{formatter:seen},"l")]})}`,
+            );
+
+            expectNoFunctionReceived();
+        },
+    );
+});
+
+describe('rows Recharts builds itself', () => {
+    it('a pie drawn from its cells hands the dataKey function frozen copies and draws no handler', async () => {
+        await drawRaw(
+            `const total=(row)=>{p.args([row]);try{row.onClick=p.handler;row.onMouseEnter=p.handler}catch{}return row.strokeWidth};export default function W(){return j(PieChart,{width:400,height:300,children:[j(Pie,{dataKey:total,isAnimationActive:false,children:[j(Cell,{fill:"red",strokeWidth:3},"a"),j(Cell,{fill:"blue",strokeWidth:5},"b")]},"p"),j(Tooltip,{formatter:seen},"t"),j(Legend,{formatter:seen},"l")]})}`,
+        );
+
+        expectOnlyCopiesReceived();
+        expect(probe.handler).not.toHaveBeenCalled();
+    });
+});
+
+describe('cells', () => {
+    it.each(['Pie', 'Bar'])(
+        'only the listed props of the registry Cell reach <%s>',
+        async (series) => {
+            const chart =
+                series === 'Pie'
+                    ? 'j(PieChart,{width:400,height:300,children:j(Pie,{data:rows,dataKey:"v",isAnimationActive:false,children:CELLS})})'
+                    : 'j(BarChart,{width:400,height:300,data:rows,children:[j(XAxis,{dataKey:"name"},"x"),j(Bar,{dataKey:"v",isAnimationActive:false,children:CELLS},"b")]})';
+            const cells =
+                '[j(Cell,{fill:"red",onClick:p.handler,onMouseEnter:p.handler,onMouseDown:p.handler,ref:p.handler,href:"https://evil.test/"},"a"),j(Own,{fill:"blue",onClick:p.handler,onMouseEnter:p.handler,onMouseDown:p.handler},"b")]';
+            const { container } = await drawRaw(
+                `const Own=function Cell(){return null};export default function W(){return ${chart.replace('CELLS', cells)}}`,
+            );
+
+            expect(container.querySelectorAll('path').length).toBeGreaterThan(
+                0,
+            );
+            expect(probe.handler).not.toHaveBeenCalled();
+            expect(container.innerHTML).not.toContain('evil.test');
+        },
+    );
+});
+
+/**
+ * Every way a widget may hand a component a function: as the value, inside
+ * it, as its own methods or getters, or as an element.
+ */
+function valuesHoldingFunctions(): [string, () => unknown][] {
+    const call = (...args: unknown[]) => probe.handler(...args);
+
+    return [
+        ['a function', () => call],
+        ['a function in a list', () => [0, call, 'auto']],
+        ['a function in an object', () => ({ top: 1, left: call })],
+        [
+            'a list with methods of its own',
+            () =>
+                Object.assign([0, 100], {
+                    map: call,
+                    toString: call,
+                    valueOf: call,
+                    then: call,
+                    toJSON: call,
+                    slice: call,
+                }),
+        ],
+        [
+            'an object with methods and getters of its own',
+            () =>
+                Object.defineProperty(
+                    {
+                        top: 1,
+                        toString: call,
+                        valueOf: call,
+                        then: call,
+                        toJSON: call,
+                    },
+                    'left',
+                    { get: call, enumerable: true },
+                ),
+        ],
+        ['an element', () => jsx(ProbeElement, {})],
+    ];
+}
+
+function ProbeElement(props: Props): ReactNode {
+    probe.handler(props);
+
+    return null;
+}
+
+const CALLED_KINDS: ReadonlySet<PropKind> = new Set([
+    'formatter',
+    'dataKey' as PropKind,
+]);
+
+const listedProps = Object.entries(RECHARTS_COMPONENTS).flatMap(
+    ([component, props]) =>
+        Object.entries(props)
+            .filter(
+                ([prop, kind]) =>
+                    prop !== 'key' &&
+                    prop !== 'data' &&
+                    !CALLED_KINDS.has(kind),
+            )
+            .map(([prop]) => [component, prop] as const),
+);
+
+describe('listed props', () => {
+    it.each(listedProps)(
+        'never calls a function or getter a widget hands <%s> in %s',
+        (component, prop) => {
+            const calls = valuesHoldingFunctions().map(([label, make]) => [
+                label,
+                callsWhileDrawn(chartWith(component, { [prop]: make() })),
+            ]);
+
+            expect(calls).toEqual(calls.map(([label]) => [label, 0]));
+        },
+    );
+});
+
+const UNLISTED = [
+    'onClick',
+    'onMouseEnter',
+    'onMouseMove',
+    'onMouseDown',
+    'onAnimationStart',
+    'onAnimationEnd',
+    'onResize',
+    'content',
+    'shape',
+    'label',
+    'labelLine',
+    'activeShape',
+    'activeBar',
+    'activeDot',
+    'dot',
+    'background',
+    'customized',
+    'itemSorter',
+    'cursor',
+    'tick',
+    'formatter',
+    'tickFormatter',
+    'valueAccessor',
+    'children',
+    // Last: a ref Recharts cannot attach leaves React unable to draw the
+    // charts of the tests after it.
+    'ref',
+];
+
+const unlistedProps = UNLISTED.flatMap((prop) =>
+    Object.entries(RECHARTS_COMPONENTS)
+        .filter(
+            ([component, props]) =>
+                !Object.hasOwn(props, prop) &&
+                !(prop === 'children' && /Chart|Container/.test(component)),
+        )
+        .map(([component]) => [component, prop] as const),
+);
+
+describe('unlisted props', () => {
+    it.each(unlistedProps)(
+        'only listed props reach <%s>: %s never runs',
+        (component, prop) => {
+            const calls = [
+                (...args: unknown[]) => probe.handler(...args),
+                jsx(ProbeElement, {}),
+            ].map((value) =>
+                callsWhileDrawn(chartWith(component, { [prop]: value })),
+            );
+
+            expect(calls).toEqual([0, 0]);
+        },
+    );
+});
+
+describe('widget functions', () => {
+    const answers: [string, () => unknown][] = [
+        ['an element', () => jsx(ProbeElement, {})],
+        [
+            'an object with methods of its own',
+            () => ({
+                toString: (...args: unknown[]) => probe.handler(...args),
+                valueOf: (...args: unknown[]) => probe.handler(...args),
+                [Symbol.toPrimitive]: (...args: unknown[]) =>
+                    probe.handler(...args),
+            }),
+        ],
+        [
+            'a pair with methods of its own',
+            () => [
+                {
+                    toString: (...args: unknown[]) => probe.handler(...args),
+                },
+                { valueOf: (...args: unknown[]) => probe.handler(...args) },
+            ],
+        ],
+        [
+            'a list with a getter',
+            () =>
+                Object.defineProperty([1, 2], 0, {
+                    get: (...args: unknown[]) => probe.handler(...args),
+                }),
+        ],
+    ];
+
+    it.each(answers)(
+        'what a widget function answers is read as a value: %s',
+        (_, answer) => {
+            const recordAndAnswer = (...args: unknown[]) => {
+                probe.args(args);
+
+                return answer();
+            };
+
+            for (const node of [
+                el('BarChart', {
+                    width: 400,
+                    height: 300,
+                    data: rows,
+                    children: [
+                        el(
+                            'XAxis',
+                            {
+                                dataKey: 'name',
+                                tickFormatter: recordAndAnswer,
+                            },
+                            'x',
+                        ),
+                        el('YAxis', { tickFormatter: recordAndAnswer }, 'y'),
+                        el(
+                            'Tooltip',
+                            {
+                                formatter: recordAndAnswer,
+                                labelFormatter: recordAndAnswer,
+                                shared: false,
+                            },
+                            't',
+                        ),
+                        el('Legend', { formatter: recordAndAnswer }, 'l'),
+                        el(
+                            'Bar',
+                            { dataKey: 'v', isAnimationActive: false },
+                            'b',
+                        ),
+                        el(
+                            'Bar',
+                            {
+                                dataKey: recordAndAnswer,
+                                isAnimationActive: false,
+                            },
+                            'c',
+                        ),
+                    ],
+                }),
+                el('PieChart', {
+                    width: 400,
+                    height: 300,
+                    children: [
+                        el('Pie', pieProps({ nameKey: recordAndAnswer }), 'p'),
+                        el('Pie', pieProps({ dataKey: recordAndAnswer }), 'q'),
+                        el(
+                            'Tooltip',
+                            {
+                                formatter: recordAndAnswer,
+                                labelFormatter: recordAndAnswer,
+                            },
+                            't',
+                        ),
+                        el('Legend', { formatter: recordAndAnswer }, 'l'),
+                    ],
+                }),
+            ]) {
+                const { container, unmount } = draw(node);
+
+                interact(container);
+                unmount();
+            }
+
+            expectOnlyCopiesReceived();
+            expect(probe.handler).not.toHaveBeenCalled();
+        },
+    );
+});
+
+const MONTHS = `const rows = [
+    { month: '2026-09', total: 4210, budget: 5000, fixed: 2000, variable: 90, low: 100, high: 400 },
+    { month: '2026-10', total: 3890, budget: 5000, fixed: 2100, variable: 150, low: 200, high: 350 },
+    { month: '2026-11', total: 4500, budget: 5000, fixed: 1900, variable: 120, low: 50, high: 500 },
+];
+const cats = [
+    { name: 'Comida', total: 42000 },
+    { name: 'Casa', total: 81000 },
+    { name: 'Ocio', total: 12000 },
+];
+const COLORS = ['var(--color-chart-1)', 'var(--color-chart-2)', 'var(--color-chart-3)'];`;
+
+/** Charts widgets draw today, each with what it must still show. */
+const LEGITIMATE_CHARTS: [string, string, (container: HTMLElement) => void][] =
+    [
+        [
+            'bars with axes, a tooltip and a legend that format',
+            `import { Bar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'recharts';
+${MONTHS}
+export default function W() {
+    return (
+        <BarChart width={400} height={300} data={rows}>
+            <CartesianGrid vertical={false} strokeDasharray="3 3" />
+            <XAxis dataKey="month" tickLine={false} tick={{ fontSize: 12 }} tickFormatter={(month) => \`M\${month.slice(5)}\`} />
+            <YAxis domain={[0, 6000]} tickFormatter={(value) => \`\${value / 100} €\`} />
+            <Tooltip shared={false} formatter={(value, name) => [\`\${value} €\`, \`S-\${name}\`]} labelFormatter={(label) => \`Mes \${label}\`} />
+            <Legend formatter={(value) => \`L-\${value}\`} />
+            <Bar dataKey="total" name="Gasto" fill="var(--color-chart-1)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+        </BarChart>
+    );
+}`,
+            (container) => {
+                expect(
+                    container.querySelectorAll('.recharts-bar-rectangle'),
+                ).toHaveLength(3);
+                expect(container.textContent).toContain('M10');
+                expect(container.textContent).toContain('60 €');
+                expect(container.textContent).toContain('L-Gasto');
+                expect(container.textContent).toContain('S-Gasto');
+            },
+        ],
+        [
+            'stacked bars with cells',
+            `import { Bar, BarChart, Cell, XAxis, YAxis } from 'recharts';
+${MONTHS}
+export default function W() {
+    return (
+        <BarChart width={400} height={300} data={rows}>
+            <XAxis dataKey="month" />
+            <YAxis />
+            <Bar dataKey="fixed" stackId="a" fill="var(--color-chart-1)" isAnimationActive={false} />
+            <Bar dataKey="variable" stackId="a" fill="var(--color-chart-2)" isAnimationActive={false}>
+                {rows.map((row) => (
+                    <Cell key={row.month} fill={row.variable > 100 ? 'var(--color-chart-3)' : 'var(--color-chart-4)'} />
+                ))}
+            </Bar>
+        </BarChart>
+    );
+}`,
+            (container) => {
+                const fills = [
+                    ...container.querySelectorAll(
+                        '.recharts-bar-rectangle path',
+                    ),
+                ].map((path) => path.getAttribute('fill'));
+
+                expect(fills).toEqual([
+                    'var(--color-chart-1)',
+                    'var(--color-chart-1)',
+                    'var(--color-chart-1)',
+                    'var(--color-chart-4)',
+                    'var(--color-chart-3)',
+                    'var(--color-chart-3)',
+                ]);
+            },
+        ],
+        [
+            'lines on two axes with a reference line and a legend',
+            `import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, XAxis, YAxis } from 'recharts';
+${MONTHS}
+export default function W() {
+    return (
+        <LineChart width={400} height={300} data={rows}>
+            <CartesianGrid strokeDasharray="3 3" />
+            <XAxis dataKey="month" />
+            <YAxis yAxisId="left" />
+            <YAxis yAxisId="right" orientation="right" />
+            <ReferenceLine y={4000} yAxisId="left" stroke="var(--color-chart-5)" label="Meta" />
+            <Legend verticalAlign="top" iconType="circle" />
+            <Line yAxisId="left" type="monotone" dataKey="total" stroke="var(--color-chart-1)" dot={false} isAnimationActive={false} />
+            <Line yAxisId="right" type="step" dataKey="budget" stroke="var(--color-chart-2)" strokeDasharray="4 2" isAnimationActive={false} />
+        </LineChart>
+    );
+}`,
+            (container) => {
+                expect(
+                    container.querySelectorAll('.recharts-line-curve'),
+                ).toHaveLength(2);
+                expect(container.textContent).toContain('Meta');
+                expect(container.textContent).toContain('budget');
+            },
+        ],
+        [
+            'an area with a gradient in a responsive container',
+            `import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+${MONTHS}
+export default function W() {
+    return (
+        <ResponsiveContainer width={400} height={300}>
+            <AreaChart data={rows} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                <defs>
+                    <linearGradient id="fillNet" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="var(--color-chart-1)" stopOpacity={0.4} />
+                        <stop offset="95%" stopColor="var(--color-chart-1)" stopOpacity={0} />
+                    </linearGradient>
+                </defs>
+                <XAxis dataKey="month" tickFormatter={(month) => month.slice(5)} />
+                <YAxis domain={['dataMin', 'dataMax']} />
+                <Tooltip labelFormatter={(label) => \`Mes \${label}\`} />
+                <Area type="monotone" dataKey="total" stroke="var(--color-chart-1)" fill="url(#fillNet)" isAnimationActive={false} />
+            </AreaChart>
+        </ResponsiveContainer>
+    );
+}`,
+            (container) => {
+                expect(
+                    container.querySelector('.recharts-area-area'),
+                ).toHaveAttribute('fill', 'url(#fillNet)');
+                expect(container.textContent).toContain('11');
+            },
+        ],
+        [
+            'a pie with data, cells, a tooltip and a legend that format',
+            `import { Cell, Legend, Pie, PieChart, Tooltip } from 'recharts';
+${MONTHS}
+export default function W() {
+    return (
+        <PieChart width={400} height={300}>
+            <Pie data={cats} dataKey="total" nameKey="name" innerRadius={40} outerRadius={80} paddingAngle={2} isAnimationActive={false}>
+                {cats.map((category, index) => (
+                    <Cell key={category.name} fill={COLORS.at(index)} />
+                ))}
+            </Pie>
+            <Tooltip formatter={(value) => \`\${value} €\`} />
+            <Legend formatter={(value) => value.toUpperCase()} />
+        </PieChart>
+    );
+}`,
+            (container) => {
+                const fills = [
+                    ...container.querySelectorAll('.recharts-pie-sector path'),
+                ].map((path) => path.getAttribute('fill'));
+
+                expect(fills).toEqual(COLORS_IN_TEST);
+                expect(container.textContent).toContain('COMIDA');
+                expect(container.textContent).toContain('Ocio : 12000 €');
+            },
+        ],
+        [
+            'a pie drawn from its cells alone',
+            `import { Pie, PieChart, Cell } from 'recharts';
+export default function W() {
+    return (
+        <PieChart width={400} height={300}>
+            <Pie dataKey="strokeWidth" isAnimationActive={false}>
+                <Cell fill="var(--color-chart-1)" strokeWidth={3} />
+                <Cell fill="var(--color-chart-2)" strokeWidth={5} />
+            </Pie>
+        </PieChart>
+    );
+}`,
+            (container) => {
+                const fills = [
+                    ...container.querySelectorAll('.recharts-pie-sector path'),
+                ].map((path) => path.getAttribute('fill'));
+
+                expect(fills).toEqual([
+                    'var(--color-chart-1)',
+                    'var(--color-chart-2)',
+                ]);
+            },
+        ],
+        [
+            'ranges from a dataKey function',
+            `import { Bar, BarChart, XAxis, YAxis } from 'recharts';
+${MONTHS}
+export default function W() {
+    return (
+        <BarChart width={400} height={300} data={rows}>
+            <XAxis dataKey="month" />
+            <YAxis />
+            <Bar dataKey={(row) => [row.low, row.high]} fill="var(--color-chart-1)" isAnimationActive={false} />
+        </BarChart>
+    );
+}`,
+            (container) => {
+                expect(
+                    container.querySelectorAll('.recharts-bar-rectangle'),
+                ).toHaveLength(3);
+                expect(container.textContent).toContain('600');
+            },
+        ],
+        [
+            'a pie keyed by functions',
+            `import { Legend, Pie, PieChart } from 'recharts';
+${MONTHS}
+export default function W() {
+    return (
+        <PieChart width={400} height={300}>
+            <Pie data={cats} dataKey={(row) => row.total / 100} nameKey={(row) => row.name.toUpperCase()} fill="var(--color-chart-2)" isAnimationActive={false} />
+            <Legend />
+        </PieChart>
+    );
+}`,
+            (container) => {
+                expect(
+                    container.querySelectorAll('.recharts-pie-sector'),
+                ).toHaveLength(3);
+                expect(container.textContent).toContain('OCIO');
+            },
+        ],
+    ];
+
+const COLORS_IN_TEST = [
+    'var(--color-chart-1)',
+    'var(--color-chart-2)',
+    'var(--color-chart-3)',
+];
+
+describe('legitimate charts', () => {
+    it.each(LEGITIMATE_CHARTS)(
+        'still draws %s',
+        async (_, source, expectDrawn) => {
+            const Widget = await loadWidgetModule(await compileWidget(source));
+            const { container } = draw(<Widget />);
+
+            interact(container);
+            expectDrawn(container);
+        },
+        30_000,
+    );
+});

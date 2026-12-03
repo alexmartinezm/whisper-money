@@ -1,8 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { execFile } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import type { ReactNode } from 'react';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
@@ -13,35 +11,13 @@ import {
 import { widgetSdkModule } from './runtime/widget-runtime';
 import * as widgetSdk from './sdk';
 import { type WidgetSdkValue, WidgetSdkProvider } from './sdk/context';
+import {
+    compileWidget as compile,
+    REPOSITORY_ROOT,
+} from './testing/compile-widget';
 import { createWidgetModuleRegistry } from './widget-module-registry';
 
-const root = path.resolve(__dirname, '../../..');
-const fixtures = path.join(root, 'tests/Fixtures/widgets/valid');
-
-interface CompileResult {
-    ok: boolean;
-    js: string | null;
-    errors: { message: string }[];
-}
-
-/** Compile through the real script, the way the PHP service does. */
-async function compile(source: string): Promise<string> {
-    const child = promisify(execFile)(
-        'bun',
-        ['scripts/widgets/compile-widget.ts'],
-        { cwd: root },
-    );
-
-    child.child.stdin?.end(JSON.stringify({ source }));
-
-    const result = JSON.parse((await child).stdout) as CompileResult;
-
-    if (!result.ok || result.js === null) {
-        throw new Error(result.errors.map((error) => error.message).join('\n'));
-    }
-
-    return result.js;
-}
+const fixtures = path.join(REPOSITORY_ROOT, 'tests/Fixtures/widgets/valid');
 
 const data = {
     groceries: {

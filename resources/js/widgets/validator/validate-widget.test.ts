@@ -190,6 +190,23 @@ const EVASIONS: [name: string, source: string, code: string][] = [
         widget('<Bar dataKey="v" label={<div />} />'),
         'component-prop',
     ],
+    // Chart keys and ids are plain names
+    ...(
+        [
+            ['a path', '<Bar dataKey="totals.net" />'],
+            ['an index', '<Bar dataKey="rows[0]" />'],
+            ['a built-in name (1)', '<XAxis dataKey="constructor" />'],
+            ['a built-in name (2)', '<XAxis dataKey="toString" />'],
+            ['a path in a conditional', "<Bar dataKey={x ? 'v' : 'a.b'} />"],
+            ['an empty name', '<Bar dataKey="" />'],
+            ['a built-in stack id', '<Bar stackId="__proto__" />'],
+            ['a built-in axis id', '<XAxis xAxisId="valueOf" />'],
+        ] as const
+    ).map(([label, jsx]): [string, string, string] => [
+        `chart keys and ids are plain names: ${label}`,
+        widget(jsx),
+        'component-prop',
+    ]),
     // Same handlers through a reference or a spread
     [
         'Recharts handler by reference',
@@ -607,6 +624,9 @@ describe('validateWidget evasion battery', () => {
         expect(
             validateWidget(widget('<Bar onClick={() => 1} />'))[0].message,
         ).toContain('Allowed props: key, dataKey');
+        expect(
+            validateWidget(widget('<Bar dataKey="totals.net" />'))[0].message,
+        ).toContain('dataKey={(row) => row.totals.net}');
     });
 
     it('explains how to use RegExp', () => {
@@ -833,6 +853,12 @@ export default function W() {
     const { tx } = useWidgetData();
     return <TransactionList transactions={tx} readOnly />;
 }`,
+        ],
+        [
+            'chart keys as plain names, numbers, functions or expressions',
+            widget(
+                '<BarChart data={x}><XAxis dataKey="target" xAxisId={0} /><Bar dataKey="Gasto total" stackId="a" /><Bar dataKey={(row) => row.totals.net} stackId={1} /><Bar dataKey={x.key} /><Bar dataKey={2} /><Bar dataKey={x ? \'a\' : \'b\'} /></BarChart>',
+            ),
         ],
         [
             'Recharts formatters with parameters',

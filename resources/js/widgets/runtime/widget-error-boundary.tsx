@@ -1,6 +1,7 @@
 import { __ } from '@/utils/i18n';
 import { TriangleAlert } from 'lucide-react';
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { ownDataValue, primitiveText } from '../sdk/widget-input';
 
 /** A user widget's failure, as the runtime reports it to be kept with it. */
 export interface WidgetRuntimeError {
@@ -11,19 +12,113 @@ export interface WidgetRuntimeError {
     componentStack: string | null;
 }
 
+/** Taken when the module loads, before any widget runs. */
+const {
+    getOwnPropertyDescriptor: describeOwn,
+    getPrototypeOf,
+    hasOwn,
+} = Object;
+const { apply } = Reflect;
+const ERROR_PROTOTYPE = Error.prototype;
+
+/**
+ * The engine's own getters of `stack`: V8 puts one on each error, Firefox one
+ * on the prototype. Only these run; a getter a widget defined never does.
+ */
+const ENGINE_STACK_GETTERS: readonly unknown[] = [
+    describeOwn(new Error(), 'stack')?.get,
+    describeOwn(ERROR_PROTOTYPE, 'stack')?.get,
+].filter((getter) => typeof getter === 'function');
+
+/** How far up its prototypes an error is looked for. */
+const MAX_ERROR_PROTOTYPES = 8;
+
+/** What a widget throws that is neither an error nor a primitive reports this. */
+export const NOT_AN_ERROR_MESSAGE =
+    'The widget threw a value that is not an Error.';
+
+/**
+ * What a widget threw, as text the app keeps. The thrown value may be the
+ * widget's own, so it is read without calling anything on it or running a
+ * getter (see sdk/widget-input.ts): an error's `message` and `stack` as its
+ * own data properties (the stack through the engine's own getter where the
+ * browser keeps it on the prototype), a primitive as its text, and anything
+ * else as a fixed message.
+ */
 export function toWidgetRuntimeError(
     phase: WidgetRuntimeError['phase'],
     error: unknown,
     componentStack: string | null = null,
 ): WidgetRuntimeError {
-    const isError = error instanceof Error;
+    const isError = isAnError(error);
+    let message = primitiveText(error) || NOT_AN_ERROR_MESSAGE;
+
+    if (isError) {
+        const own = ownDataValue(error, 'message');
+
+        message = typeof own === 'string' ? own : '';
+    }
 
     return {
         phase,
-        message: (isError ? error.message : String(error)).slice(0, 2000),
-        stack: isError ? ((error.stack ?? null)?.slice(0, 8000) ?? null) : null,
-        componentStack: componentStack?.slice(0, 8000) ?? null,
+        message: message.slice(0, 2000),
+        stack: isError ? stackOf(error) : null,
+        componentStack:
+            typeof componentStack === 'string'
+                ? componentStack.slice(0, 8000)
+                : null,
     };
+}
+
+/** Whether `Error.prototype` is among the value's prototypes. */
+function isAnError(value: unknown): value is object {
+    if (typeof value !== 'object' || value === null) {
+        return false;
+    }
+
+    let prototype: unknown = getPrototypeOf(value);
+
+    for (
+        let level = 0;
+        level < MAX_ERROR_PROTOTYPES && prototype !== null;
+        level++
+    ) {
+        if (prototype === ERROR_PROTOTYPE) {
+            return true;
+        }
+
+        prototype = getPrototypeOf(prototype);
+    }
+
+    return false;
+}
+
+/**
+ * The stack as an own data property, or through the engine's own getter
+ * (on the error, or inherited from Error.prototype when it has none).
+ */
+function stackOf(error: object): string | null {
+    const descriptor = describeOwn(error, 'stack');
+    let stack: unknown = null;
+
+    if (descriptor !== undefined && hasOwn(descriptor, 'value')) {
+        stack = descriptor.value;
+    } else {
+        const getter =
+            descriptor === undefined
+                ? describeOwn(ERROR_PROTOTYPE, 'stack')?.get
+                : descriptor.get;
+
+        if (ENGINE_STACK_GETTERS.includes(getter)) {
+            try {
+                stack = apply(getter as () => unknown, error, []);
+            } catch {
+                stack = null;
+            }
+        }
+    }
+
+    return typeof stack === 'string' ? stack.slice(0, 8000) : null;
 }
 
 /** The cell of a widget that failed: the dashboard around it keeps working. */

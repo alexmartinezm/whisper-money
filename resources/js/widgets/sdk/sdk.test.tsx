@@ -333,6 +333,52 @@ describe('<ChartTooltip> content', () => {
 
         expect(container).toBeEmptyDOMElement();
     });
+
+    it('hands the widget formatters frozen copies, as a plain call', () => {
+        const toString = vi.fn(() => 'x');
+        const seen: unknown[][] = [];
+        const receivers: unknown[] = [];
+        const record = function (this: unknown, ...args: unknown[]) {
+            receivers.push(this);
+            seen.push(args);
+
+            return 'ok';
+        };
+        const value = { net: 1, onClick: toString };
+        const label = { month: '2026-10', when: new Date(0) };
+
+        renderInWidget(
+            <ChartTooltipContent
+                active
+                label={label}
+                payload={[
+                    {
+                        name: 'Neto',
+                        value,
+                        dataKey: { toString, valueOf: toString },
+                    },
+                ]}
+                valueFormatter={record}
+                labelFormatter={record}
+            />,
+        );
+
+        expect(seen.length).toBeGreaterThan(0);
+
+        for (const argument of seen.flat()) {
+            if (typeof argument === 'object' && argument !== null) {
+                expect(Object.isFrozen(argument)).toBe(true);
+                expect(argument).not.toBe(value);
+                expect(argument).not.toBe(label);
+            }
+        }
+
+        expect(seen.flat()).toContainEqual({ net: 1 });
+        expect(receivers.every((receiver) => receiver === undefined)).toBe(
+            true,
+        );
+        expect(toString).not.toHaveBeenCalled();
+    });
 });
 
 function readBlob(blob: Blob): Promise<string> {

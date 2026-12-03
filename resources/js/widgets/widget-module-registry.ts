@@ -1,8 +1,7 @@
-import type { ComponentType } from 'react';
+import { createChartBoundary } from './chart-boundary';
 import type { WidgetModuleRegistry } from './load-widget-module';
-import { sanitizeChartData } from './sanitize-chart-data';
 import { REACT_EXPORTS, SDK_MODULE } from './validator/allowlist';
-import { isLucideIcon, RECHARTS_COMPONENTS } from './validator/component-props';
+import { isLucideIcon } from './validator/component-props';
 import { createWidgetJsxRuntime } from './widget-jsx-runtime';
 
 /**
@@ -11,9 +10,9 @@ import { createWidgetJsxRuntime } from './widget-jsx-runtime';
  * only pages that render user widgets pay for the whole of them (a widget may
  * use any icon). Every module is cut down to what the validator lets widgets
  * import, so a module that slipped past it still cannot link `createElement`,
- * `Customized` or lucide's raw `Icon`. Recharts components that take `data`
- * get it through sanitizeChartData, since rows can carry handlers and
- * attributes the validator never sees.
+ * `Customized` or lucide's raw `Icon`. Every Recharts component is handed
+ * out behind its chart boundary (chart-boundary.ts), which passes Recharts
+ * only the props the validator lists, read and copied at runtime.
  *
  * The SDK is passed in: it is built in T8 on top of this.
  */
@@ -32,19 +31,7 @@ export async function createWidgetModuleRegistry(
         'react/jsx-runtime': createWidgetJsxRuntime(
             jsxRuntime as Parameters<typeof createWidgetJsxRuntime>[0],
         ),
-        recharts: Object.fromEntries(
-            Object.entries(
-                pick(recharts, new Set(Object.keys(RECHARTS_COMPONENTS))),
-            ).map(([name, component]) => [
-                name,
-                Object.hasOwn(RECHARTS_COMPONENTS[name], 'data')
-                    ? withSanitizedData(
-                          react.createElement,
-                          component as ComponentType<{ data?: unknown }>,
-                      )
-                    : component,
-            ]),
-        ),
+        recharts: createChartBoundary(recharts),
         'lucide-react': Object.fromEntries(
             Object.entries(lucide).filter(([name, value]) =>
                 isLucideIcon(name, value),
@@ -61,16 +48,4 @@ function pick(
     return Object.fromEntries(
         Object.entries(module).filter(([name]) => names.has(name)),
     );
-}
-
-function withSanitizedData(
-    createElement: typeof import('react').createElement,
-    Chart: ComponentType<{ data?: unknown }>,
-): ComponentType<{ data?: unknown }> {
-    const SanitizedChart = (props: { data?: unknown }) =>
-        createElement(Chart, { ...props, data: sanitizeChartData(props.data) });
-
-    SanitizedChart.displayName = Chart.displayName;
-
-    return SanitizedChart;
 }

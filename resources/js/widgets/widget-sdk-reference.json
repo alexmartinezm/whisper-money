@@ -81,7 +81,7 @@
                 },
                 "Bar": {
                     "key": "value",
-                    "dataKey": "formatter",
+                    "dataKey": "dataKey",
                     "name": "value",
                     "unit": "value",
                     "fill": "color",
@@ -90,9 +90,9 @@
                     "strokeDasharray": "value",
                     "fillOpacity": "value",
                     "strokeOpacity": "value",
-                    "stackId": "value",
-                    "xAxisId": "value",
-                    "yAxisId": "value",
+                    "stackId": "id",
+                    "xAxisId": "id",
+                    "yAxisId": "id",
                     "legendType": "value",
                     "hide": "value",
                     "isAnimationActive": "value",
@@ -104,7 +104,7 @@
                 },
                 "Line": {
                     "key": "value",
-                    "dataKey": "formatter",
+                    "dataKey": "dataKey",
                     "name": "value",
                     "unit": "value",
                     "fill": "color",
@@ -113,9 +113,9 @@
                     "strokeDasharray": "value",
                     "fillOpacity": "value",
                     "strokeOpacity": "value",
-                    "stackId": "value",
-                    "xAxisId": "value",
-                    "yAxisId": "value",
+                    "stackId": "id",
+                    "xAxisId": "id",
+                    "yAxisId": "id",
                     "legendType": "value",
                     "hide": "value",
                     "isAnimationActive": "value",
@@ -127,7 +127,7 @@
                 },
                 "Area": {
                     "key": "value",
-                    "dataKey": "formatter",
+                    "dataKey": "dataKey",
                     "name": "value",
                     "unit": "value",
                     "fill": "color",
@@ -136,9 +136,9 @@
                     "strokeDasharray": "value",
                     "fillOpacity": "value",
                     "strokeOpacity": "value",
-                    "stackId": "value",
-                    "xAxisId": "value",
-                    "yAxisId": "value",
+                    "stackId": "id",
+                    "xAxisId": "id",
+                    "yAxisId": "id",
                     "legendType": "value",
                     "hide": "value",
                     "isAnimationActive": "value",
@@ -152,8 +152,8 @@
                 "Pie": {
                     "key": "value",
                     "data": "value",
-                    "dataKey": "formatter",
-                    "nameKey": "formatter",
+                    "dataKey": "dataKey",
+                    "nameKey": "dataKey",
                     "cx": "value",
                     "cy": "value",
                     "innerRadius": "value",
@@ -181,7 +181,7 @@
                 },
                 "XAxis": {
                     "key": "value",
-                    "dataKey": "formatter",
+                    "dataKey": "dataKey",
                     "type": "value",
                     "hide": "value",
                     "width": "value",
@@ -205,12 +205,12 @@
                     "stroke": "color",
                     "tick": "tick",
                     "tickFormatter": "formatter",
-                    "xAxisId": "value",
-                    "yAxisId": "value"
+                    "xAxisId": "id",
+                    "yAxisId": "id"
                 },
                 "YAxis": {
                     "key": "value",
-                    "dataKey": "formatter",
+                    "dataKey": "dataKey",
                     "type": "value",
                     "hide": "value",
                     "width": "value",
@@ -234,8 +234,8 @@
                     "stroke": "color",
                     "tick": "tick",
                     "tickFormatter": "formatter",
-                    "xAxisId": "value",
-                    "yAxisId": "value"
+                    "xAxisId": "id",
+                    "yAxisId": "id"
                 },
                 "CartesianGrid": {
                     "key": "value",
@@ -284,8 +284,8 @@
                     "strokeDasharray": "value",
                     "ifOverflow": "value",
                     "label": "text",
-                    "xAxisId": "value",
-                    "yAxisId": "value"
+                    "xAxisId": "id",
+                    "yAxisId": "id"
                 }
             }
         },

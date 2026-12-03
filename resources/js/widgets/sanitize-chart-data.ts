@@ -11,10 +11,11 @@ const DROPPED_KEYS: ReadonlySet<string> = new Set([
     'dangerouslySetInnerHTML',
 ]);
 
-const MAX_DEPTH = 8;
+/** How deep a copy goes; anything below is left out. */
+export const MAX_CHART_DEPTH = 8;
 
 /** More rows than any chart draws; a longer (or sparse) list is not walked. */
-const MAX_ITEMS = 50_000;
+export const MAX_CHART_ITEMS = 50_000;
 
 /** The most keys one row, or an object inside it, may carry. */
 const MAX_KEYS = 500;
@@ -24,12 +25,25 @@ const MAX_KEYS = 500;
  * constructors (runtime/harden-intrinsics.ts), not to a widget's value.
  */
 const { isArray } = Array;
-const { freeze, fromEntries, getPrototypeOf, keys: ownKeys } = Object;
+const {
+    freeze,
+    fromEntries,
+    getPrototypeOf,
+    hasOwn,
+    isFrozen,
+    keys: ownKeys,
+} = Object;
 const { apply } = Reflect;
 const OBJECT_PROTOTYPE = Object.prototype;
 const timeOfDate: (this: Date) => number = Date.prototype.getTime;
 
 const cache = new WeakMap<object, readonly unknown[]>();
+
+/** Every list, object and date this module made: frozen, and clean. */
+const cleanCopies = new WeakSet<object>();
+
+/** The copy of a frozen value, so the same value keeps the same copy. */
+const copyOfFrozen = new WeakMap<object, unknown>();
 
 /**
  * Recharts spreads every key of a data row onto the SVG element it draws and
@@ -67,16 +81,46 @@ export function sanitizeChartData(
     return clean;
 }
 
+/**
+ * A value as widget code may hold it, and as a chart may take it: a
+ * primitive, or a new, deeply frozen copy made of plain objects, lists and
+ * dates, read the way sanitizeChartData reads rows. Functions, symbols,
+ * elements, class instances and anything past the depth or sizes it walks
+ * read as undefined. A copy this module made is answered as it is, so
+ * handing it back costs nothing; a frozen value keeps the same copy.
+ */
+export function cleanCopy(value: unknown): unknown {
+    if (typeof value !== 'object' || value === null || cleanCopies.has(value)) {
+        return sanitizeValue(value, 0);
+    }
+
+    if (!isFrozen(value)) {
+        return sanitizeValue(value, 0);
+    }
+
+    if (!copyOfFrozen.has(value)) {
+        copyOfFrozen.set(value, sanitizeValue(value, 0));
+    }
+
+    return copyOfFrozen.get(value);
+}
+
 function sanitizeValue(value: unknown, depth: number): unknown {
     if (typeof value === 'string') {
         return hasExternalUrl(value) ? undefined : value;
     }
 
     if (typeof value !== 'object' || value === null) {
-        return typeof value === 'function' ? undefined : value;
+        return typeof value === 'function' || typeof value === 'symbol'
+            ? undefined
+            : value;
     }
 
-    if (depth >= MAX_DEPTH) {
+    if (cleanCopies.has(value)) {
+        return value;
+    }
+
+    if (depth >= MAX_CHART_DEPTH) {
         return undefined;
     }
 
@@ -86,14 +130,19 @@ function sanitizeValue(value: unknown, depth: number): unknown {
 
     const prototype: unknown = getPrototypeOf(value);
 
-    return prototype === OBJECT_PROTOTYPE || prototype === null
-        ? sanitizeRecord(value, depth + 1)
-        : copyOfDate(value);
+    if (prototype !== OBJECT_PROTOTYPE && prototype !== null) {
+        return copyOfDate(value);
+    }
+
+    // A React element (or anything shaped like one) is never data.
+    return hasOwn(value, '$$typeof')
+        ? undefined
+        : sanitizeRecord(value, depth + 1);
 }
 
 /**
  * A new frozen list of what each element cleans to. A hole or an accessor
- * reads as undefined; a list longer than MAX_ITEMS is left out whole.
+ * reads as undefined; a list longer than MAX_CHART_ITEMS is left out whole.
  */
 function sanitizeList(
     list: readonly unknown[],
@@ -101,7 +150,7 @@ function sanitizeList(
 ): readonly unknown[] | undefined {
     const length = ownDataValue(list, 'length');
 
-    if (typeof length !== 'number' || length > MAX_ITEMS) {
+    if (typeof length !== 'number' || length > MAX_CHART_ITEMS) {
         return undefined;
     }
 
@@ -114,7 +163,7 @@ function sanitizeList(
             item === REFUSED ? undefined : sanitizeValue(item, depth);
     }
 
-    return freeze(clean);
+    return markClean(clean);
 }
 
 /**
@@ -148,17 +197,28 @@ function sanitizeRecord(
         }
     }
 
-    return freeze(fromEntries(entries) as Record<string, unknown>);
+    return markClean(fromEntries(entries) as Record<string, unknown>);
 }
 
 /**
- * A new Date at the same instant when the value really is one, whatever
- * `getTime` the widget may have put on it; any other object goes.
+ * A new frozen Date at the same instant when the value really is one,
+ * whatever `getTime` the widget may have put on it; any other object goes.
  */
 function copyOfDate(value: object): Date | undefined {
+    let time: number;
+
     try {
-        return new Date(apply(timeOfDate, value, []));
+        time = apply(timeOfDate, value, []);
     } catch {
         return undefined;
     }
+
+    return markClean(new Date(time));
+}
+
+function markClean<T extends object>(copy: T): T {
+    freeze(copy);
+    cleanCopies.add(copy);
+
+    return copy;
 }
