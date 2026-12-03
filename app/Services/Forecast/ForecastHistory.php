@@ -47,10 +47,7 @@ class ForecastHistory
     {
         return $this->query($user, $spaceId, $from, $to, $accountIds)
             ->whereNotIn('transactions.id', ForecastMatch::query()->select('transaction_id'))
-            ->whereNotIn('transactions.id', ForecastExcludedTransaction::query()->select('transaction_id'))
-            ->where(fn (Builder $query) => $query
-                ->whereNull('transactions.split_parent_id')
-                ->orWhereNotIn('transactions.split_parent_id', ForecastExcludedTransaction::query()->select('transaction_id')))
+            ->where(fn (Builder $query) => $this->withoutOneOffs($query))
             ->get();
     }
 
@@ -58,7 +55,9 @@ class ForecastHistory
      * Like transactions(), leaving out what the category estimates must not
      * count: what paid a line the forecast still projects (it is planned on
      * its own) and what the user marked a one-off. What paid a detected
-     * recurring line counts, since those lines no longer project.
+     * recurring line counts, since those lines no longer project. The parts
+     * of a charge marked a one-off are left out with it, as in
+     * unplannedTransactions() (sync adaptation).
      *
      * @param  list<string>|null  $accountIds  Null reads every account.
      * @return Collection<int, Transaction>
@@ -69,8 +68,24 @@ class ForecastHistory
             ->whereNotIn('transactions.id', ForecastMatch::query()
                 ->whereIn('forecast_item_id', ForecastItem::query()->where('user_id', $user->id)->projecting()->select('id'))
                 ->select('transaction_id'))
-            ->whereNotIn('transactions.id', ForecastExcludedTransaction::query()->select('transaction_id'))
+            ->where(fn (Builder $query) => $this->withoutOneOffs($query))
             ->get();
+    }
+
+    /**
+     * Leaves out what the user marked a one-off and, once that charge is
+     * split, its parts (sync adaptation).
+     *
+     * @param  Builder<Transaction>  $query
+     * @return Builder<Transaction>
+     */
+    private function withoutOneOffs(Builder $query): Builder
+    {
+        return $query
+            ->whereNotIn('transactions.id', ForecastExcludedTransaction::query()->select('transaction_id'))
+            ->where(fn (Builder $parts) => $parts
+                ->whereNull('transactions.split_parent_id')
+                ->orWhereNotIn('transactions.split_parent_id', ForecastExcludedTransaction::query()->select('transaction_id')));
     }
 
     /**

@@ -529,13 +529,14 @@ describe('answering a spike', function () {
             ['amount' => -30000, 'category_id' => $food->id],
         ]);
 
-        $unplanned = app(ForecastHistory::class)
-            ->unplannedTransactions($this->user, $this->user->activeSpace()->id, '2026-11-01', '2026-11-30')
-            ->modelKeys();
+        $history = app(ForecastHistory::class);
+        $unplanned = $history->unplannedTransactions($this->user, $this->user->activeSpace()->id, '2026-11-01', '2026-11-30')->modelKeys();
+        $estimable = $history->estimableTransactions($this->user, $this->user->activeSpace()->id, '2026-11-01', '2026-11-30')->modelKeys();
 
         expect($this->spike->fresh()->trashed())->toBeTrue()
             ->and($parts)->toHaveCount(2)
-            ->and(array_values(array_intersect($unplanned, $parts->pluck('id')->all())))->toBe([]);
+            ->and(array_values(array_intersect($unplanned, $parts->pluck('id')->all())))->toBe([])
+            ->and(array_values(array_intersect($estimable, $parts->pluck('id')->all())))->toBe([]);
     });
 
     it('answers about one part of a split, and finds no original once it is in the trash (sync adaptation)', function () {
