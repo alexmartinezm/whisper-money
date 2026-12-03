@@ -25,7 +25,9 @@ const pageProps = {
     features: {},
     locale: 'es',
     openBankingEnabled: true,
-    betaProviders: ['kraken'],
+    // No native integration is in beta right now: the tests of the beta
+    // caveat flag Kraken themselves.
+    betaProviders: [] as string[],
 };
 
 vi.mock('@inertiajs/react', () => ({
@@ -157,7 +159,7 @@ describe('ConnectAccountDialog', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         pageProps.openBankingEnabled = true;
-        pageProps.betaProviders = ['kraken'];
+        pageProps.betaProviders = [];
         pwa.installed = false;
     });
 
@@ -367,6 +369,7 @@ describe('ConnectAccountDialog', () => {
     // The beta list is the server's (`banking.beta_banks`, shared as
     // `betaProviders`), the same one the connections page badges from.
     it('flags a native integration in beta with its own caveat', async () => {
+        pageProps.betaProviders = ['kraken'];
         await reachBankStep([], [institution('BBVA')]);
 
         const kraken = screen.getByRole('button', { name: /Kraken/ });
@@ -385,8 +388,6 @@ describe('ConnectAccountDialog', () => {
     });
 
     it('drops the beta badge once the provider leaves the beta list', async () => {
-        pageProps.betaProviders = [];
-
         await reachBankStep([], [institution('BBVA')]);
 
         expect(
@@ -429,13 +430,14 @@ describe('ConnectAccountInline', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         pageProps.openBankingEnabled = true;
-        pageProps.betaProviders = ['kraken'];
+        pageProps.betaProviders = [];
         pwa.installed = false;
     });
 
     // Onboarding's confirm step has to tell a new native integration from a
     // bank that fails more often, as the dialog does.
     it('flags a native integration in beta with its own caveat', async () => {
+        pageProps.betaProviders = ['kraken'];
         await reachBankStep([], [institution('BBVA')], 'inline');
 
         const kraken = screen.getByRole('button', { name: /Kraken/ });

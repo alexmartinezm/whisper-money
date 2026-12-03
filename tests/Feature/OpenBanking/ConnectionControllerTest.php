@@ -63,7 +63,9 @@ test('connections are badged beta from the curated list, not the stored column',
         ->and($connections[$unlisted->id]['is_beta'])->toBeFalse();
 });
 
-test('a Kraken connection is badged beta as a whole provider', function () {
+test('a native provider on the beta list is badged beta as a whole', function () {
+    // No native integration is in beta right now, so flag Kraken for this test.
+    config(['banking.beta_banks.kraken' => '*']);
     $user = User::factory()->onboarded()->create();
     $kraken = BankingConnection::factory()->kraken()->create(['user_id' => $user->id]);
     $binance = BankingConnection::factory()->binance()->create(['user_id' => $user->id]);
@@ -78,12 +80,18 @@ test('a Kraken connection is badged beta as a whole provider', function () {
 });
 
 test('the bank picker is told which API-key providers are beta', function () {
+    config(['banking.beta_banks.kraken' => '*']);
     $user = User::factory()->onboarded()->create();
 
     $this->actingAs($user)
         ->get('/settings/connections')
         ->assertOk()
         ->assertInertia(fn ($page) => $page->where('betaProviders', ['kraken']));
+});
+
+test('Kraken is out of beta', function () {
+    expect(BankingProvider::Kraken->isBetaProvider())->toBeFalse()
+        ->and(BankingProvider::betaApiKeyProviders())->not->toContain('kraken');
 });
 
 test('the picker list holds only API-key providers that are beta as a whole', function () {
