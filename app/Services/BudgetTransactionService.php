@@ -59,7 +59,9 @@ class BudgetTransactionService
      * sharing rows queue up behind each other instead of deadlocking. Each
      * user's category tree is read once for the batch, and so, under those
      * locks, are the periods covering the batch's dates and the budgets that
-     * can displace a catch-all (see {@see BudgetAssignmentLookups}).
+     * can displace a catch-all (see {@see BudgetAssignmentLookups}). The
+     * snapshots are then written for the whole batch at once, see
+     * {@see self::assignLocked()}.
      *
      * The lookups only live for this call, so the next batch sees any category
      * re-parented, or period or tracking changed, in the meantime. The caller
@@ -100,10 +102,12 @@ class BudgetTransactionService
     }
 
     /**
-     * Lock the batch's rows and assign each one as it stands under the lock,
-     * its labels and category read once for the whole batch rather than once
-     * per transaction. The category keeps its soft-delete scope, so a trashed
-     * one still reads as null and the catch-all turns the row away.
+     * Lock the batch's rows, work out each one's periods as it stands under the
+     * lock, then write the whole batch in a handful of queries rather than a
+     * lookup, a write and a delete per transaction. Its labels and category
+     * are read once for the whole batch; the category keeps its soft-delete
+     * scope, so a trashed one still reads as null and the catch-all turns the
+     * row away.
      *
      * @param  SupportCollection<string, Transaction>  $transactions  keyed by id
      * @return array<string, Assignment> keyed by transaction id
@@ -119,7 +123,7 @@ class BudgetTransactionService
 
         $lookups->readChunk($locked);
         $locked = $locked->keyBy('id');
-        $assignments = [];
+        $wantedAmounts = [];
 
         foreach ($transactions as $id => $transaction) {
             // Deleted (or split, which soft-deletes the original) while the job
@@ -132,44 +136,112 @@ class BudgetTransactionService
             }
 
             $this->reuseLoadedAccount($row, $transaction);
-            $assignments[$id] = $this->assignLockedTransaction($row, $lookups);
+            $wantedAmounts[$id] = $this->wantedAmounts($row, $lookups);
         }
 
-        return $assignments;
+        $this->deleteStaleSnapshots($wantedAmounts);
+        $createdPeriodIds = $this->upsertAssignedSnapshots($wantedAmounts);
+
+        return collect($wantedAmounts)
+            ->map(fn (array $amounts, string $id): array => [
+                'matching' => array_keys($amounts),
+                'created' => $createdPeriodIds[$id] ?? [],
+            ])
+            ->all();
     }
 
     /**
-     * @return Assignment
+     * What each budget period covering the transaction's date takes of it,
+     * leaving out the ones that take nothing.
+     *
+     * @return array<string, int> keyed by budget period id
      */
-    private function assignLockedTransaction(Transaction $locked, BudgetAssignmentLookups $lookups): array
+    private function wantedAmounts(Transaction $locked, BudgetAssignmentLookups $lookups): array
     {
-        $matchingPeriodIds = [];
-        $createdPeriodIds = [];
+        $amounts = [];
 
         foreach ($lookups->periodsCovering($locked) as $period) {
             $amount = $this->amountForBudget($locked, $period->budget, $lookups);
-            if ($amount === 0) {
-                continue;
-            }
 
-            $matchingPeriodIds[] = $period->id;
-            $assignment = BudgetTransaction::updateOrCreate(
-                ['transaction_id' => $locked->id, 'budget_period_id' => $period->id],
-                ['amount' => $amount],
-            );
-
-            if ($assignment->wasRecentlyCreated) {
-                $createdPeriodIds[] = $period->id;
+            if ($amount !== 0) {
+                $amounts[$period->id] = $amount;
             }
         }
 
-        BudgetTransaction::query()
-            ->where('transaction_id', $locked->id)
-            ->whereHas('budgetPeriod.budget', fn ($query) => $query->whereNull('archived_at'))
-            ->when($matchingPeriodIds !== [], fn ($query) => $query->whereNotIn('budget_period_id', $matchingPeriodIds))
-            ->delete();
+        return $amounts;
+    }
 
-        return ['matching' => $matchingPeriodIds, 'created' => $createdPeriodIds];
+    /**
+     * Drop each transaction's snapshots in the periods of live budgets it no
+     * longer belongs in, with one delete per distinct set of periods:
+     * transactions matching the same periods (or none, the common case) share
+     * a query. An archived budget keeps what it counted.
+     *
+     * @param  array<string, array<string, int>>  $wantedAmounts  keyed by transaction id, then period id
+     */
+    private function deleteStaleSnapshots(array $wantedAmounts): void
+    {
+        collect($wantedAmounts)
+            ->map(fn (array $amounts): array => array_keys($amounts))
+            ->groupBy(fn (array $periodIds): string => collect($periodIds)->sort()->implode(','), preserveKeys: true)
+            ->each(function (SupportCollection $group): void {
+                $periodIds = $group->first();
+
+                BudgetTransaction::query()
+                    ->whereIn('transaction_id', $group->keys()->all())
+                    ->whereHas('budgetPeriod.budget', fn ($query) => $query->whereNull('archived_at'))
+                    ->when($periodIds !== [], fn ($query) => $query->whereNotIn('budget_period_id', $periodIds))
+                    ->delete();
+            });
+    }
+
+    /**
+     * Write the wanted snapshots in one lookup and one upsert. Behaves as
+     * updateOrCreate() would row by row: a missing snapshot is inserted, one
+     * whose amount changed is refreshed, and one already holding the right
+     * amount is left untouched, updated_at included.
+     *
+     * @param  array<string, array<string, int>>  $wantedAmounts  keyed by transaction id, then period id
+     * @return array<string, array<int, string>> the periods each transaction was newly added to, keyed by transaction id
+     */
+    private function upsertAssignedSnapshots(array $wantedAmounts): array
+    {
+        $rows = [];
+
+        foreach ($wantedAmounts as $transactionId => $amounts) {
+            foreach ($amounts as $periodId => $amount) {
+                $rows[] = ['transaction_id' => $transactionId, 'budget_period_id' => $periodId, 'amount' => $amount];
+            }
+        }
+
+        if ($rows === []) {
+            return [];
+        }
+
+        $existingAmounts = BudgetTransaction::query()
+            ->whereIn('transaction_id', array_unique(array_column($rows, 'transaction_id')))
+            ->whereIn('budget_period_id', array_unique(array_column($rows, 'budget_period_id')))
+            ->get(['transaction_id', 'budget_period_id', 'amount'])
+            ->mapWithKeys(fn (BudgetTransaction $row): array => [$row->transaction_id.'|'.$row->budget_period_id => $row->amount]);
+
+        $changedRows = [];
+        $createdPeriodIds = [];
+
+        foreach ($rows as $row) {
+            $existing = $existingAmounts->get($row['transaction_id'].'|'.$row['budget_period_id']);
+
+            if ($existing === null) {
+                $createdPeriodIds[$row['transaction_id']][] = $row['budget_period_id'];
+            } elseif ($existing === $row['amount']) {
+                continue;
+            }
+
+            $changedRows[] = $row;
+        }
+
+        BudgetTransaction::upsert($changedRows, ['transaction_id', 'budget_period_id'], ['amount']);
+
+        return $createdPeriodIds;
     }
 
     /**
