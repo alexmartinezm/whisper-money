@@ -358,6 +358,56 @@ describe('wm.download', () => {
         expect(saved).toHaveLength(0);
     });
 
+    it("reads the widget's rows by index, never running its code", async () => {
+        const every = vi.fn(() => true);
+        const map = vi.fn(() => []);
+        const flatMap = vi.fn(() => []);
+        const toJSON = vi.fn(() => 'from the widget');
+        const toString = vi.fn(() => 'evil');
+        const rows = Object.assign(
+            [
+                Object.assign(['a', { nested: [1, 'b'] }], { map, every }),
+                ['c', { toJSON, note: 'x' }],
+            ],
+            { every, map, flatMap, forEach: vi.fn() },
+        );
+        beginWidgetGesture();
+
+        expect(sdk.wm.download({ toString }, rows)).toBe(true);
+        expect(saved[0].name).toBe('widget.csv');
+        expect(await saved[0].text).toBe('a,"{""nested"":[1,""b""]}"\r\nc,');
+        expect(every).not.toHaveBeenCalled();
+        expect(map).not.toHaveBeenCalled();
+        expect(flatMap).not.toHaveBeenCalled();
+        expect(toJSON).not.toHaveBeenCalled();
+        expect(toString).not.toHaveBeenCalled();
+    });
+
+    it('refuses rows with a getter, and keeps a cell as its own data', async () => {
+        const getter = vi.fn(() => '=1+1');
+        beginWidgetGesture();
+
+        expect(
+            sdk.wm.download('getter', [
+                {
+                    get concept() {
+                        return getter();
+                    },
+                },
+            ]),
+        ).toBe(false);
+        expect(getter).not.toHaveBeenCalled();
+
+        expect(
+            sdk.wm.download('dates', [
+                { day: new Date('2026-12-01T00:00:00Z'), n: 1 },
+            ]),
+        ).toBe(true);
+        expect(await saved[0].text).toBe(
+            'day,n\r\n"""2026-12-01T00:00:00.000Z""",1',
+        );
+    });
+
     it('closes the gesture once the click is over', async () => {
         beginWidgetGesture();
         await new Promise((resolve) => setTimeout(resolve, 0));

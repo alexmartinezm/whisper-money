@@ -3,7 +3,13 @@ import { index as transactionsIndex } from '@/routes/transactions';
 import { CATEGORY_TYPES, type CategoryType } from '@/types/category';
 import { type CashflowBlock } from '@/types/transaction';
 import { MINOR_UNITS_PER_MAJOR } from '@/utils/currency';
-import { isDate, isPlainObject, isUuid, type Resolved } from './open-values';
+import { isDate, isUuid, type Resolved } from './open-values';
+import {
+    MAX_WIDGET_LIST_ITEMS,
+    readEntries,
+    readList,
+    REFUSED,
+} from './widget-input';
 
 /**
  * The filters `wm.open({ transactions })` takes: the ones the transactions
@@ -115,17 +121,23 @@ const QUERY_RULES: ((query: Query) => string | null)[] = [
             : 'wm.open({ transactions }) needs amountMin at or below amountMax.',
 ];
 
-/** The transactions list with those filters, or why they are not filters. */
+/**
+ * The transactions list with those filters, or why they are not filters. The
+ * widget's object and lists are read into the host's own `query` (see
+ * widget-input.ts): only that copy reaches Wayfinder.
+ */
 export function transactionsUrl(filters: unknown): Resolved {
-    if (!isPlainObject(filters)) {
+    const entries = readEntries(filters);
+
+    if (entries === null) {
         return {
-            error: 'wm.open({ transactions }) takes an object of filters.',
+            error: 'wm.open({ transactions }) takes an object of filters (plain values, no getters).',
         };
     }
 
     const query: Query = {};
 
-    for (const [name, value] of Object.entries(filters)) {
+    for (const [name, value] of entries) {
         const param = filterParam(name, value);
 
         if ('error' in param) {
@@ -164,17 +176,41 @@ function refuse(name: string, expectation: string): FilterParam {
 }
 
 function idList(param: string, isId: (id: unknown) => boolean): Parser {
-    return (name, value) =>
-        Array.isArray(value) && value.every(isId)
-            ? { name: param, value: value.length > 0 ? value : null }
-            : refuse(name, 'takes a list of ids, as the API answers them.');
+    return list(
+        param,
+        (item) => (isId(item) ? (item as string) : REFUSED),
+        'ids, as the API answers them',
+    );
 }
 
 function oneOfList(param: string, values: readonly string[]): Parser {
-    return (name, value) =>
-        Array.isArray(value) && value.every((item) => isOneOf(item, values))
-            ? { name: param, value: value.length > 0 ? value : null }
-            : refuse(name, `takes a list of ${quoted(values)}.`);
+    return list(
+        param,
+        (item) => (isOneOf(item, values) ? item : REFUSED),
+        quoted(values),
+    );
+}
+
+/**
+ * A list filter: the widget's array copied item by item into a host array
+ * (never a method of it called, never the array itself passed on), at most
+ * MAX_WIDGET_LIST_ITEMS long.
+ */
+function list(
+    param: string,
+    readItem: (item: unknown) => string | typeof REFUSED,
+    items: string,
+): Parser {
+    return (name, value) => {
+        const copy = readList(value, readItem);
+
+        return copy === null
+            ? refuse(
+                  name,
+                  `takes a list of up to ${MAX_WIDGET_LIST_ITEMS} ${items}.`,
+              )
+            : { name: param, value: copy.length > 0 ? copy : null };
+    };
 }
 
 function oneOf(param: string, values: readonly string[]): Parser {

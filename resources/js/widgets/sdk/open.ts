@@ -7,12 +7,8 @@ import {
     TRANSACTIONS_USAGE,
     transactionsUrl,
 } from './open-transactions';
-import {
-    isPlainObject,
-    isUuid,
-    type Resolved,
-    type WidgetDialogRequest,
-} from './open-values';
+import { isUuid, type Resolved, type WidgetDialogRequest } from './open-values';
+import { readEntries } from './widget-input';
 
 export type { OpenTransactionsFilters } from './open-transactions';
 
@@ -86,15 +82,16 @@ function dialogDestination(
     const error = {
         error: `wm.open({ ${name} }) takes { accountId? }, accountId an account id.`,
     };
+    const entries = readEntries(options);
 
-    if (!isPlainObject(options)) {
+    if (entries === null || entries.length > 1) {
         return error;
     }
 
-    const { accountId, ...rest } = options;
+    const [[key, accountId] = ['accountId', undefined]] = entries;
 
     if (
-        Object.keys(rest).length > 0 ||
+        key !== 'accountId' ||
         (accountId !== undefined && !isUuid(accountId))
     ) {
         return error;
@@ -153,16 +150,23 @@ export function open(destination: unknown): boolean {
     return true;
 }
 
-/** Where a destination leads (a page or a dialog), or why it is nowhere. */
+/**
+ * Where a destination leads (a page or a dialog), or why it is nowhere. The
+ * widget's object is read through its own data properties only (see
+ * widget-input.ts): no getter of the widget runs, and nothing of it goes on.
+ */
 export function resolveDestination(destination: unknown): Resolved {
-    const keys = isPlainObject(destination) ? Object.keys(destination) : [];
-    const [key] = keys;
+    const entries = readEntries(destination);
 
-    if (keys.length !== 1 || !Object.hasOwn(DESTINATIONS, key)) {
+    if (entries === null || entries.length !== 1) {
         return { error: USAGE };
     }
 
-    const value = (destination as Record<string, unknown>)[key];
+    const [[key, value]] = entries;
+
+    if (!Object.hasOwn(DESTINATIONS, key)) {
+        return { error: USAGE };
+    }
 
     return DESTINATIONS[key].resolve(value);
 }

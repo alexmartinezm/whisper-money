@@ -4,8 +4,10 @@ import { type WidgetDialogRequest } from './open-values';
  * The user gesture the SDK's ways out of a widget (`wm.download`, `wm.open`)
  * need: a click (or a key that clicks) on the widget. `<UserWidget>` opens it
  * in the capture phase of the click and closes it once the click has bubbled
- * back, so a widget that calls them from an effect, a timer or on mount is
- * refused.
+ * back, so a call made outside that click (on mount, from a timer, from an
+ * effect that runs once the click is over) is refused. The gate is exactly
+ * as wide as the click's dispatch: any code that runs synchronously inside it
+ * is inside the gate too.
  *
  * Only the host opens it: this module is not part of the SDK a widget links
  * against (sdk/index.ts does not export it, validator/sdk-spec.ts does not

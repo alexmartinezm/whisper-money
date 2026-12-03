@@ -20,18 +20,6 @@ export type Resolved =
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function isPlainObject(
-    value: unknown,
-): value is Record<string, unknown> {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-        return false;
-    }
-
-    const prototype = Object.getPrototypeOf(value);
-
-    return prototype === Object.prototype || prototype === null;
-}
-
 export function isUuid(value: unknown): value is string {
     return typeof value === 'string' && UUID.test(value);
 }

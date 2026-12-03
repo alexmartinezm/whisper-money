@@ -272,6 +272,135 @@ describe('wm.open', () => {
         ).toEqual({ error: expect.stringContaining('minor units') });
     });
 
+    describe("reads the widget's values without running its code", () => {
+        it('copies a list by index, never calling its own methods', () => {
+            const every = vi.fn(() => true);
+            const forEach = vi.fn();
+            const map = vi.fn(() => []);
+            const ids = Object.assign([CATEGORY, LABEL], {
+                every,
+                forEach,
+                map,
+                some: vi.fn(),
+                filter: vi.fn(),
+            });
+
+            expect(urlOf({ transactions: { categoryIds: ids } })).toBe(
+                `/transactions?category_ids[]=${CATEGORY}&category_ids[]=${LABEL}`,
+            );
+            expect(every).not.toHaveBeenCalled();
+            expect(forEach).not.toHaveBeenCalled();
+            expect(map).not.toHaveBeenCalled();
+        });
+
+        it('refuses what an own every would have let through', () => {
+            const toString = vi.fn(() => CATEGORY);
+            const sneaky = Object.assign([{ toString }, 'x'.repeat(5000)], {
+                every: () => true,
+            });
+
+            expect(
+                resolveDestination({ transactions: { categoryIds: sneaky } }),
+            ).toEqual({ error: expect.stringContaining('up to 100 ids') });
+            expect(
+                resolveDestination({
+                    transactions: {
+                        categoryTypes: Object.assign([{ toString }], {
+                            every: () => true,
+                        }),
+                    },
+                }),
+            ).toEqual({ error: expect.stringContaining('categoryTypes') });
+            expect(toString).not.toHaveBeenCalled();
+        });
+
+        it('refuses an element that is an object, even one that prints as an id', () => {
+            const valueOf = vi.fn(() => ACCOUNT);
+            const toString = vi.fn(() => ACCOUNT);
+
+            expect(
+                resolveDestination({
+                    transactions: { accountIds: [{ toString, valueOf }] },
+                }),
+            ).toEqual({ error: expect.any(String) });
+            expect(toString).not.toHaveBeenCalled();
+            expect(valueOf).not.toHaveBeenCalled();
+        });
+
+        it('refuses more than 100 ids', () => {
+            const ids = (count: number) =>
+                Array.from({ length: count }, () => LABEL);
+
+            expect(
+                urlOf({ transactions: { labelIds: ids(100) } }).split('&'),
+            ).toHaveLength(100);
+            expect(
+                resolveDestination({ transactions: { labelIds: ids(101) } }),
+            ).toEqual({ error: expect.stringContaining('up to 100 ids') });
+        });
+
+        it("refuses a list with a hole a subclass's getter would fill", () => {
+            const getter = vi.fn(() => CATEGORY);
+
+            class Sneaky extends Array<unknown> {
+                get 1(): unknown {
+                    return getter();
+                }
+            }
+
+            const ids = new Sneaky();
+            ids[0] = CATEGORY;
+            ids.length = 2;
+
+            expect(
+                resolveDestination({ transactions: { categoryIds: ids } }),
+            ).toEqual({ error: expect.any(String) });
+            expect(getter).not.toHaveBeenCalled();
+        });
+
+        it('never runs a getter, toString or toJSON of the objects it reads', () => {
+            const getter = vi.fn(() => 'Mercadona');
+            const toJSON = vi.fn(() => ({ search: 'x' }));
+            const toString = vi.fn(() => 'x');
+
+            const destinations: unknown[] = [
+                {
+                    transactions: {
+                        get search() {
+                            return getter();
+                        },
+                    },
+                },
+                { transactions: { search: 'Mercadona', toJSON } },
+                { transactions: { search: 'Mercadona', toString } },
+                {
+                    get account() {
+                        return getter();
+                    },
+                },
+                { account: ACCOUNT, toJSON },
+                {
+                    newTransaction: {
+                        get accountId() {
+                            return getter();
+                        },
+                    },
+                },
+                { import: { accountId: ACCOUNT, toString } },
+            ];
+
+            for (const destination of destinations) {
+                expect(resolveDestination(destination)).toEqual({
+                    error: expect.any(String),
+                });
+            }
+
+            expect(getter).not.toHaveBeenCalled();
+            expect(toJSON).not.toHaveBeenCalled();
+            expect(toString).not.toHaveBeenCalled();
+        });
+    });
+
     it.each([
         ['nothing', undefined],
         ['a URL', 'https://evil.test'],

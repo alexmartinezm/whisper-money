@@ -185,7 +185,7 @@ describe('widget reference', function () {
         expect($rules)->toContain(
             'wm.download(filename, content)',
             'wm.open(destination)',
-            'only work from a click',
+            'only work while the user is clicking the widget',
             '{ account: accountId }',
             '{ budget: budgetId }',
             '{ transactions: { categoryIds, categoryTypes, accountIds, labelIds, dateFrom, dateTo, cashflowBlock, amountMin, amountMax, creditorName, debtorName, categorySource, search } }',
