@@ -588,9 +588,11 @@ describe('answering a spike', function () {
         $history = app(ForecastHistory::class);
         $unplanned = $history->unplannedTransactions($this->user, $this->user->activeSpace()->id, '2026-11-01', '2026-11-30')->modelKeys();
         $estimable = $history->estimableTransactions($this->user, $this->user->activeSpace()->id, '2026-11-01', '2026-11-30')->modelKeys();
+        $all = $history->transactions($this->user, $this->user->activeSpace()->id, '2026-11-01', '2026-11-30')->modelKeys();
 
         expect($this->spike->fresh()->trashed())->toBeTrue()
             ->and($parts)->toHaveCount(2)
+            ->and(array_values(array_intersect($all, $parts->pluck('id')->all())))->toEqualCanonicalizing($parts->pluck('id')->all())
             ->and(array_values(array_intersect($unplanned, $parts->pluck('id')->all())))->toBe([])
             ->and(array_values(array_intersect($estimable, $parts->pluck('id')->all())))->toBe([]);
     });
@@ -743,8 +745,9 @@ describe('data encrypted on the device (sync adaptation)', function () {
             ->and(json_encode($line->getAttributes()))->not->toContain('cipherTaller');
 
         // Since #1424 a detected line no longer projects, so the plan leaves
-        // it out; once the user edits it, it becomes theirs (manual) and the
-        // plan shows it, labelled.
+        // it out. Editing a line keeps its source: only a line typed in by
+        // hand, or the successor a reschedule leaves behind, is manual and
+        // projects. Turn it manual here to see how the plan labels it.
         $line->forceFill(['source' => ForecastItemSource::Manual])->save();
         $this->user->update(['locale' => 'en']);
         $props = $this->actingAs($this->user)->get($this->from)->viewData('page')['props'];

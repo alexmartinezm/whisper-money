@@ -534,8 +534,9 @@ describe('data encrypted on the device (sync adaptation)', function () {
             ->and(json_encode($line->getAttributes()))->not->toContain('cipher');
 
         // Since #1424 a detected line no longer projects, so the plan leaves
-        // it out; once the user edits it, it becomes theirs (manual) and the
-        // plan shows it, labelled.
+        // it out. Editing a line keeps its source: only a line typed in by
+        // hand, or the successor a reschedule leaves behind, is manual and
+        // projects. Turn it manual here to see how the plan labels it.
         $line->forceFill(['source' => ForecastItemSource::Manual])->save();
         $this->user->update(['locale' => 'en']);
         $props = $this->actingAs($this->user)->get(route('forecast.index', ['account' => $this->checking->id]))->viewData('page')['props'];
