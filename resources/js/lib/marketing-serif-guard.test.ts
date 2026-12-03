@@ -25,9 +25,6 @@ import {
 const ALLOWED: readonly string[] = [
     // The landing hero's h1.
     'pages/welcome.tsx',
-    // Fork: the public roadmap is a marketing page the fork keeps (upstream
-    // removed it in #1378); its hero h1 is set in the serif like the landing's.
-    'pages/roadmap.tsx',
 ];
 
 const FORBIDDEN: readonly ForbiddenPattern[] = [

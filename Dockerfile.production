@@ -2,6 +2,20 @@
 FROM php:8.4.28-fpm
 
 ARG SENTRY_RELEASE
+# Set it to true so a failed source map upload fails the image build instead of
+# shipping bundles whose debug IDs Sentry has never seen.
+ARG SENTRY_UPLOAD_REQUIRED=false
+
+# The Sentry auth token may only reach this build as a BuildKit secret: as a
+# build argument it would be stored in the image history. With its build
+# secrets on, Coolify adds its secret mounts to every RUN that mounts none and
+# leaves alone a RUN that already mounts one, like this step with its unused
+# mount. So the variable is set here only when it came in as a build argument,
+# and the build stops before any layer records it. The mount needs BuildKit,
+# the default builder since Docker 23.
+RUN --mount=type=secret,id=sentry-token-guard \
+    test -z "${SENTRY_AUTH_TOKEN:-}" \
+    || { echo 'SENTRY_AUTH_TOKEN reached the build as a build argument. Rotate the token; then, in Coolify, set "Build secrets" to "Docker BuildKit secrets", or remove the variable.' >&2; exit 1; }
 
 # Install system dependencies
 RUN apt-get update && apt-get install -y \
@@ -71,7 +85,24 @@ RUN mkdir -p /var/log/nginx && mkdir -p /var/cache/nginx
 
 # Build assets with registration enabled so Wayfinder generates all routes.
 # Runtime registration policy is controlled via REGISTRATION_ENABLED in .env.
-RUN REGISTRATION_ENABLED=true bun run build:ssr
+#
+# With SENTRY_AUTH_TOKEN, SENTRY_ORG and SENTRY_PROJECT in its environment,
+# vite.config.ts emits hidden source maps, uploads them to Sentry and deletes
+# them. Without them, the build is unchanged: no maps, no upload. The final find
+# is a guard so a map can never be served from public/build, even if an upload
+# fails before the plugin deletes them; the rm takes the copies the plugin
+# stages under /tmp, in case its own cleanup did not finish.
+#
+# The token must arrive as a BuildKit secret, never as an ARG or an ENV, which
+# would store it in the image history. Coolify builds this image: with "Build
+# secrets" set to "Docker BuildKit secrets" it passes every build-time variable
+# as `--secret id=NAME,env=NAME` and adds the matching mounts to each RUN that
+# mounts no secret yet. So this RUN mounts none of its own: Coolify would then
+# leave it alone, and the step would lose the other build-time variables it
+# bakes into the bundle (SENTRY_LARAVEL_DSN, VITE_APP_NAME).
+RUN REGISTRATION_ENABLED=true bun run build:ssr \
+    && find public/build bootstrap/ssr -name '*.map' -delete \
+    && rm -rf /tmp/sentry-bundler-plugin-upload-*
 
 # Copy supervisor configuration
 COPY docker/supervisor/supervisord.conf /etc/supervisor/conf.d/supervisord.conf
