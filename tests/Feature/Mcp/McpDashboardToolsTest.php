@@ -24,6 +24,7 @@ use App\Models\WidgetDefinition;
 use App\Services\Widgets\WidgetCompiler;
 use App\Services\Widgets\WidgetDefinitionService;
 use Laravel\Mcp\Request;
+use Laravel\Mcp\Server\Attributes\Instructions;
 use Laravel\Mcp\Server\Testing\TestResponse;
 use Laravel\Pennant\Feature;
 
@@ -207,6 +208,29 @@ describe('widget reference', function () {
             'the dashboard reloads',
             'opens on its usual default',
         );
+    });
+
+    it('puts the phone first: every widget is drawn on the desktop grid and on a phone', function () {
+        $json = dashboardToolJson(callDashboardTool(User::factory()->create(), GetWidgetSdk::class)->assertOk());
+        $instructions = (new ReflectionClass(WhisperMoneyServer::class))->getAttributes(Instructions::class)[0]->getArguments()[0];
+
+        expect($json['rules'][0])->toContain('drawn twice', '1/3, 1/2 or 1/1', 'on a phone', '342px', 'isCompact is true', 'container variants', 'never viewport ones', 'responsive_example')
+            // Said once, up front: no other rule repeats it.
+            ->and(collect($json['rules'])->slice(1)->filter(fn (string $rule): bool => str_contains($rule, 'viewport')))->toBeEmpty()
+            ->and($instructions)->toContain('Every widget is', 'on a phone (one', '342px wide')
+            // Nothing here draws a widget on the server.
+            ->and(implode("\n", $json['rules']).$instructions)->not->toContain('render_widget');
+    });
+
+    it('shows a responsive widget that compiles: stacked on a phone, side by side from @xl', function () {
+        $example = dashboardToolJson(callDashboardTool(User::factory()->create(), GetWidgetSdk::class)->assertOk())['responsive_example'];
+
+        expect($example['source'])->toContain('@xl:flex-row', 'flex-col', 'isCompact')
+            ->and($example['manifest']['data']['spending']['endpoint'])->toBe('GET /analytics/spending-by-category');
+
+        $compilation = app(WidgetCompiler::class)->compile($example['source']);
+
+        expect($compilation->ok)->toBeTrue(json_encode($compilation->errors) ?: '');
     });
 
     it('documents <TransactionList>: every prop it takes, and an example that compiles', function () {
