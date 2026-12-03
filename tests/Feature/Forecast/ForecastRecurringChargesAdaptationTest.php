@@ -5,8 +5,6 @@ use App\Features\Forecast;
 use App\Features\RecurringChargesInTransactions;
 use App\Models\Account;
 use App\Models\AccountBalance;
-use App\Models\ForecastEstimateAdjustment;
-use App\Models\ForecastRecurringDrop;
 use App\Models\ForecastRecurringKind;
 use App\Models\User;
 use App\Services\Ai\AiCategorizationGate;
@@ -18,12 +16,10 @@ use Inertia\Testing\AssertableInertia;
 use Laravel\Pennant\Feature;
 
 /*
- * The "Recurring transactions" card, and the Transactions page's "Recurring
- * charges" panel that reads the same payload, on this fork (sync
- * adaptation): what they show and the key a charge is named by never come
- * from a field still encrypted on the owner's device, and "next month",
- * where a drop starts, and "today", which tells a late charge, are the
- * owner's.
+ * The Transactions page's "Recurring charges" panel on this fork (sync
+ * adaptation): what it shows and the key a charge is named by never come
+ * from a field still encrypted on the owner's device, and "today", which
+ * tells a late charge, is the owner's.
  */
 
 /**
@@ -46,10 +42,9 @@ function recurringAdaptationGym(User $user, array $account = [], array $attribut
     return $checking;
 }
 
-it('shows and keys a charge whose descriptions and account name are encrypted without any ciphertext', function () {
+it('keys a charge whose descriptions and account name are encrypted without any ciphertext', function () {
     $this->travelTo('2026-11-26 12:00:00');
     $user = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
-    Feature::for($user)->activate(Forecast::class);
     $checking = recurringAdaptationGym(
         $user,
         ['name' => 'U2FsdGVkX1+cipherAccount==', 'name_iv' => 'iv-account'],
@@ -60,34 +55,7 @@ it('shows and keys a charge whose descriptions and account name are encrypted wi
 
     expect($charge->name)->toBe('')
         ->and($charge->key)->toBe(RecurringCharge::keyOf($checking->id, "~{$checking->id}:out:2"));
-
-    $this->actingAs($user)->get(route('forecast.index'))->assertInertia(fn (AssertableInertia $page) => $page
-        ->loadDeferredProps('recurring-charges', function (AssertableInertia $reload) {
-            $reload->where('recurringCharges.charges.0.name', '')
-                ->where('recurringCharges.charges.0.accountName', '');
-
-            expect(json_encode($reload->toArray()['props']['recurringCharges']))->not->toContain('cipher');
-        }));
-
-    $this->actingAs($user)->post(route('forecast.recurring-charges.drops.store'), ['key' => $charge->key])->assertSessionHasNoErrors();
-
-    expect(json_encode(ForecastRecurringDrop::query()->sole()->getAttributes()))->not->toContain('cipher');
 });
-
-it('starts a drop on the month after the owner\'s today, at a moment when UTC is in another month', function (string $timezone, string $now, string $startsOn) {
-    $this->travelTo($now);
-    $user = User::factory()->onboarded()->create(['currency_code' => 'EUR', 'timezone' => $timezone]);
-    Feature::for($user)->activate(Forecast::class);
-    recurringAdaptationGym($user);
-    $gym = collect(app(RecurringCharges::class)->for($user, $user->current_space_id))->sole();
-
-    $this->actingAs($user)->post(route('forecast.recurring-charges.drops.store'), ['key' => $gym->key])->assertSessionHasNoErrors();
-
-    expect(ForecastEstimateAdjustment::query()->sole()->starts_on->toDateString())->toBe($startsOn);
-})->with([
-    'Auckland, already 1 December there' => ['Pacific/Auckland', '2026-11-30 11:30:00', '2027-01-01'],
-    'Los Angeles, still 30 November there' => ['America/Los_Angeles', '2026-12-01 07:30:00', '2026-12-01'],
-]);
 
 it('sends the Transactions page panel no ciphertext either', function () {
     $this->travelTo('2026-11-26 12:00:00');

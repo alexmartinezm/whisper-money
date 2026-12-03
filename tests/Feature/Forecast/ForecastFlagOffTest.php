@@ -3,7 +3,6 @@
 use App\Enums\AccountType;
 use App\Features\Forecast;
 use App\Features\RecurringChargesInTransactions;
-use App\Http\Middleware\EnsureAnyFeatureIsActive;
 use App\Jobs\MatchTransactionsToForecast;
 use App\Listeners\MatchTransactionToForecast;
 use App\Mcp\Servers\WhisperMoneyServer;
@@ -446,13 +445,13 @@ describe('the forecast page', function () {
 describe('every forecast route', function () {
     it('is behind the flag, so a new one without it fails here', function () {
         $forecast = EnsureFeaturesAreActive::using(Forecast::class);
-        // Keeping, dropping and classifying a recurring charge: the
-        // Transactions page's panel shares them, so either flag opens them
-        // (upstream #1454); the Forecast flag still opens every one.
-        $either = EnsureAnyFeatureIsActive::using(Forecast::class, RecurringChargesInTransactions::class);
+        // Classifying a recurring charge is the Transactions page panel's,
+        // behind its own flag alone (upstream #1458): the Forecast flag does
+        // not open it (RecurringChargesInTransactionsFlagOffTest).
+        $panel = EnsureFeaturesAreActive::using(RecurringChargesInTransactions::class);
 
         expect(forecastFlagOffRoutes()->mapWithKeys(fn (Illuminate\Routing\Route $route): array => [
-            $route->getName() => collect([$forecast, $either])->first(fn (string $gate): bool => in_array($gate, $route->gatherMiddleware(), true)),
+            $route->getName() => collect([$forecast, $panel])->first(fn (string $gate): bool => in_array($gate, $route->gatherMiddleware(), true)),
         ])->sortKeys()->all())->toBe([
             'forecast.accounts.update' => $forecast,
             'forecast.alerts.snooze' => $forecast,
@@ -462,16 +461,35 @@ describe('every forecast route', function () {
             'forecast.items.drift' => $forecast,
             'forecast.items.store' => $forecast,
             'forecast.items.update' => $forecast,
-            'forecast.recurring-charges.drops.destroy' => $either,
-            'forecast.recurring-charges.drops.store' => $either,
-            'forecast.recurring-charges.keeps.destroy' => $either,
-            'forecast.recurring-charges.keeps.store' => $either,
-            'forecast.recurring-charges.kinds.update' => $either,
+            'forecast.recurring-charges.kinds.update' => $panel,
             'forecast.review.store' => $forecast,
             'forecast.spikes.store' => $forecast,
             'forecast.start-over' => $forecast,
         ]);
     });
+
+    it('opens classifying a recurring charge with the panel\'s flag, whatever the Forecast flag says', function (bool $forecast, bool $panel) {
+        $user = User::factory()->onboarded()->create(['currency_code' => 'EUR', 'paywall_seen_at' => now()]);
+        recurringChargesHistory($user);
+        $key = app(RecurringCharges::class)->for($user, $user->activeSpace()->id)[0]->key;
+        Feature::for($user)->{$forecast ? 'activate' : 'deactivate'}(Forecast::class);
+        Feature::for($user)->{$panel ? 'activate' : 'deactivate'}(RecurringChargesInTransactions::class);
+        $before = forecastFlagOffWrites();
+
+        $status = $this->actingAs($user)->put(route('forecast.recurring-charges.kinds.update'), ['key' => $key, 'kind' => 'fixed'])->status();
+
+        expect($status)->toBe($panel ? 302 : 404);
+
+        if ($panel) {
+            expect(ForecastRecurringKind::query()->sole()->charge_key)->toBe($key);
+        } else {
+            expect(forecastFlagOffWrites())->toBe($before);
+        }
+    })->with([
+        'Forecast on, the panel\'s flag off' => [true, false],
+        'Forecast off, the panel\'s flag on' => [false, true],
+        'both on' => [true, true],
+    ]);
 
     it('answers 404 and writes nothing for a user with a line but no flag, with a body that would write', function () {
         [$user, $account] = forecastFlagOffOwner();
@@ -479,30 +497,14 @@ describe('every forecast route', function () {
         $charge = Transaction::withoutEvents(fn () => forecastCharge($account, '2026-11-01', -90000, 'ALQUILER', attributes: ['space_id' => $account->space_id]));
         // An open alert, as one left from when the flag was on would be.
         $alert = ForecastAlert::factory()->create(['user_id' => $user->id, 'account_id' => $account->id, 'month' => '2027-04-01']);
-        // A gym paid every month, for the "Recurring transactions" card to
-        // drop and keep, and a drop of another charge to undo.
-        foreach (['2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11'] as $month) {
-            Transaction::withoutEvents(fn () => forecastCharge($account, "{$month}-02", -4500, 'GYM', attributes: ['space_id' => $account->space_id, 'creditor_name' => 'Basic Fit']));
-        }
-        $gym = collect(app(RecurringCharges::class)->for($user, $account->space_id))->firstOrFail(fn ($charge): bool => $charge->name === 'Basic Fit');
-        $drop = ForecastRecurringDrop::factory()->create([
-            'user_id' => $user->id,
-            'space_id' => $account->space_id,
-            'forecast_estimate_adjustment_id' => ForecastEstimateAdjustment::factory()->create(['user_id' => $user->id, 'space_id' => $account->space_id, 'account_id' => $account->id]),
-        ]);
-        $bindings = ['item' => ForecastItem::query()->sole(), 'transaction' => $charge, 'account' => $account, 'alert' => $alert, 'drop' => $drop];
+        $bindings = ['item' => ForecastItem::query()->sole(), 'transaction' => $charge, 'account' => $account, 'alert' => $alert];
         // One body every write takes: each would store something with the flag on.
         $body = [
             'type' => 'expense', 'name' => 'Gifts', 'account_id' => $account->id, 'amount' => 100, 'date' => '2026-12-15',
             'frequency' => 'once', 'month' => '2026-12', 'scope' => 'from_here', 'occurrence_date' => '2026-12-01',
             // The side of an "Other spending" estimate, which has no category.
-            // Moving a charge's kind refuses it (422), so that route writes
-            // nothing here: RecurringChargesInTransactionsFlagOffTest has a
-            // body it takes.
             'kind' => 'expense',
             'answer' => 'one_off', 'minimum_balance' => 1,
-            // The charge the card drops and keeps.
-            'key' => $gym->key,
             // The review's answers: a yearly payment typed in.
             'annual' => [], 'dismissed' => [],
             'manual' => [['name' => 'IBI', 'amount' => -48000, 'month' => 4, 'accountId' => $account->id, 'frequency' => 'yearly']],
@@ -515,7 +517,11 @@ describe('every forecast route', function () {
                 in_array('DELETE', $route->methods(), true) => 1,
                 default => 0,
             };
-            foreach (forecastFlagOffRoutes()->sortBy($last) as $route) {
+            // The Forecast flag's routes: the panel's one answers to its own
+            // flag (the case above and RecurringChargesInTransactionsFlagOffTest).
+            $routes = forecastFlagOffRoutes()->filter(fn (Illuminate\Routing\Route $route): bool => in_array(EnsureFeaturesAreActive::using(Forecast::class), $route->gatherMiddleware(), true));
+
+            foreach ($routes->sortBy($last) as $route) {
                 $parameters = collect($route->parameterNames())->mapWithKeys(function (string $name) use ($bindings, $route): array {
                     expect(array_key_exists($name, $bindings))->toBeTrue("No fixture for {{$name}} of {$route->getName()}: add one.");
 
