@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\AccountType;
 use App\Enums\BankingConnectionStatus;
 use App\Enums\CategoryType;
 use App\Enums\RecurringCadence;
@@ -935,4 +936,24 @@ function forecastCategory(User $user, CategoryType $type, ?Category $parent = nu
         'type' => $type,
         'name' => $name ?? Str::random(10),
     ]);
+}
+
+/**
+ * A user active enough for forecast:backtest: 25 categorised purchases in
+ * each of the six complete months before 15 Nov 2026 (and before any day of
+ * November 2026), and no forecast or budget of their own.
+ */
+function backtestAdaptationUser(): User
+{
+    $user = User::factory()->create(['currency_code' => 'EUR']);
+    $account = Account::factory()->create(['user_id' => $user->id, 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
+    $groceries = forecastExpenseCategory($user, name: 'Groceries');
+
+    for ($month = '2026-05-01'; $month < '2026-11-01'; $month = ForecastCalendar::monthStart($month, 1)) {
+        foreach (range(1, 25) as $day) {
+            forecastCharge($account, ForecastCalendar::onDay($month, $day), -2000, 'SUPERMARKET', $groceries);
+        }
+    }
+
+    return $user;
 }

@@ -26,7 +26,8 @@ use Illuminate\Database\Query\Builder;
  * median in the estimate.
  *
  * On this fork the cohort is one user at most, the one the command names
- * (sync adaptation): nobody else's history is read.
+ * (sync adaptation): every query here is scoped to that user, so nobody
+ * else's transactions, forecast rows or budgets are read.
  */
 class BacktestCohort
 {
@@ -53,8 +54,8 @@ class BacktestCohort
     public static function select(string $today, float $minCategorisedShare, string $firstCutoff, string $userId): self
     {
         $active = User::query()->whereKey($userId)->whereIn('id', self::activeUserIds($today, $minCategorisedShare, $userId))->pluck('id')->map(strval(...))->all();
-        $withForecast = array_values(array_intersect($active, self::usersWithForecastData()));
-        $withLaterBudgets = array_values(array_diff(array_intersect($active, self::usersWithBudgetsSince($firstCutoff)), $withForecast));
+        $withForecast = array_values(array_intersect($active, self::usersWithForecastData($userId)));
+        $withLaterBudgets = array_values(array_diff(array_intersect($active, self::usersWithBudgetsSince($firstCutoff, $userId)), $withForecast));
         $userIds = array_values(array_diff($active, $withForecast, $withLaterBudgets));
 
         return new self(
@@ -93,17 +94,20 @@ class BacktestCohort
     }
 
     /**
+     * Whether the one user set up a forecast, read from their own rows only.
+     *
      * @return list<string>
      */
-    private static function usersWithForecastData(): array
+    private static function usersWithForecastData(string $userId): array
     {
         $excluded = Transaction::query()->toBase()
+            ->where('user_id', $userId)
             ->whereIn('id', fn (Builder $query) => $query->from((new ForecastExcludedTransaction)->getTable())->select('transaction_id'))
             ->distinct()
             ->pluck('user_id');
 
-        return ForecastItem::query()->toBase()->distinct()->pluck('user_id')
-            ->merge(ForecastEstimateAdjustment::query()->toBase()->distinct()->pluck('user_id'))
+        return ForecastItem::query()->toBase()->where('user_id', $userId)->distinct()->pluck('user_id')
+            ->merge(ForecastEstimateAdjustment::query()->toBase()->where('user_id', $userId)->distinct()->pluck('user_id'))
             ->merge($excluded)
             ->map(strval(...))
             ->unique()
@@ -112,10 +116,12 @@ class BacktestCohort
     }
 
     /**
+     * Whether the one user created a budget since the day, read from their own rows only.
+     *
      * @return list<string>
      */
-    private static function usersWithBudgetsSince(string $day): array
+    private static function usersWithBudgetsSince(string $day, string $userId): array
     {
-        return Budget::query()->toBase()->where('created_at', '>=', $day)->distinct()->pluck('user_id')->map(strval(...))->all();
+        return Budget::query()->toBase()->where('user_id', $userId)->where('created_at', '>=', $day)->distinct()->pluck('user_id')->map(strval(...))->all();
     }
 }

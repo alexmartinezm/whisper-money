@@ -1,39 +1,24 @@
 <?php
 
-use App\Enums\AccountType;
-use App\Models\Account;
+use App\Models\ForecastExcludedTransaction;
+use App\Models\ForecastItem;
+use App\Models\Transaction;
 use App\Models\User;
 use App\Services\Forecast\Backtest\ForecastBacktester;
-use App\Services\Forecast\ForecastCalendar;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Symfony\Component\Console\Exception\RuntimeException;
 
 /*
  * forecast:backtest on this fork (sync adaptation): nothing schedules it,
  * it needs the one user it backtests, never reads anyone else's history,
- * and its cut-offs follow that user's today.
+ * and its cut-offs follow that user's today. backtestAdaptationUser() lives
+ * in tests/Pest.php, since ForecastFlagOffTest runs the command for one too.
  */
-
-/**
- * A user active enough for the backtest: 25 categorised purchases in each of
- * the six complete months before 15 Nov 2026.
- */
-function backtestAdaptationUser(): User
-{
-    $user = User::factory()->create(['currency_code' => 'EUR']);
-    $account = Account::factory()->create(['user_id' => $user->id, 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
-    $groceries = forecastExpenseCategory($user, name: 'Groceries');
-
-    for ($month = '2026-05-01'; $month < '2026-11-01'; $month = ForecastCalendar::monthStart($month, 1)) {
-        foreach (range(1, 25) as $day) {
-            forecastCharge($account, ForecastCalendar::onDay($month, $day), -2000, 'SUPERMARKET', $groceries);
-        }
-    }
-
-    return $user;
-}
 
 it('is not scheduled', function () {
     $commands = collect(app(Schedule::class)->events())->map(fn (Event $event): string => (string) $event->command);
@@ -67,6 +52,29 @@ it('measures only the user it is named, by email or by id, however many others q
         ->toContain('Eligible users: 1 (1 active and well kept; left out: 0 who already set up a forecast, 0 with a budget created after the first cut-off)')
         ->toContain('Spaces measured: 1 of 1');
 })->with(['email', 'id']);
+
+it('reads the forecast rows, one-offs and budgets of the named user only', function () {
+    $this->travelTo('2026-11-15 12:00:00');
+    $named = backtestAdaptationUser();
+    $other = backtestAdaptationUser();
+    $otherCharge = Transaction::query()->where('user_id', $other->id)->firstOrFail();
+    ForecastItem::factory()->create(['user_id' => $other->id, 'account_id' => $otherCharge->account_id]);
+    ForecastExcludedTransaction::factory()->create(['transaction_id' => $otherCharge->id]);
+    $this->mock(ForecastBacktester::class)->shouldReceive('observe')->andReturn([]);
+    $tables = ['forecast_items', 'forecast_estimate_adjustments', 'forecast_excluded_transactions', 'budgets'];
+    $reads = [];
+    DB::listen(function (QueryExecuted $query) use ($tables, &$reads): void {
+        if (Str::contains($query->sql, $tables)) {
+            $reads[] = $query;
+        }
+    });
+
+    Artisan::call('forecast:backtest', ['user' => $named->email, '--cutoffs' => 1, '--min-count' => 1, '--min-users' => 1]);
+
+    expect(Artisan::output())->toContain('Eligible users: 1 (1 active and well kept; left out: 0 who already set up a forecast')
+        ->and($reads)->toHaveCount(4)
+        ->and(collect($reads)->reject(fn (QueryExecuted $query): bool => in_array($named->id, $query->bindings, true)))->toBeEmpty();
+});
 
 it('sets its cut-offs on the user\'s today, at a moment when UTC is in another month', function (string $timezone, string $now, string $actualsEnd) {
     $this->travelTo($now);
