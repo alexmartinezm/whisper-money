@@ -30,7 +30,7 @@ beforeEach(function () {
     $this->travelTo('2026-11-26 12:00:00');
     config(['subscriptions.enabled' => true]);
 
-    $this->user = User::factory()->onboarded()->paywallSeen()->subscribed()->create(['currency_code' => 'EUR']);
+    $this->user = User::factory()->onboarded()->subscribed()->create(['currency_code' => 'EUR', 'paywall_seen_at' => now()]);
     Feature::for($this->user)->activate(Forecast::class);
     [$this->checking, $this->leisure] = recurringChargesHistory($this->user);
 });
@@ -261,7 +261,7 @@ it('drops a charge only once', function () {
 });
 
 it('lets a user without Pro drop a charge, since next month is the one they see', function () {
-    $free = User::factory()->onboarded()->paywallSeen()->create(['currency_code' => 'EUR']);
+    $free = User::factory()->onboarded()->create(['currency_code' => 'EUR', 'paywall_seen_at' => now()]);
     Feature::for($free)->activate(Forecast::class);
     recurringChargesHistory($free);
 
@@ -290,7 +290,7 @@ it('remembers a kept charge, and forgets it on undo', function () {
 });
 
 it('does not let one user drop, keep or undo another user’s charge', function () {
-    $other = User::factory()->onboarded()->paywallSeen()->subscribed()->create(['currency_code' => 'EUR']);
+    $other = User::factory()->onboarded()->subscribed()->create(['currency_code' => 'EUR', 'paywall_seen_at' => now()]);
     Feature::for($other)->activate(Forecast::class);
     $key = recurringChargeNamed($this->user, 'Netflix')->key;
     $this->actingAs($this->user)->post(route('forecast.recurring-charges.drops.store'), ['key' => $key]);
