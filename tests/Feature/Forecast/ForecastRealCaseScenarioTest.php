@@ -28,7 +28,7 @@ beforeEach(function () {
     $this->travelTo('2026-09-10 12:00:00');
     config(['subscriptions.enabled' => true]);
 
-    $this->user = User::factory()->onboarded()->paywallSeen()->subscribed()->create(['currency_code' => 'EUR', 'name' => 'Jane Doe']);
+    $this->user = User::factory()->onboarded()->subscribed()->create(['currency_code' => 'EUR', 'name' => 'Jane Doe', 'paywall_seen_at' => now()]);
     Feature::for($this->user)->activate(Forecast::class);
 
     $this->payroll = realCaseAccount($this->user, 'Payroll', AccountType::Checking, ['2026-09-09' => 350000]);
