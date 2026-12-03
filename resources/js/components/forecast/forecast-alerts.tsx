@@ -1,4 +1,3 @@
-import { UpgradeDialog } from '@/components/subscription/upgrade-dialog';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { useFormatAmount } from '@/hooks/use-format-amount';
@@ -9,10 +8,8 @@ import { __ } from '@/utils/i18n';
 import {
     CircleAlertIcon,
     CircleCheckIcon,
-    LockIcon,
     TriangleAlertIcon,
 } from 'lucide-react';
-import { useState } from 'react';
 
 interface ForecastAlertsProps {
     forecast: ForecastData;
@@ -25,52 +22,6 @@ function listOf(items: string[], locale: string): string {
         style: 'long',
         type: 'conjunction',
     }).format(items);
-}
-
-function lockedTitle(count: number): string {
-    if (count === 0) {
-        return __('See the next 12 months with Pro');
-    }
-
-    return count === 1
-        ? __('You have 1 warning further ahead')
-        : __('You have :count warnings further ahead', { count });
-}
-
-function FreePlanBanner({ lockedAlertCount }: { lockedAlertCount: number }) {
-    const [open, setOpen] = useState(false);
-
-    return (
-        <>
-            <Alert
-                role="status"
-                className="flex flex-wrap items-center justify-between gap-4 bg-muted/50 px-4 py-4"
-                data-test="forecast-free-banner"
-            >
-                <div className="flex items-start gap-3">
-                    <LockIcon className="mt-0.5 size-5 shrink-0" />
-                    <div className="flex flex-col gap-1">
-                        <strong className="text-sm font-semibold">
-                            {lockedTitle(lockedAlertCount)}
-                        </strong>
-                        <span className="text-sm text-muted-foreground">
-                            {__(
-                                'On the free plan you see next month. With Pro you see 12 months, we warn you before an account runs short and you can edit your plan.',
-                            )}
-                        </span>
-                    </div>
-                </div>
-                <Button onClick={() => setOpen(true)}>
-                    {__('Unlock 12 months with Pro')}
-                </Button>
-            </Alert>
-            <UpgradeDialog
-                open={open}
-                onOpenChange={setOpen}
-                source="forecast"
-            />
-        </>
-    );
 }
 
 function StrongAlert({ forecast, onShowMonth }: ForecastAlertsProps) {
@@ -191,24 +142,20 @@ function AllGood({ forecast }: { forecast: ForecastData }) {
 }
 
 /**
- * The warnings above the forecast: the free plan's upsell, then a strong
- * problem (the balance falls below zero, or below the wanted minimum), a
- * soft one (only in the worst case), or that the account holds up. Without
- * Pro only the visible month is read, so "it holds up" is never said there.
+ * The warnings above the forecast: a strong problem (the balance falls below
+ * zero, or below the wanted minimum), a soft one (only in the worst case), or
+ * that the account holds up.
  */
 export function ForecastAlerts({ forecast, onShowMonth }: ForecastAlertsProps) {
-    const { alert, isPro, lockedAlertCount } = forecast;
+    const { alert } = forecast;
 
     return (
         <>
-            {!isPro && (
-                <FreePlanBanner lockedAlertCount={lockedAlertCount ?? 0} />
-            )}
             {alert.level === 'strong' && (
                 <StrongAlert forecast={forecast} onShowMonth={onShowMonth} />
             )}
             {alert.softMonths.length > 0 && <SoftAlert forecast={forecast} />}
-            {isPro && alert.level === 'ok' && <AllGood forecast={forecast} />}
+            {alert.level === 'ok' && <AllGood forecast={forecast} />}
         </>
     );
 }

@@ -1,7 +1,7 @@
 import { type ProjectedMonth } from '@/lib/forecast/types';
 import { type ForecastData } from '@/types/forecast';
 
-export type ChartMonthStatus = 'past' | 'current' | 'future' | 'locked';
+export type ChartMonthStatus = 'past' | 'current' | 'future';
 
 export interface ForecastChartPoint {
     month: string;
@@ -32,8 +32,7 @@ function projectedPoint(
 
 /**
  * The chart's months: the real months before today's, today's (what really
- * happened so far plus what is still to come), the projected months and,
- * without Pro, the locked ones, which carry no figure at all.
+ * happened so far plus what is still to come) and the projected months.
  */
 export function buildChartSeries(forecast: ForecastData): ForecastChartPoint[] {
     const [current, ...future] = forecast.projection;
@@ -49,18 +48,5 @@ export function buildChartSeries(forecast: ForecastData): ForecastChartPoint[] {
         ),
         ...(current ? [projectedPoint(current, 'current', today)] : []),
         ...future.map((month) => projectedPoint(month, 'future')),
-        ...forecast.months
-            .filter((column) => column.status === 'locked')
-            .map(
-                (column): ForecastChartPoint => ({
-                    month: column.month,
-                    status: 'locked',
-                    income: null,
-                    expenses: null,
-                    close: null,
-                    band: null,
-                    min: null,
-                }),
-            ),
     ];
 }

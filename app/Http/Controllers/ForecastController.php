@@ -9,7 +9,8 @@ use Inertia\Response;
 
 /**
  * The cash-flow forecast ("Previsión") of one account, behind the Forecast
- * flag. Users without Pro reach it too, and see the next month only.
+ * flag. Every user who has the flag sees the same months: there is no
+ * free-plan state.
  */
 class ForecastController extends Controller
 {

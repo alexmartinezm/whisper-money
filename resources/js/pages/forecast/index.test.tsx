@@ -12,16 +12,11 @@ import ForecastPage from './index';
 vi.mock('@inertiajs/react', async () => ({
     Head: () => null,
     Link: (await import('@/lib/inertia-link.fixture')).FixtureLink,
-    usePage: () => ({ props: { pricing: { defaultPlan: 'monthly' } } }),
+    usePage: () => ({ props: {} }),
 }));
 
 vi.mock('@/layouts/app/app-sidebar-layout', () => ({
     default: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-}));
-
-vi.mock('@/components/subscription/upgrade-dialog', () => ({
-    UpgradeDialog: ({ open }: { open: boolean }) =>
-        open ? <div data-test="upgrade-dialog" /> : null,
 }));
 
 vi.mock('@/components/ui/amount-display', () => ({
@@ -116,7 +111,6 @@ function forecast(overrides: Partial<ForecastData> = {}): ForecastData {
     return {
         today: '2026-11-26',
         horizon: 6,
-        isPro: true,
         currencyCode: 'EUR',
         account: {
             id: 'checking',
@@ -172,7 +166,6 @@ function forecast(overrides: Partial<ForecastData> = {}): ForecastData {
             softMonths: [],
             causes: [{ name: 'Car insurance', amount: 700000 }],
         },
-        lockedAlertCount: null,
         kpis: {
             balanceToday: 100000,
             end: { month: '2027-05', close: 210000, band: 8000 },
@@ -310,9 +303,6 @@ describe('the forecast page', () => {
         expect(
             document.querySelector('[data-test="forecast-alert-strong"]'),
         ).toHaveTextContent('You will drop to €-500 around 10 April');
-        expect(
-            document.querySelector('[data-test="forecast-free-banner"]'),
-        ).toBeNull();
     });
 
     it('says the account holds up when nothing is wrong', () => {
@@ -332,91 +322,5 @@ describe('the forecast page', () => {
         expect(
             document.querySelector('[data-test="forecast-alert-ok"]'),
         ).toHaveTextContent('Your Checking holds up for the next 6 months');
-    });
-});
-
-describe('the forecast page without Pro', () => {
-    const locked = forecast({
-        isPro: false,
-        lockedAlertCount: 1,
-        months: [
-            { month: '2026-11', status: 'current' },
-            { month: '2026-12', status: 'future' },
-            ...MONTHS.slice(2).map((month) => ({
-                month,
-                status: 'locked' as const,
-            })),
-        ],
-        projection: MONTHS.slice(0, 2).map((month) => projected(month, 110000)),
-        alert: {
-            level: 'ok',
-            month: null,
-            min: null,
-            minDate: null,
-            softMonths: [],
-            causes: [],
-        },
-        plan: {
-            income: [],
-            expenses: [
-                {
-                    ...home,
-                    items: [
-                        line({
-                            amounts: { '2026-11': -190000, '2026-12': -190000 },
-                        }),
-                    ],
-                    estimate: {
-                        ...home.estimate!,
-                        amounts: { '2026-12': -6000 },
-                    },
-                },
-            ],
-            transfers: [],
-        },
-    });
-
-    it('blurs the locked months, tags them PRO and offers the upgrade', () => {
-        renderPage(locked);
-        fireEvent.click(
-            document.querySelector('[data-test="forecast-toggle-all"]')!,
-        );
-
-        const columns = MONTHS.slice(2).map((month) =>
-            document.querySelector(`[data-test="forecast-column-${month}"]`),
-        );
-        columns.forEach((column) => expect(column).toHaveTextContent('PRO'));
-        expect(
-            document.querySelectorAll('[data-test="forecast-locked-cell"]')
-                .length,
-        ).toBeGreaterThan(0);
-        expect(screen.getAllByText('Pro').length).toBe(4);
-        expect(
-            document.querySelector('[data-test="forecast-alert-ok"]'),
-        ).toBeNull();
-
-        const banner = document.querySelector(
-            '[data-test="forecast-free-banner"]',
-        )!;
-        expect(banner).toHaveTextContent('You have 1 warning further ahead');
-
-        fireEvent.click(
-            within(banner as HTMLElement).getByRole('button', {
-                name: 'Unlock 12 months with Pro',
-            }),
-        );
-        expect(
-            document.querySelector('[data-test="upgrade-dialog"]'),
-        ).not.toBeNull();
-    });
-
-    it('does not let a locked month be picked', () => {
-        renderPage(locked);
-
-        expect(
-            document.querySelector(
-                '[data-test="forecast-chart-month-2027-03"]',
-            ),
-        ).toBeDisabled();
     });
 });

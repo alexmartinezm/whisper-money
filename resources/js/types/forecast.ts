@@ -6,15 +6,14 @@ import {
 /**
  * The forecast page's payload, as App\Services\Forecast\ForecastPresenter
  * builds it. Money is in signed minor units of the account's currency, months
- * are `YYYY-MM`. Without Pro only the month in progress and the next one carry
- * figures: the later months are listed as `locked`, with nothing in them.
+ * are `YYYY-MM`.
  */
 
 export type ForecastHorizon = 3 | 6 | 12;
 
 export type ForecastAlertLevel = 'strong' | 'soft' | 'ok';
 
-export type ForecastMonthStatus = 'current' | 'future' | 'locked';
+export type ForecastMonthStatus = 'current' | 'future';
 
 export type ForecastLineKind =
     | 'monthly'
@@ -120,7 +119,6 @@ export interface ForecastPlan {
 interface ForecastBase {
     today: string;
     horizon: ForecastHorizon;
-    isPro: boolean;
 }
 
 export interface ForecastEmpty extends ForecastBase {
@@ -137,7 +135,6 @@ export interface ForecastData extends ForecastBase {
     projection: ProjectedMonth[];
     past: ForecastPastMonth[];
     alert: ForecastAlert;
-    lockedAlertCount: number | null;
     kpis: ForecastKpis;
     plan: ForecastPlan;
 }

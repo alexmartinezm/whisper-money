@@ -74,19 +74,6 @@ export const EMPTY_CELL = (
     <PlanCell className="text-muted-foreground">—</PlanCell>
 );
 
-/** A month the free plan does not show: a blurred placeholder, no figure. */
-export function LockedCell() {
-    return (
-        <span
-            aria-label={__('Available with Pro')}
-            className="flex min-h-8 items-center justify-end px-2 text-[13px] text-muted-foreground blur-[4px] select-none"
-            data-test="forecast-locked-cell"
-        >
-            0.000
-        </span>
-    );
-}
-
 const KIND_BADGE: Record<ForecastLineKind | 'estimate', string> = {
     monthly: 'border-transparent bg-chart-1/15 text-foreground',
     bimonthly: 'border-transparent bg-chart-1/15 text-foreground',

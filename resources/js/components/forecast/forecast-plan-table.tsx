@@ -1,7 +1,6 @@
 import {
     EstimateHeader,
     LineHeader,
-    LockedCell,
     PlanMonthCell,
     type PlanCellContext,
 } from '@/components/forecast/forecast-plan-cells';
@@ -93,8 +92,6 @@ function ColumnHeader({
 
     if (column.status === 'current') {
         tag = __('IN PROGRESS');
-    } else if (column.status === 'locked') {
-        tag = __('PRO');
     } else if (short) {
         tag = `⚠ ${formatAmountNumber(projected.min, context.currencyCode, { fractionDigits: 0 })}`;
     }
@@ -395,19 +392,14 @@ export function ForecastPlanTable({
                                                     selectedMonth && 'bg-muted',
                                             )}
                                         >
-                                            {column.status === 'locked' ? (
-                                                <LockedCell />
-                                            ) : (
-                                                <PlanMonthCell
-                                                    row={data}
-                                                    month={column.month}
-                                                    current={
-                                                        column.status ===
-                                                        'current'
-                                                    }
-                                                    context={context}
-                                                />
-                                            )}
+                                            <PlanMonthCell
+                                                row={data}
+                                                month={column.month}
+                                                current={
+                                                    column.status === 'current'
+                                                }
+                                                context={context}
+                                            />
                                         </td>
                                     ))}
                                 </tr>

@@ -20,10 +20,9 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  * recompute from. Every account the forecast includes is projected once, so
  * each one's tab can say whether it has a problem.
  *
- * The month in progress is always shown, followed by the horizon. Without
- * Pro only the next month is: the months after it are listed by name, with
- * nothing in them but how many of them hold a problem, and the projection
- * input stops at the end of the next month.
+ * The month in progress is always shown, followed by the horizon, the same
+ * for every user: this fork has no free-plan state, so nothing here depends
+ * on the plan.
  */
 class ForecastPresenter
 {
@@ -31,11 +30,6 @@ class ForecastPresenter
      * Months of real history the chart shows before today's.
      */
     private const PAST_MONTHS = 2;
-
-    /**
-     * Future months a user without Pro sees.
-     */
-    private const FREE_MONTHS = 1;
 
     public function __construct(
         private readonly ForecastPlanBuilder $builder,
@@ -55,9 +49,8 @@ class ForecastPresenter
     public function present(User $user, string $spaceId, ?string $accountId, int $horizon): array
     {
         $today = $user->localToday()->toDateString();
-        $isPro = $user->hasProPlan();
         $included = $this->accounts->included($user, $spaceId);
-        $base = ['today' => $today, 'horizon' => $horizon, 'isPro' => $isPro];
+        $base = ['today' => $today, 'horizon' => $horizon];
 
         if ($included->isEmpty()) {
             abort_if($accountId !== null, 404);
@@ -67,13 +60,12 @@ class ForecastPresenter
 
         $plan = $this->builder->build($user, $spaceId, null, $horizon + 1, $today);
         $projected = collect($this->projector->project($plan->input)['accounts'])->keyBy('accountId');
-        $visibleCount = 1 + ($isPro ? $horizon : min(self::FREE_MONTHS, $horizon));
+        $visibleCount = 1 + $horizon;
         $thresholds = $included->mapWithKeys(fn (Account $account): array => [$account->id => $this->alerts->threshold($account->type, $projected[$account->id]['minimumBalance'])]);
         $alerts = $projected->map(fn (array $projection, string $id): array => $this->alerts->evaluate(array_slice($projection['months'], 0, $visibleCount), $thresholds[$id]))->all();
         $account = $this->selectedAccount($included, $accountId, $alerts);
         $projection = $projected[$account->id];
         $visible = array_slice($projection['months'], 0, $visibleCount);
-        $locked = array_slice($projection['months'], $visibleCount);
 
         return [
             'forecast' => [
@@ -85,14 +77,13 @@ class ForecastPresenter
                     'name' => $other->name,
                     'hasAlert' => $this->isStrong($alerts[$other->id]),
                 ])->all(),
-                'months' => $this->monthColumns($visible, $locked),
+                'months' => $this->monthColumns($visible),
                 'projection' => $visible,
                 'past' => $this->pastMonths->forAccount($user, $spaceId, $account, $today, self::PAST_MONTHS),
                 'alert' => [
                     ...$alerts[$account->id],
                     'causes' => $this->causes($plan, $account->id, $alerts[$account->id]['month']),
                 ],
-                'lockedAlertCount' => $isPro ? null : $this->alerts->strongCount($locked, $thresholds[$account->id]),
                 'kpis' => $this->kpis($visible, $this->projectionAccount($plan, $account->id)->openingBalance),
                 'plan' => $this->rows->build($user, $plan, $account, array_column($visible, 'month')),
             ],
@@ -101,23 +92,17 @@ class ForecastPresenter
     }
 
     /**
-     * The plan's columns: the month in progress, the months shown and, without
-     * Pro, the locked ones by name only.
+     * The plan's columns: the month in progress and the months shown.
      *
      * @param  list<array<string, int|string|null>>  $visible
-     * @param  list<array<string, int|string|null>>  $locked
-     * @return list<array{month: string, status: 'current'|'future'|'locked'}>
+     * @return list<array{month: string, status: 'current'|'future'}>
      */
-    private function monthColumns(array $visible, array $locked): array
+    private function monthColumns(array $visible): array
     {
         $columns = [];
 
         foreach ($visible as $index => $month) {
             $columns[] = ['month' => (string) $month['month'], 'status' => $index === 0 ? 'current' : 'future'];
-        }
-
-        foreach ($locked as $month) {
-            $columns[] = ['month' => (string) $month['month'], 'status' => 'locked'];
         }
 
         return $columns;

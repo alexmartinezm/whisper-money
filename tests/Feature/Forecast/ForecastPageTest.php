@@ -12,6 +12,7 @@ use App\Models\ForecastItem;
 use App\Models\ForecastMatch;
 use App\Models\Space;
 use App\Models\User;
+use App\Services\Forecast\ForecastPresenter;
 use Illuminate\Support\Arr;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia;
@@ -24,9 +25,8 @@ use Laravel\Pennant\Feature;
  */
 beforeEach(function () {
     $this->travelTo('2026-11-26 12:00:00');
-    config(['subscriptions.enabled' => true]);
 
-    $this->user = User::factory()->onboarded()->paywallSeen()->subscribed()->create(['currency_code' => 'EUR']);
+    $this->user = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
     Feature::for($this->user)->activate(Forecast::class);
 
     $this->checking = forecastPageAccount($this->user, 'Checking', AccountType::Checking, 100000);
@@ -94,14 +94,14 @@ it('shares the flag as on, so the sidebar shows the Forecast item', function () 
         ->assertInertia(fn (AssertableInertia $page) => $page->where('features.forecast', true));
 });
 
-it('shows a Pro user the month in progress and the twelve after it', function () {
+it('shows the month in progress and the twelve after it', function () {
     $response = $this->actingAs($this->user)->get(route('forecast.index'))->assertOk();
 
     $response->assertInertia(fn (AssertableInertia $page) => $page
         ->component('forecast/index')
-        ->where('forecast.isPro', true)
         ->where('forecast.horizon', 12)
-        ->where('forecast.lockedAlertCount', null)
+        ->missing('forecast.isPro')
+        ->missing('forecast.lockedAlertCount')
         ->has('forecast.months', 13)
         ->has('forecast.projection', 13)
         ->where('forecast.months.0', ['month' => '2026-11', 'status' => 'current'])
@@ -136,50 +136,18 @@ it('reads a horizon it does not offer as the default, so a stale link still open
         ->assertInertia(fn (AssertableInertia $page) => $page->where('forecast.horizon', 12));
 })->with(['5', 'nope', '']);
 
-it('lets a user without Pro in, like Cashflow', function () {
-    $free = User::factory()->onboarded()->paywallSeen()->create(['currency_code' => 'EUR']);
-    Feature::for($free)->activate(Forecast::class);
+it('shows a user without a subscription the same months: nothing depends on the plan (sync adaptation)', function () {
+    config(['subscriptions.enabled' => true]);
+    expect($this->user->hasProPlan())->toBeFalse();
 
-    $this->actingAs($free)->get(route('cashflow'))->assertOk();
-    $this->actingAs($free)->get(route('forecast.index'))->assertOk();
-});
+    ['forecast' => $forecast, 'projectionInput' => $input] = app(ForecastPresenter::class)
+        ->present($this->user, $this->user->activeSpace()->id, null, 12);
 
-describe('without Pro', function () {
-    beforeEach(function () {
-        $this->user->subscriptions()->delete();
-        $this->user->refresh();
-    });
-
-    it('sends only the next month, and the later ones without a figure', function () {
-        $response = $this->actingAs($this->user)->get(route('forecast.index'))->assertOk();
-        $props = forecastPageProps($response);
-        $forecast = $props['forecast'];
-        $visible = ['2026-11', '2026-12'];
-
-        expect($forecast['isPro'])->toBeFalse()
-            ->and(array_column($forecast['months'], 'status'))->toBe(['current', 'future', ...array_fill(0, 11, 'locked')])
-            ->and(array_column($forecast['projection'], 'month'))->toBe($visible)
-            ->and(collect($forecast['months'])->where('status', 'locked')->every(fn (array $month): bool => array_keys($month) === ['month', 'status']))->toBeTrue();
-
-        $lines = [...$forecast['plan']['transfers'], ...collect([...$forecast['plan']['income'], ...$forecast['plan']['expenses']])->flatMap(fn (array $group): array => $group['items'])];
-        foreach ($lines as $line) {
-            expect(array_diff(array_keys($line['amounts']), $visible))->toBeEmpty();
-        }
-
-        expect($props['projectionInput']['horizonMonths'])->toBe(2)
-            ->and(collect($props['projectionInput']['occurrences'])->every(fn (array $occurrence): bool => $occurrence['date'] <= '2026-12-31'))->toBeTrue()
-            ->and(collect($props['projectionInput']['estimates'])->every(fn (array $estimate): bool => $estimate['month'] <= '2026-12'))->toBeTrue()
-            ->and($forecast['kpis']['end']['month'])->toBe('2026-12');
-    });
-
-    it('counts the locked months with a problem without saying which', function () {
-        $props = forecastPageProps($this->actingAs($this->user)->get(route('forecast.index')));
-
-        // The insurance takes the balance below zero in April 2027 only.
-        expect($props['forecast']['lockedAlertCount'])->toBe(1)
-            ->and($props['forecast']['alert']['level'])->toBe('ok')
-            ->and(json_encode($props))->not->toContain('2027-04-');
-    });
+    expect(array_column($forecast['months'], 'status'))->toBe(['current', ...array_fill(0, 12, 'future')])
+        ->and($forecast['projection'])->toHaveCount(13)
+        ->and($forecast)->not->toHaveKeys(['isPro', 'lockedAlertCount'])
+        ->and($forecast['alert']['month'])->toBe('2027-04')
+        ->and($input['horizonMonths'])->toBe(13);
 });
 
 describe('the account shown', function () {

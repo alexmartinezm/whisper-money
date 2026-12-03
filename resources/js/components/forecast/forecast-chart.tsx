@@ -57,10 +57,6 @@ function isSelectable(point: ForecastChartPoint): boolean {
 }
 
 function barFill(point: ForecastChartPoint, series: 'income' | 'expenses') {
-    if (point.status === 'locked') {
-        return 'var(--muted)';
-    }
-
     if (point.status === 'future') {
         return `url(#forecast-hatch-${series})`;
     }
@@ -143,7 +139,6 @@ function Legend() {
  * Income and expenses month by month, with the closing balance and its
  * likely range: the real months first, then the forecast, hatched. Picking a
  * month (on the chart or on its label) selects its column in the plan.
- * Without Pro, the locked months are drawn as grey placeholders.
  */
 export function ForecastChart({
     forecast,
@@ -153,15 +148,6 @@ export function ForecastChart({
     const locale = useLocale();
     const { formatAmountNumber } = useFormatAmount();
     const points = useMemo(() => buildChartSeries(forecast), [forecast]);
-    const placeholder = useMemo(
-        () => Math.max(0, ...points.map((point) => point.income ?? 0)) * 0.5,
-        [points],
-    );
-    const data = points.map((point) => ({
-        ...point,
-        income: point.status === 'locked' ? placeholder : point.income,
-        expenses: point.status === 'locked' ? placeholder : point.expenses,
-    }));
     const currentMonth = points.find(
         (point) => point.status === 'current',
     )?.month;
@@ -196,7 +182,7 @@ export function ForecastChart({
                     className="aspect-auto h-[260px] w-full"
                 >
                     <ComposedChart
-                        data={data}
+                        data={points}
                         margin={{ top: 16, right: 0, bottom: 0, left: 0 }}
                         barGap={3}
                         onClick={(state) => {
@@ -262,7 +248,7 @@ export function ForecastChart({
                             maxBarSize={22}
                             isAnimationActive={false}
                         >
-                            {data.map((point) => (
+                            {points.map((point) => (
                                 <Cell
                                     key={point.month}
                                     fill={barFill(point, 'income')}
@@ -275,7 +261,7 @@ export function ForecastChart({
                             maxBarSize={22}
                             isAnimationActive={false}
                         >
-                            {data.map((point) => (
+                            {points.map((point) => (
                                 <Cell
                                     key={point.month}
                                     fill={barFill(point, 'expenses')}
@@ -340,9 +326,7 @@ export function ForecastChart({
                                     )}
                                 >
                                     {point.min === null
-                                        ? point.status === 'locked'
-                                            ? __('Pro')
-                                            : '—'
+                                        ? '—'
                                         : __('min. :amount', {
                                               amount: formatAmountNumber(
                                                   point.min,
