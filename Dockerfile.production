@@ -11,10 +11,11 @@ ARG SENTRY_UPLOAD_REQUIRED=false
 # secrets on, Coolify adds its secret mounts to every RUN that mounts none and
 # leaves alone a RUN that already mounts one, like this step with its unused
 # mount. So the variable is set here only when it came in as a build argument,
-# and the build stops before any layer records it.
+# and the build stops before any layer records it. The mount needs BuildKit,
+# the default builder since Docker 23.
 RUN --mount=type=secret,id=sentry-token-guard \
     test -z "${SENTRY_AUTH_TOKEN:-}" \
-    || { echo 'SENTRY_AUTH_TOKEN reached the build as a build argument. In Coolify, set "Build secrets" to "Docker BuildKit secrets", or remove the variable.' >&2; exit 1; }
+    || { echo 'SENTRY_AUTH_TOKEN reached the build as a build argument. Rotate the token; then, in Coolify, set "Build secrets" to "Docker BuildKit secrets", or remove the variable.' >&2; exit 1; }
 
 # Install system dependencies
 RUN apt-get update && apt-get install -y \

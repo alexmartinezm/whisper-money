@@ -1,6 +1,14 @@
 // @vitest-environment node
 import type { UserConfig } from 'vite';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+    afterEach,
+    beforeEach,
+    describe,
+    expect,
+    it,
+    vi,
+    type MockInstance,
+} from 'vitest';
 
 const sentryVitePlugin = vi.hoisted(() =>
     vi.fn((options: Record<string, unknown>) => ({
@@ -56,12 +64,16 @@ function stubUploadEnvironment(): void {
 }
 
 describe('vite.config.ts and Sentry source maps', () => {
+    let warn: MockInstance;
+
     beforeEach(() => {
         sentryVitePlugin.mockClear();
         SENTRY_VARIABLES.forEach((name) => vi.stubEnv(name, ''));
+        warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     });
 
     afterEach(() => {
+        warn.mockRestore();
         vi.unstubAllEnvs();
     });
 
@@ -70,6 +82,7 @@ describe('vite.config.ts and Sentry source maps', () => {
 
         expect(config.build?.sourcemap).toBe(false);
         expect(sentryVitePlugin).not.toHaveBeenCalled();
+        expect(warn).not.toHaveBeenCalled();
     });
 
     it('never exposes the auth token to the client bundle', async () => {
@@ -93,6 +106,7 @@ describe('vite.config.ts and Sentry source maps', () => {
             authToken: 'token',
             sourcemaps: { filesToDeleteAfterUpload: ['**/*.js.map'] },
         });
+        expect(warn).not.toHaveBeenCalled();
     });
 
     it('uploads to the organization and project the build names, in the EU region unless it names another', async () => {
@@ -119,7 +133,6 @@ describe('vite.config.ts and Sentry source maps', () => {
     it.each(['SENTRY_ORG', 'SENTRY_PROJECT'])(
         'uploads nothing and says so when the token comes without %s',
         async (missing) => {
-            const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
             stubUploadEnvironment();
             vi.stubEnv(missing, '');
 
@@ -130,8 +143,6 @@ describe('vite.config.ts and Sentry source maps', () => {
             expect(warn).toHaveBeenCalledWith(
                 'SENTRY_AUTH_TOKEN is set but SENTRY_ORG or SENTRY_PROJECT is empty: source maps are not uploaded.',
             );
-
-            warn.mockRestore();
         },
     );
 

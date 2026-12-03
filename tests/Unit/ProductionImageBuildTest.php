@@ -27,7 +27,7 @@ function productionImageRunSteps(): array
 {
     return array_values(array_filter(
         productionImageInstructions(),
-        fn (string $instruction): bool => str_starts_with($instruction, 'RUN '),
+        fn (string $instruction): bool => preg_match('/^RUN\s/i', $instruction) === 1,
     ));
 }
 
@@ -43,7 +43,7 @@ function productionAssetBuildStep(): string
 test('the Sentry auth token is never a build argument or an environment variable of the image', function () {
     $declarations = array_filter(
         productionImageInstructions(),
-        fn (string $instruction): bool => preg_match('/^(ARG|ENV)\s/', $instruction) === 1,
+        fn (string $instruction): bool => preg_match('/^(ARG|ENV)\s/i', $instruction) === 1,
     );
 
     expect($declarations)->not->toBeEmpty();
@@ -60,12 +60,12 @@ test('the Sentry auth token is never a build argument or an environment variable
  * argument, which the image history would keep.
  */
 test('the first step stops the build when the Sentry auth token arrives as a build argument', function () {
-    $guard = productionImageRunSteps()[0];
+    [$mount, $check, $failure] = array_map(trim(...), explode("\n", productionImageRunSteps()[0]));
 
-    expect(strtok($guard, "\n"))->toStartWith('RUN --mount=type=secret,')
-        ->and($guard)
-        ->toContain('test -z "${SENTRY_AUTH_TOKEN:-}"')
-        ->toContain('exit 1');
+    // A mount of the token itself would set the variable in every build.
+    expect($mount)->toBe('RUN --mount=type=secret,id=sentry-token-guard \\')
+        ->and($check)->toBe('test -z "${SENTRY_AUTH_TOKEN:-}" \\')
+        ->and($failure)->toStartWith("|| { echo '")->toEndWith("' >&2; exit 1; }");
 });
 
 test('the step that builds the assets deletes any source map left behind', function () {
