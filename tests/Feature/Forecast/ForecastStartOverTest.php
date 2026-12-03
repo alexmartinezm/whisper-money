@@ -18,6 +18,7 @@ use App\Models\ForecastItemVersion;
 use App\Models\ForecastMatch;
 use App\Models\ForecastRecurringDrop;
 use App\Models\ForecastRecurringKind;
+use App\Models\ForecastRecurringView;
 use App\Models\ForecastReviewCompletion;
 use App\Models\ForecastSnapshot;
 use App\Models\RecurringSeries;
@@ -117,12 +118,13 @@ it('leaves no row behind in any forecast table', function () {
 
     $this->actingAs($this->user)->post(route('forecast.start-over'))->assertRedirect();
 
-    // forecast_recurring_kinds is the Transactions page's recurring charges
-    // panel's (upstream #1451), not the forecast's: starting over keeps it,
-    // as upstream does (see the next test).
+    // forecast_recurring_kinds and forecast_recurring_views are the
+    // Transactions page's recurring charges panel's (upstream #1451, #1460),
+    // not the forecast's: starting over keeps them, as upstream does (see
+    // the next tests).
     $tables = collect(Schema::getTableListing(schemaQualified: false))
         ->filter(fn (string $table): bool => str_starts_with($table, 'forecast_'))
-        ->reject(fn (string $table): bool => $table === 'forecast_recurring_kinds');
+        ->reject(fn (string $table): bool => in_array($table, ['forecast_recurring_kinds', 'forecast_recurring_views'], true));
 
     expect($tables)->not->toBeEmpty();
     $tables->each(fn (string $table) => expect(DB::table($table)->count())->toBe(0, "{$table} kept rows"));
@@ -143,6 +145,21 @@ it('keeps the kinds the user gave their recurring charges on the Transactions pa
     expect(forecastRowCounts($this->user, $this->spaceId))->each->toBe(0)
         ->and(ForecastRecurringKind::query()->sole()->only(['id', 'charge_key', 'kind']))
         ->toBe(['id' => $kind->id, 'charge_key' => sha1('netflix'), 'kind' => RecurringChargeKind::Fixed]);
+});
+
+it('keeps the charges the user has seen on the Transactions page', function () {
+    seedForecastRows($this->user, $this->spaceId);
+    $view = ForecastRecurringView::factory()->create([
+        'user_id' => $this->user->id,
+        'space_id' => $this->spaceId,
+        'charge_key' => sha1('netflix'),
+    ]);
+
+    $this->actingAs($this->user)->post(route('forecast.start-over'))->assertRedirect(route('forecast.index'));
+
+    expect(forecastRowCounts($this->user, $this->spaceId))->each->toBe(0)
+        ->and(ForecastRecurringView::query()->sole()->only(['id', 'charge_key']))
+        ->toBe(['id' => $view->id, 'charge_key' => sha1('netflix')]);
 });
 
 /**

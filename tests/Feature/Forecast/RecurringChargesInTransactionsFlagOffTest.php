@@ -3,6 +3,7 @@
 use App\Features\Forecast;
 use App\Features\RecurringChargesInTransactions;
 use App\Models\ForecastRecurringKind;
+use App\Models\ForecastRecurringView;
 use App\Models\User;
 use App\Services\Forecast\RecurringCharges;
 use Illuminate\Database\Events\QueryExecuted;
@@ -152,6 +153,7 @@ function recurringFlagOffWrites(): array
 {
     return [
         'kinds' => ForecastRecurringKind::query()->orderBy('id')->get(['id', 'charge_key', 'kind', 'source'])->toArray(),
+        'views' => ForecastRecurringView::query()->orderBy('id')->get(['id', 'charge_key', 'seen_at'])->toArray(),
     ];
 }
 
@@ -170,7 +172,7 @@ function recurringFlagOffTables(array $queries): array
 
     return [
         'reads' => $tables($reads),
-        'writes' => $writes->map(fn (string $sql): string => preg_match('/^(?:insert into|update|delete from) `([a-z_]+)`/i', $sql, $match) ? $match[1] : $sql)
+        'writes' => $writes->map(fn (string $sql): string => preg_match('/^(?:insert(?: ignore)? into|update|delete from) `([a-z_]+)`/i', $sql, $match) ? $match[1] : $sql)
             ->filter(fn (string $table): bool => str_starts_with($table, 'forecast_'))->unique()->sort()->values()->all(),
     ];
 }
@@ -184,6 +186,7 @@ function recurringFlagOffTables(array $queries): array
 it('lists every route the flag opens, each behind the flag alone', function () {
     expect(recurringFlagOffRoutes())->toBe([
         'forecast.recurring-charges.kinds.update' => EnsureFeaturesAreActive::using(RecurringChargesInTransactions::class),
+        'forecast.recurring-charges.views.store' => EnsureFeaturesAreActive::using(RecurringChargesInTransactions::class),
     ]);
 });
 
@@ -203,7 +206,8 @@ it('answers 404 on every route the flag opens and writes nothing without it', fu
     }
 
     $charges = app(RecurringCharges::class)->for($this->user, $this->user->activeSpace()->id);
-    $body = ['key' => $charges[0]->key, 'kind' => 'fixed'];
+    // One body every route takes: each would store something with the flag on.
+    $body = ['key' => $charges[0]->key, 'kind' => 'fixed', 'keys' => [$charges[0]->key]];
     $send = function (bool $flagOn) use ($body): void {
         foreach (array_keys(recurringFlagOffRoutes()) as $name) {
             $route = Route::getRoutes()->getByName($name);
@@ -228,17 +232,19 @@ it('answers 404 on every route the flag opens and writes nothing without it', fu
     $send(true);
 
     expect(recurringFlagOffWrites())->not->toBe($before)
-        ->and(ForecastRecurringKind::query()->sole()->charge_key)->toBe($charges[0]->key);
+        ->and(ForecastRecurringKind::query()->sole()->charge_key)->toBe($charges[0]->key)
+        ->and(ForecastRecurringView::query()->sole()->charge_key)->toBe($charges[0]->key);
 })->with(['forecast off' => false, 'forecast on' => true]);
 
 /*
  * Without the Forecast flag the panel runs the forecast's recurring detector
  * over the accounts the forecast would include by default: it reads the
- * forecast's account settings and the charges' kinds and writes none of
- * them (since upstream #1458 it no longer reads drops or kept charges);
- * moving a charge writes its kind and nothing else.
+ * forecast's account settings, the charges' kinds and the charges the user
+ * has seen, and writes none of them (since upstream #1458 it no longer reads
+ * drops or kept charges); moving a charge writes its kind and nothing else,
+ * and marking charges seen (upstream #1460) writes the seen charges alone.
  */
-it('reads the forecast tables it needs and writes only a charge\'s kind with the flag alone', function () {
+it('reads the forecast tables it needs and writes only a charge\'s kind, or the seen charges, with the flag alone', function () {
     Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
     $this->actingAs($this->user)->get(route('transactions.index'))->assertOk();
 
@@ -248,7 +254,7 @@ it('reads the forecast tables it needs and writes only a charge\'s kind with the
             ->loadDeferredProps('recurring-charges', fn (Assert $reload) => $reload->has('recurringCharges.charges', 3))));
 
     expect(recurringFlagOffTables($panel))->toBe([
-        'reads' => ['forecast_account_settings', 'forecast_recurring_kinds'],
+        'reads' => ['forecast_account_settings', 'forecast_recurring_kinds', 'forecast_recurring_views'],
         'writes' => [],
     ]);
 
@@ -260,5 +266,14 @@ it('reads the forecast tables it needs and writes only a charge\'s kind with the
     expect(recurringFlagOffTables($move))->toBe([
         'reads' => ['forecast_account_settings', 'forecast_recurring_kinds'],
         'writes' => ['forecast_recurring_kinds'],
+    ]);
+
+    $seen = recurringFlagOffQueriesOf(fn () => $this->actingAs($this->user)
+        ->post(route('forecast.recurring-charges.views.store'), ['keys' => [$key]])
+        ->assertRedirect());
+
+    expect(recurringFlagOffTables($seen))->toBe([
+        'reads' => ['forecast_account_settings'],
+        'writes' => ['forecast_recurring_views'],
     ]);
 });

@@ -21,6 +21,7 @@ use App\Models\ForecastItemVersion;
 use App\Models\ForecastMatch;
 use App\Models\ForecastRecurringDrop;
 use App\Models\ForecastRecurringKind;
+use App\Models\ForecastRecurringView;
 use App\Models\ForecastReviewCompletion;
 use App\Models\ForecastSnapshot;
 use App\Models\Transaction;
@@ -127,6 +128,7 @@ function forecastFlagOffWrites(): array
         'dismissals' => ForecastDismissal::query()->count(),
         'drops' => ForecastRecurringDrop::query()->orderBy('id')->get(['id', 'reduction'])->toArray(),
         'recurring kinds' => ForecastRecurringKind::query()->orderBy('id')->get(['id', 'kind', 'source'])->toArray(),
+        'recurring views' => ForecastRecurringView::query()->orderBy('id')->get(['id', 'charge_key', 'seen_at'])->toArray(),
         'review completions' => ForecastReviewCompletion::query()->orderBy('id')->get(['id', 'completed_at'])->toArray(),
     ];
 }
@@ -445,9 +447,10 @@ describe('the forecast page', function () {
 describe('every forecast route', function () {
     it('is behind the flag, so a new one without it fails here', function () {
         $forecast = EnsureFeaturesAreActive::using(Forecast::class);
-        // Classifying a recurring charge is the Transactions page panel's,
-        // behind its own flag alone (upstream #1458): the Forecast flag does
-        // not open it (RecurringChargesInTransactionsFlagOffTest).
+        // Classifying a recurring charge and marking charges seen are the
+        // Transactions page panel's, behind its own flag alone (upstream
+        // #1458, #1460): the Forecast flag does not open them
+        // (RecurringChargesInTransactionsFlagOffTest).
         $panel = EnsureFeaturesAreActive::using(RecurringChargesInTransactions::class);
 
         expect(forecastFlagOffRoutes()->mapWithKeys(fn (Illuminate\Routing\Route $route): array => [
@@ -462,6 +465,7 @@ describe('every forecast route', function () {
             'forecast.items.store' => $forecast,
             'forecast.items.update' => $forecast,
             'forecast.recurring-charges.kinds.update' => $panel,
+            'forecast.recurring-charges.views.store' => $panel,
             'forecast.review.store' => $forecast,
             'forecast.spikes.store' => $forecast,
             'forecast.start-over' => $forecast,
