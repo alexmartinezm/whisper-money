@@ -1,5 +1,6 @@
 import ts from 'typescript';
 import {
+    CONSTRUCTOR_ONLY_GLOBALS,
     isForbiddenPropertyName,
     SAFE_GLOBALS,
     SAFE_STATIC_METHODS,
@@ -51,6 +52,12 @@ export function checkReference(
         return;
     }
 
+    if (CONSTRUCTOR_ONLY_GLOBALS.has(name)) {
+        checkConstructorOnlyReference(context, identifier);
+
+        return;
+    }
+
     const staticMethods = SAFE_STATIC_METHODS.get(name);
 
     if (!staticMethods) {
@@ -72,6 +79,35 @@ export function checkReference(
             `Only ${[...staticMethods].map((method) => `${name}.${method}`).join(', ')} are available from \`${name}\`.`,
         );
     }
+}
+
+/**
+ * `new RegExp(p, f)` and `RegExp(p)` only: the identifier itself must be what
+ * is called, with no parentheses or casts around it, so it never becomes a
+ * value whose statics could be read. Anything else (a member read, a write
+ * target, `instanceof`, an argument, `typeof`) is reported here, before
+ * checkSharedGlobalUse, which never sees these names.
+ */
+function checkConstructorOnlyReference(
+    context: ValidationContext,
+    identifier: ts.Identifier,
+): void {
+    const parent = identifier.parent;
+
+    if (
+        (ts.isNewExpression(parent) || ts.isCallExpression(parent)) &&
+        parent.expression === identifier
+    ) {
+        return;
+    }
+
+    const name = identifier.text;
+
+    context.report(
+        identifier,
+        'global',
+        `\`${name}\` can only be called as \`new ${name}(pattern, flags)\`: its properties and the constructor itself cannot be used as values. Regex literals like \`/^foo/i\` work too.`,
+    );
 }
 
 /** `get(obj, 'view')`: a literal key `get` would reject at runtime anyway. */
@@ -296,5 +332,5 @@ function checkPropertyName(
 }
 
 function unknownGlobalMessage(name: string): string {
-    return `\`${name}\` is not available in widgets. The only globals are ${[...SAFE_GLOBALS].join(', ')}, plus Array.isArray/from and Object.keys/values/entries/fromEntries. Data comes from useWidgetData() and the environment from useWidgetEnv().`;
+    return `\`${name}\` is not available in widgets. The only globals are ${[...SAFE_GLOBALS].join(', ')}, plus Array.isArray/from and Object.keys/values/entries/fromEntries. Regex literals (\`/…/\`) work, and \`RegExp\` is available only as \`new RegExp(pattern, flags)\`. Data comes from useWidgetData() and the environment from useWidgetEnv().`;
 }

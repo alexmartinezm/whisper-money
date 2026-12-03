@@ -61,6 +61,79 @@ describe('hardenIntrinsics', () => {
         expect(new Intl.NumberFormat('en-US').format(1234)).toBe('1,234');
     });
 
+    it('keeps regexes working for host code once RegExp is frozen', () => {
+        const pattern = 'b(c)';
+
+        expect(HARDENED_GLOBALS).toContain('RegExp');
+        expect(Object.isFrozen(RegExp)).toBe(true);
+        expect(/^ab/i.test('ABC')).toBe(true);
+        expect(new RegExp(pattern, 'g').test('abcd')).toBe(true);
+        expect(RegExp('x').source).toBe('x');
+        expect('a-b-c'.replace(/-/g, ' ')).toBe('a b c');
+        expect('a1b22'.match(/\d+/g)).toEqual(['1', '22']);
+        expect([...'a1b2'.matchAll(/(\d)/g)].map((match) => match[1])).toEqual([
+            '1',
+            '2',
+        ]);
+        expect('a1b2c'.split(/\d/)).toEqual(['a', 'b', 'c']);
+        expect('x'.replace(/x/, (match) => match.toUpperCase())).toBe('X');
+
+        const sticky = /a/g;
+
+        sticky.lastIndex = 2;
+        expect(sticky.lastIndex).toBe(2);
+        expect(sticky.exec('aba')?.index).toBe(2);
+    });
+
+    it('still updates the legacy RegExp statics where the engine has them', () => {
+        const statics = RegExp as unknown as Record<string, unknown>;
+
+        if (!('$1' in RegExp)) {
+            return;
+        }
+
+        /(b)c/.test('abcd');
+
+        expect(statics.$1).toBe('b');
+        expect(statics.lastMatch).toBe('bc');
+        expect(statics.leftContext).toBe('a');
+        expect(statics.input).toBe('abcd');
+    });
+
+    it('refuses new or redefined RegExp statics and keeps its binding', () => {
+        const statics = RegExp as unknown as Record<string, unknown>;
+        const global = globalThis as unknown as Record<string, unknown>;
+
+        expect(() => {
+            statics.escape2 = () => '';
+        }).toThrow(TypeError);
+        expect(() => {
+            Object.defineProperty(RegExp, '$1', { value: 'x' });
+        }).toThrow(TypeError);
+        expect(() => {
+            global.RegExp = function FakeRegExp() {};
+        }).toThrow(TypeError);
+        expect(global.RegExp).toBe(RegExp);
+        expect(Object.isFrozen(RegExp.prototype.exec)).toBe(true);
+        expect(() => {
+            (RegExp.prototype.exec as unknown as Record<string, unknown>).call =
+                () => null;
+        }).toThrow(TypeError);
+
+        // A $n static has a setter that ignores the value.
+        if ('$1' in RegExp) {
+            /(q)/.test('q');
+
+            try {
+                statics.$1 = 'widget';
+            } catch {
+                // Engines without the no-op setter refuse it outright.
+            }
+
+            expect(statics.$1).toBe('q');
+        }
+    });
+
     function* generator() {
         yield 0;
     }
@@ -112,6 +185,7 @@ describe('hardenIntrinsics', () => {
             Function.prototype,
             Date.prototype,
             Map.prototype,
+            RegExp.prototype,
         ]) {
             expect(Object.isFrozen(prototype)).toBe(false);
         }

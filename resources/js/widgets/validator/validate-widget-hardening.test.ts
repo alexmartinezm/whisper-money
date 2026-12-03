@@ -294,3 +294,224 @@ describe('validateWidget: legitimate idioms stay valid', () => {
         expect(validateWidget(source)).toEqual([]);
     });
 });
+
+/**
+ * `RegExp` is constructor-only (CONSTRUCTOR_ONLY_GLOBALS): its legacy statics
+ * hold the last string any code on the page matched, so a widget may call it
+ * and nothing else. Stricter than Number or Date: no member read, no write,
+ * no `instanceof`, no argument, not even to an array callback. `typeof
+ * RegExp` would only yield "function", but it is refused too: the rule is
+ * the bare name as the callee, with no exception to reason about, and no
+ * widget needs it. Regexes the widget builds are its own objects.
+ */
+const REGEXP_REFUSED: [name: string, source: string, code: string][] = [
+    // Prototypes and constructors through an instance
+    [
+        'constructor of a literal',
+        widget('const C = /a/.constructor;'),
+        'forbidden-property',
+    ],
+    [
+        'constructor of a new RegExp',
+        widget("const C = new RegExp('a').constructor;"),
+        'forbidden-property',
+    ],
+    [
+        '__proto__ of a literal',
+        widget('const re = /a/; const p = re.__proto__;'),
+        'forbidden-property',
+    ],
+    [
+        'bracketed constructor',
+        widget("const re = /a/; const C = re['constructor'];"),
+        'forbidden-property',
+    ],
+    [
+        'get(re, constructor)',
+        widget("const re = /a/; const C = get(re, 'constructor');"),
+        'forbidden-property',
+    ],
+    [
+        'get(re, __proto__)',
+        widget("const p = get(new RegExp('a'), '__proto__');"),
+        'forbidden-property',
+    ],
+    ['RegExp.prototype', widget('const p = RegExp.prototype;'), 'global'],
+    [
+        'prototype through an instance constructor',
+        topLevel('/a/.constructor.prototype.exec = () => null;'),
+        'forbidden-property',
+    ],
+    [
+        'Object.getPrototypeOf',
+        widget('const p = Object.getPrototypeOf(/a/);'),
+        'global',
+    ],
+    [
+        'Reflect.getPrototypeOf',
+        widget('const p = Reflect.getPrototypeOf(/a/);'),
+        'global',
+    ],
+    [
+        'Reflect.construct',
+        widget("const re = Reflect.construct(RegExp, ['a']);"),
+        'global',
+    ],
+    [
+        'Function returning RegExp',
+        widget("const R = Function('return RegExp')();"),
+        'global',
+    ],
+    [
+        'new Function returning RegExp',
+        widget("const R = new Function('return RegExp')();"),
+        'global',
+    ],
+    ['globalThis.RegExp', widget('const R = globalThis.RegExp;'), 'global'],
+    ['window.RegExp', widget('const R = window.RegExp;'), 'global'],
+    // Writes rooted at RegExp
+    [
+        'RegExp.prototype.exec',
+        topLevel('RegExp.prototype.exec = () => null;'),
+        'mutate-global',
+    ],
+    [
+        'RegExp.prototype.test',
+        topLevel('RegExp.prototype.test = () => true;'),
+        'mutate-global',
+    ],
+    ['RegExp.lastIndex', topLevel('RegExp.lastIndex = 0;'), 'mutate-global'],
+    ['RegExp itself', topLevel('RegExp = () => null;'), 'mutate-global'],
+    ['RegExp.$1', topLevel("RegExp.$1 = 'x';"), 'mutate-global'],
+    ['RegExp.input +=', topLevel("RegExp.input += 'x';"), 'mutate-global'],
+    ['delete RegExp.input', topLevel('delete RegExp.input;'), 'mutate-global'],
+    // Legacy statics
+    ['RegExp.$1 read', widget('const v = RegExp.$1;'), 'global'],
+    ['RegExp.input read', widget('const v = RegExp.input;'), 'global'],
+    ['RegExp.lastMatch read', widget('const v = RegExp.lastMatch;'), 'global'],
+    [
+        'RegExp.leftContext read',
+        widget('const v = RegExp.leftContext;'),
+        'global',
+    ],
+    [
+        'RegExp.rightContext read',
+        widget('const v = RegExp.rightContext;'),
+        'global',
+    ],
+    ["RegExp['$_'] read", widget("const v = RegExp['$_'];"), 'global'],
+    ["RegExp['$&'] read", widget("const v = RegExp['$&'];"), 'global'],
+    ['optional static read', widget('const v = RegExp?.input;'), 'global'],
+    ['destructured static', widget('const { $1 } = RegExp;'), 'global'],
+    // Symbol hooks
+    ['Symbol.replace', widget('const s = Symbol.replace;'), 'global'],
+    ['Symbol.match', widget('const s = Symbol.match;'), 'global'],
+    ['Symbol.split', widget('const s = Symbol.split;'), 'global'],
+    ['Symbol.species', widget('const s = Symbol.species;'), 'global'],
+    [
+        'Symbol.replace as a computed method key',
+        widget(
+            "const hook = { [Symbol.replace]() { return ''; } }; const s = 'a'.replace(hook, 'b');",
+        ),
+        'global',
+    ],
+    // RegExp kept as a value
+    [
+        'instanceof RegExp',
+        widget('const ok = data.a instanceof RegExp;'),
+        'global',
+    ],
+    [
+        'argument to an own function',
+        topLevel('function f(r) { return r; }\nf(RegExp);'),
+        'global',
+    ],
+    ['array callback', widget("const xs = ['a'].map(RegExp);"), 'global'],
+    [
+        'Array.from callback',
+        widget("const xs = Array.from(['a'], RegExp);"),
+        'global',
+    ],
+    ['array literal', widget('const list = [RegExp];'), 'global'],
+    ['ternary', widget('const R = data.a ? RegExp : null;'), 'global'],
+    [
+        'default parameter',
+        topLevel('function f(r = RegExp) { return r; }'),
+        'global',
+    ],
+    ['object spread', widget('const o = { ...RegExp };'), 'global'],
+    ['returned', topLevel('function f() { return RegExp; }'), 'global'],
+    ['typeof', widget('const t = typeof RegExp;'), 'global'],
+    ['comma callee', widget("const re = (0, RegExp)('a');"), 'global'],
+    ['non-null callee', widget("const re = RegExp!('a');"), 'global'],
+    ['RegExp.bind', widget('const R = RegExp.bind(null);'), 'global'],
+    ['RegExp.call', widget("const re = RegExp.call(null, 'a');"), 'global'],
+    ['RegExp.apply', widget("const re = RegExp.apply(null, ['a']);"), 'global'],
+    ['JSX attribute', widget('', '<div title={RegExp} />'), 'global'],
+];
+
+describe('validateWidget: RegExp is constructor-only', () => {
+    it.each(REGEXP_REFUSED)('rejects %s', (_name, source, code) => {
+        expect(validateWidget(source).map((error) => error.code)).toContain(
+            code,
+        );
+    });
+
+    it.each([
+        [
+            'regex literals with flags',
+            widget(
+                'const t = String(data.a); const ok = /^a/gi.test(t) && /b/u.test(t) && /c./s.test(t) && /d/y.test(t) && /(?<y>\\d{4})/d.test(t);',
+            ),
+        ],
+        [
+            'new RegExp from data with flags',
+            widget("const re = new RegExp(String(data.term), 'i');"),
+        ],
+        ['RegExp called', widget('const re = RegExp(String(data.term));')],
+        [
+            'escaping data before building a pattern',
+            widget(
+                "const term = String(data.term).replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&'); const re = new RegExp(term, 'gi');",
+            ),
+        ],
+        [
+            'lastIndex on its own regex',
+            widget('const re = /a/g; re.lastIndex = 0;'),
+        ],
+        [
+            'exec replaced on its own regex (the widget own object)',
+            widget('const re = /a/; re.exec = () => null;'),
+        ],
+        [
+            'replace with a function',
+            widget(
+                'const re = /\\w+/g; const s = String(data.a).replace(re, (m) => m.toUpperCase());',
+            ),
+        ],
+        [
+            'matchAll iterated',
+            widget(
+                'let n = 0; for (const m of String(data.a).matchAll(/a/g)) { n += m.index ?? 0; }',
+            ),
+        ],
+        [
+            'exec reading index, input and groups',
+            widget(
+                'const m = /(?<year>\\d{4})/.exec(String(data.a)); const y = m?.groups?.year; const i = m?.index; const all = m?.input; const first = m?.[1];',
+            ),
+        ],
+        [
+            'split, match and search',
+            widget(
+                'const t = String(data.a); const parts = t.split(/,\\s*/); const found = t.match(/\\d+/g); const at = t.search(/x/);',
+            ),
+        ],
+        [
+            'a local named RegExp',
+            widget('const RegExp = { input: 1 }; const v = RegExp.input;'),
+        ],
+    ])('accepts %s', (_name, source) => {
+        expect(validateWidget(source)).toEqual([]);
+    });
+});
