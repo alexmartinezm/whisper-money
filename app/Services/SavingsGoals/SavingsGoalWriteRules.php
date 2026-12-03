@@ -94,7 +94,7 @@ class SavingsGoalWriteRules
      * rather than towards it.
      *
      * @param  string  $pickHint  appended when the account is not a savings one, telling the caller where to find one
-     * @param  string  $linkHint  appended when another goal already uses it, telling the caller how to link contributions by hand
+     * @param  string  $linkHint  appended when the account's name is still encrypted or another goal already uses it, telling the caller how to link contributions by hand
      * @param  User|null  $reader  whoever reads the refusal, when it must not name another member's goal: an agent can tag a housemate's account in a shared space
      */
     public function autoTagAccountRefusal(Account $account, string $pickHint, string $linkHint, ?User $reader = null): ?string
