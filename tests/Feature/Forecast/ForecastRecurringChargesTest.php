@@ -260,7 +260,7 @@ it('drops a charge only once', function () {
         ->and(ForecastEstimateAdjustment::query()->sole()->amount)->toBe(4400);
 });
 
-it('lets a user without Pro drop a charge, since next month is the one they see', function () {
+it('lets a user without a subscription drop a charge too (sync adaptation)', function () {
     $free = User::factory()->onboarded()->create(['currency_code' => 'EUR', 'paywall_seen_at' => now()]);
     Feature::for($free)->activate(Forecast::class);
     recurringChargesHistory($free);

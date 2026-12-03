@@ -19,6 +19,7 @@ use App\Models\ForecastItemOverride;
 use App\Models\ForecastItemVersion;
 use App\Models\ForecastMatch;
 use App\Models\ForecastRecurringDrop;
+use App\Models\ForecastReviewCompletion;
 use App\Models\ForecastSnapshot;
 use App\Models\Transaction;
 use App\Models\User;
@@ -123,6 +124,7 @@ function forecastFlagOffWrites(): array
         'alerts' => ForecastAlert::query()->orderBy('id')->get(['id', 'snoozed_until', 'resolved_at'])->toArray(),
         'dismissals' => ForecastDismissal::query()->count(),
         'drops' => ForecastRecurringDrop::query()->orderBy('id')->get(['id', 'reduction'])->toArray(),
+        'review completions' => ForecastReviewCompletion::query()->orderBy('id')->get(['id', 'completed_at'])->toArray(),
     ];
 }
 
@@ -313,11 +315,13 @@ describe('the weekly count of new suggestions in forecast:refresh', function () 
  */
 describe('forecast:backtest', function () {
     it('reads the flag for nobody and writes nothing, whoever it is run for', function () {
-        [$user] = forecastFlagOffOwner();
+        // A user the backtest measures: the forecast is built for them at the cut-off.
+        $user = backtestAdaptationUser();
         $before = forecastFlagOffWrites();
 
-        $this->artisan('forecast:backtest', ['user' => $user->email, '--cutoffs' => 1])
-            ->expectsOutputToContain('Eligible users: 0')
+        $this->artisan('forecast:backtest', ['user' => $user->email, '--cutoffs' => 1, '--min-users' => 1, '--min-count' => 1])
+            ->expectsOutputToContain('Eligible users: 1')
+            ->expectsOutputToContain('Spaces measured: 1 of 1')
             ->assertSuccessful();
 
         expect(forecastFlagOffWrites())->toBe($before)
