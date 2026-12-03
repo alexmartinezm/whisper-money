@@ -223,7 +223,7 @@ function incomeHint(entries: MobileMonthEntry[]): string {
 function transferName(line: ForecastLine): string {
     const arrow = line.direction === 'in' ? '←' : '→';
 
-    return `${arrow} ${line.counterpartyName ?? lineLabel(line.name)}`;
+    return `${arrow} ${line.counterpartyName !== null ? accountLabel(line.counterpartyName) : lineLabel(line.name)}`;
 }
 
 function present<T>(value: T | null): value is T {

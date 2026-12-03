@@ -3,6 +3,7 @@ import { Badge } from '@/components/ui/badge';
 import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
 import {
+    accountLabel,
     balanceTone,
     dayOf,
     lineKindLabel,
@@ -109,7 +110,7 @@ export function lineName(line: ForecastLine): string {
 
     const arrow = line.direction === 'in' ? '←' : '→';
 
-    return `${arrow} ${line.counterpartyName ?? line.name}`;
+    return `${arrow} ${line.counterpartyName !== null ? accountLabel(line.counterpartyName) : line.name}`;
 }
 
 /** "Tu alquiler ahora es de 950 €. ¿Actualizar desde diciembre?", accepted in one tap. */

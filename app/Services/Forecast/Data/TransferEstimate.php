@@ -45,11 +45,17 @@ final readonly class TransferEstimate
     }
 
     /**
-     * "Payroll → Daily".
+     * "Payroll → Daily". An account whose name is still encrypted on the
+     * device reads with a label (sync adaptation).
      */
     public function label(): string
     {
-        return $this->fromAccountName.' → '.$this->toAccountName;
+        return self::accountLabel($this->fromAccountName).' → '.self::accountLabel($this->toAccountName);
+    }
+
+    private static function accountLabel(string $name): string
+    {
+        return $name !== '' ? $name : __('Encrypted account');
     }
 
     /**

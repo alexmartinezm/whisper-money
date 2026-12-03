@@ -115,10 +115,15 @@ interface TableContext {
 
 function transferName(line: ForecastLine, context: TableContext): string {
     const from =
-        line.counterpartyName ?? context.accountName(line.definition.accountId);
+        line.counterpartyName !== null
+            ? accountLabel(line.counterpartyName)
+            : context.accountName(line.definition.accountId);
     const to = context.accountName(line.definition.destinationAccountId);
+    // A usual transfer's name is its destination account's (sync adaptation).
+    const fallback =
+        line.source === 'estimate' ? accountLabel(line.name) : line.name;
 
-    return `${from} → ${to || line.name}`;
+    return `${from} → ${to || fallback}`;
 }
 
 function RowHeader({

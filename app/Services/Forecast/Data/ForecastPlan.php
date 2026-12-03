@@ -45,7 +45,8 @@ final readonly class ForecastPlan
      */
     public function occurrenceNames(): array
     {
-        $names = $this->items->pluck('name', 'id')->all();
+        // A line with no readable name reads with a label (sync adaptation).
+        $names = $this->items->mapWithKeys(fn (ForecastItem $item): array => [$item->id => $item->displayName()])->all();
 
         foreach ($this->transferEstimates as $estimate) {
             $names[$estimate->key()] ??= $estimate->label();

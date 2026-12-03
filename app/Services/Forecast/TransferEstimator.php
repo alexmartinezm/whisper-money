@@ -54,7 +54,10 @@ class TransferEstimator
 
         $accountIds = $this->accountIdsOf($moves);
         $firstDates = $this->history->firstTransactionDates($user, $accountIds);
-        $names = Account::query()->where('user_id', $user->id)->whereIn('id', $accountIds)->pluck('name', 'id')->all();
+        // An account named on the device only reads as '' (sync adaptation).
+        $names = Account::query()->where('user_id', $user->id)->whereIn('id', $accountIds)->get(['id', 'name', 'name_iv'])
+            ->mapWithKeys(fn (Account $account): array => [$account->id => $account->readableName()])
+            ->all();
         $estimates = [];
 
         foreach ($moves as $pair => $byMonthAndDay) {

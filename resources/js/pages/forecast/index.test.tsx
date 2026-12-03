@@ -1184,6 +1184,38 @@ describe('the "All accounts" view', () => {
         );
         expect(row('account:savings')).toHaveTextContent('Encrypted account');
     });
+
+    it('labels the encrypted accounts of a usual transfer to an account left out (sync adaptation)', () => {
+        const base = all();
+        const [transfer] = base.plan.transfers;
+        renderPage(
+            all({
+                plan: {
+                    ...base.plan,
+                    transfers: [
+                        {
+                            ...transfer,
+                            id: 'transfer-estimate:checking:loan',
+                            name: '',
+                            source: 'estimate',
+                            direction: 'out',
+                            counterpartyName: '',
+                            definition: {
+                                ...transfer.definition,
+                                id: 'transfer-estimate:checking:loan',
+                                accountId: 'checking',
+                                destinationAccountId: 'loan',
+                            },
+                        },
+                    ],
+                },
+            }),
+        );
+
+        expect(row('line:transfer-estimate:checking:loan')).toHaveTextContent(
+            'Encrypted account → Encrypted account',
+        );
+    });
 });
 
 describe('the forecast page on a phone', () => {
@@ -1361,6 +1393,25 @@ describe('the forecast page on a phone', () => {
             '→ Savings · not spending',
         );
         expect(group('transfers')).toHaveTextContent('-500');
+    });
+
+    it('labels the other account of a transfer while its name is encrypted on the device (sync adaptation)', () => {
+        const usual = line({
+            id: 'transfer-estimate:checking:savings',
+            name: '',
+            kind: 'transfer',
+            source: 'estimate',
+            direction: 'out',
+            counterpartyName: '',
+            amounts: { '2027-04': -50000 },
+        });
+        renderPage(
+            forecast({
+                plan: { income: [], expenses: [home], transfers: [usual] },
+            }),
+        );
+
+        expect(group('transfers')).toHaveTextContent('→ Encrypted account');
     });
 
     it('moves to another account or horizon from the selects', () => {
