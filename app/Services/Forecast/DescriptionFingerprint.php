@@ -26,7 +26,19 @@ final class DescriptionFingerprint
 
     public function ofTransaction(Transaction $transaction): string
     {
-        return $this->of($transaction->description, $transaction->creditor_name);
+        return $this->of(self::readableDescription($transaction), $transaction->creditor_name);
+    }
+
+    /**
+     * A transaction's description as text, or null when it was encrypted on
+     * the user's device (`description_iv` set). The column then holds
+     * ciphertext, which says nothing about the counterparty and must never
+     * end up in a fingerprint or a name. Upstream has no such rows; this
+     * instance still does.
+     */
+    public static function readableDescription(Transaction $transaction): ?string
+    {
+        return $transaction->description_iv === null ? $transaction->description : null;
     }
 
     /**

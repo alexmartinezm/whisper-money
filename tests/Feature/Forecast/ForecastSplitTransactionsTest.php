@@ -109,7 +109,7 @@ it('detects a recurring charge one of whose charges was split, from its parts', 
 
     // The two parts are two charges of the same day: one gap of zero days
     // among six, so five of six gaps fit a month (the original, read as well,
-    // would make it four of seven, and no candidate at all).
+    // would make it five of seven, and no candidate at all).
     expect($candidates)->toHaveCount(1)
         ->and($candidates[0]->frequency)->toBe(ForecastFrequency::Monthly)
         ->and($candidates[0]->confidence)->toBe(ForecastConfidence::Review)

@@ -182,7 +182,7 @@ class CandidateBuilder
     {
         $creditor = trim((string) $charge->creditor_name);
 
-        return $creditor !== '' ? $creditor : trim((string) $charge->description);
+        return $creditor !== '' ? $creditor : trim((string) DescriptionFingerprint::readableDescription($charge));
     }
 
     /**
