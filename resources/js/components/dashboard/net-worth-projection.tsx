@@ -12,6 +12,12 @@ import {
     ChartTooltip,
     type ChartConfig,
 } from '@/components/ui/chart';
+import {
+    StatTile,
+    StatTileDescription,
+    StatTileLabel,
+    StatTileValue,
+} from '@/components/ui/stat-tile';
 import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
 import { cn } from '@/lib/utils';
@@ -187,55 +193,50 @@ export function NetWorthProjectionCard({ projection }: Props) {
 
             <CardContent className="space-y-5">
                 <div className="grid gap-4 sm:grid-cols-3">
-                    <div className="flex flex-col gap-1">
-                        <span className="text-xs text-muted-foreground">
-                            {__('Today')}
-                        </span>
-                        <AmountDisplay
-                            amountInCents={projection.today}
-                            currencyCode={projection.currency_code}
-                            size="lg"
-                            weight="semibold"
-                        />
-                    </div>
-                    <div className="flex flex-col gap-1">
-                        <span className="text-xs text-muted-foreground">
-                            {__('Committed')}
-                        </span>
-                        <AmountDisplay
-                            amountInCents={projection.committed}
-                            currencyCode={projection.currency_code}
-                            size="lg"
-                            weight="semibold"
-                        />
-                        <span className="text-xs text-muted-foreground">
+                    <StatTile>
+                        <StatTileLabel>{__('Today')}</StatTileLabel>
+                        <StatTileValue>
+                            <AmountDisplay
+                                amountInCents={projection.today}
+                                currencyCode={projection.currency_code}
+                            />
+                        </StatTileValue>
+                    </StatTile>
+                    <StatTile>
+                        <StatTileLabel>{__('Committed')}</StatTileLabel>
+                        <StatTileValue>
+                            <AmountDisplay
+                                amountInCents={projection.committed}
+                                currencyCode={projection.currency_code}
+                            />
+                        </StatTileValue>
+                        <StatTileDescription>
                             {__('Loans, recurring charges, revaluation')}
-                        </span>
-                    </div>
-                    <div className="flex flex-col gap-1">
-                        <span className="text-xs text-muted-foreground">
+                        </StatTileDescription>
+                    </StatTile>
+                    <StatTile>
+                        <StatTileLabel>
                             {__('With your usual spending')}
-                        </span>
+                        </StatTileLabel>
                         {projection.estimated === null ? (
                             <span className="text-sm text-muted-foreground">
                                 {__('Not enough history yet')}
                             </span>
                         ) : (
                             <>
-                                <AmountDisplay
-                                    amountInCents={projection.estimated}
-                                    currencyCode={projection.currency_code}
-                                    size="lg"
-                                    weight="semibold"
-                                    className="text-muted-foreground"
-                                />
-                                <span className="text-xs text-muted-foreground">
+                                <StatTileValue className="text-muted-foreground">
+                                    <AmountDisplay
+                                        amountInCents={projection.estimated}
+                                        currencyCode={projection.currency_code}
+                                    />
+                                </StatTileValue>
+                                <StatTileDescription>
                                     {change >= 0 ? '+' : ''}
                                     {money(change)} {__('over the period')}
-                                </span>
+                                </StatTileDescription>
                             </>
                         )}
-                    </div>
+                    </StatTile>
                 </div>
 
                 <ChartContainer

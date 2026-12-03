@@ -1,5 +1,10 @@
 import { AmountDisplay } from '@/components/ui/amount-display';
 import { Card, CardContent } from '@/components/ui/card';
+import {
+    StatTile,
+    StatTileLabel,
+    StatTileValue,
+} from '@/components/ui/stat-tile';
 import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
 import { daysUntil } from '@/lib/recurring';
@@ -127,17 +132,15 @@ export function CashflowForecastCard({ forecast }: Props) {
                                 amount: forecast.ending_balance,
                             },
                         ].map((cell) => (
-                            <div key={cell.key} className="flex flex-col gap-1">
-                                <span className="text-xs text-muted-foreground">
-                                    {cell.label}
-                                </span>
-                                <AmountDisplay
-                                    amountInCents={cell.amount}
-                                    currencyCode={forecast.currency_code}
-                                    size="lg"
-                                    weight="semibold"
-                                />
-                            </div>
+                            <StatTile key={cell.key}>
+                                <StatTileLabel>{cell.label}</StatTileLabel>
+                                <StatTileValue>
+                                    <AmountDisplay
+                                        amountInCents={cell.amount}
+                                        currencyCode={forecast.currency_code}
+                                    />
+                                </StatTileValue>
+                            </StatTile>
                         ))}
                     </div>
 

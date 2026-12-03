@@ -14,6 +14,12 @@ import {
     EmptyStateContent,
     EmptyStateDescription,
 } from '@/components/ui/empty-state';
+import {
+    StatTile,
+    StatTileDescription,
+    StatTileLabel,
+    StatTileValue,
+} from '@/components/ui/stat-tile';
 import { useFormatAmount } from '@/hooks/use-format-amount';
 import AppSidebarLayout from '@/layouts/app/app-sidebar-layout';
 import { type BreadcrumbItem } from '@/types';
@@ -400,19 +406,17 @@ function Figure({
 }) {
     return (
         <Card>
-            <CardContent className="flex flex-col gap-1 p-4">
-                <span className="text-xs text-muted-foreground">{label}</span>
-                <AmountDisplay
-                    amountInCents={amount}
-                    currencyCode={currency}
-                    size="xl"
-                    weight="semibold"
-                />
-                {note && (
-                    <span className="text-xs text-muted-foreground">
-                        {note}
-                    </span>
-                )}
+            <CardContent className="p-4">
+                <StatTile>
+                    <StatTileLabel>{label}</StatTileLabel>
+                    <StatTileValue>
+                        <AmountDisplay
+                            amountInCents={amount}
+                            currencyCode={currency}
+                        />
+                    </StatTileValue>
+                    {note && <StatTileDescription>{note}</StatTileDescription>}
+                </StatTile>
             </CardContent>
         </Card>
     );
