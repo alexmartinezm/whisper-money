@@ -4023,7 +4023,6 @@
     "Encrypted account": "Cuenta cifrada",
     "Inflow": "Ingreso",
     "A transfer goes between two accounts in the same currency.": "Una transferencia va entre dos cuentas de la misma moneda.",
-    "With the free plan you can plan the next month only.": "Con el plan gratuito solo puedes planificar el próximo mes.",
     "planned :amount": "previsto :amount",
     "Stop forecasting :name?": "¿Dejar de prever :name?",
     "It leaves the forecast in every month and payments stop being matched to it. What was already paid stays in your transactions.": "Sale de la previsión en todos los meses y dejamos de emparejarle pagos. Lo que ya se pagó sigue en tus movimientos.",

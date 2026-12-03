@@ -18,8 +18,8 @@ use Illuminate\Validation\ValidationException;
 /**
  * "¿Fue puntual o se repite?": a one-off leaves the charge out of the
  * estimate, and one that repeats becomes a yearly line from it, unless the
- * user already has that line. Without Pro a line only lands within the
- * months the user sees, like any other.
+ * user already has that line. The line starts today or later, like any
+ * other.
  */
 class ForecastSpikeController extends Controller
 {
@@ -32,7 +32,7 @@ class ForecastSpikeController extends Controller
         }
 
         if (! $window->allowsNewDate($request->user(), $candidate->nextDate)) {
-            throw ValidationException::withMessages(['answer' => __('With the free plan you can plan the next month only.')]);
+            throw ValidationException::withMessages(['answer' => __('Choose a date from today within the months you can plan.')]);
         }
 
         $writer->create($request->user(), $request->user()->activeSpace()->id, NewForecastLine::fromCandidate($candidate));

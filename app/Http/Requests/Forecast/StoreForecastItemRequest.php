@@ -14,8 +14,7 @@ use Illuminate\Validation\Validator;
 /**
  * A concrete line the user adds to the forecast: a charge, an income, or a
  * transfer to another of their accounts or out of the app. The amount comes
- * positive; its sign follows from the type. It starts today or later, and
- * without Pro within the next month.
+ * positive; its sign follows from the type. It starts today or later.
  */
 class StoreForecastItemRequest extends FormRequest
 {

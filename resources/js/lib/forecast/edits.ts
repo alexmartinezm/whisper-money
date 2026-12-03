@@ -445,9 +445,7 @@ export function recomputeForecast(
     }
 
     const alert = evaluateAlert(months, forecast.account.alertThreshold);
-    const visible = forecast.months
-        .filter((column) => column.status !== 'locked')
-        .map((column) => column.month);
+    const visible = forecast.months.map((column) => column.month);
     const changed = new Set(changedItemIds);
 
     return {

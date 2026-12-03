@@ -27,7 +27,7 @@ beforeEach(function () {
     $this->travelTo('2026-11-26 12:00:00');
     config(['subscriptions.enabled' => true]);
 
-    $this->user = User::factory()->onboarded()->paywallSeen()->subscribed()->create(['currency_code' => 'EUR']);
+    $this->user = User::factory()->onboarded()->subscribed()->create(['currency_code' => 'EUR', 'paywall_seen_at' => now()]);
     Feature::for($this->user)->activate(Forecast::class);
 
     $this->checking = editingAccount($this->user, 'Checking', AccountType::Checking, 100000);
@@ -63,10 +63,16 @@ function editingVersions(ForecastItem $item): array
     return $item->versions()->get()->mapWithKeys(fn ($version): array => [$version->effective_from->toDateString() => $version->amount])->all();
 }
 
+/**
+ * A user without a subscription, past the paywall: in this fork nothing of
+ * the forecast depends on the plan (sync adaptation).
+ */
 function editingFreeUser(): User
 {
-    $free = User::factory()->onboarded()->paywallSeen()->create(['currency_code' => 'EUR']);
+    $free = User::factory()->onboarded()->create(['currency_code' => 'EUR', 'paywall_seen_at' => now()]);
     Feature::for($free)->activate(Forecast::class);
+
+    expect($free->hasProPlan())->toBeFalse();
 
     return $free;
 }
@@ -206,15 +212,14 @@ describe('adding a line', function () {
         'a transfer to the same account' => [fn ($test) => ['type' => 'transfer', 'account_id' => $test->checking->id, 'destination_account_id' => $test->checking->id, 'amount' => 100, 'date' => '2026-12-01', 'frequency' => 'once'], 'destination_account_id'],
     ]);
 
-    it('lets a user without Pro plan only the months they see', function () {
+    it('lets a user without a subscription plan any month ahead (sync adaptation)', function () {
         $free = editingFreeUser();
         $account = editingAccount($free, 'Mine', AccountType::Checking, 1000);
 
-        $this->actingAs($free)->post(route('forecast.items.store'), newExpense($account, ['date' => '2027-01-02']))->assertSessionHasErrors('date');
-        $this->actingAs($free)->post(route('forecast.items.store'), newExpense($account, ['date' => '2026-12-31']))->assertSessionHasNoErrors();
-        $this->actingAs($this->user)->post(route('forecast.items.store'), newExpense($this->checking, ['date' => '2027-09-01']))->assertSessionHasNoErrors();
+        $this->actingAs($free)->post(route('forecast.items.store'), newExpense($account, ['date' => '2027-09-01']))->assertSessionHasNoErrors();
+        $this->actingAs($free)->post(route('forecast.items.store'), newExpense($account, ['date' => '2026-11-25']))->assertSessionHasErrors('date');
 
-        expect(ForecastItem::query()->where('user_id', $free->id)->count())->toBe(1);
+        expect(ForecastItem::query()->where('user_id', $free->id)->sole()->anchor_date->toDateString())->toBe('2027-09-01');
     });
 });
 
@@ -337,16 +342,14 @@ describe('changing a line', function () {
         expect($this->rent->overrides()->sole()->amount)->toBe(-195000);
     });
 
-    it('lets a user without Pro change only the months they see', function () {
+    it('lets a user without a subscription change any month ahead (sync adaptation)', function () {
         $free = editingFreeUser();
         $line = editingLine($free, editingAccount($free, 'Mine', AccountType::Checking, 1000), 'Gym', -4000, '2026-01-10');
 
-        $this->actingAs($free)->patch(route('forecast.items.update', $line), ['scope' => 'from_here', 'occurrence_date' => '2027-01-10', 'amount' => 5000])
-            ->assertSessionHasErrors('occurrence_date');
-        $this->actingAs($free)->patch(route('forecast.items.update', $line), ['scope' => 'from_here', 'occurrence_date' => '2026-12-10', 'amount' => 5000])
+        $this->actingAs($free)->patch(route('forecast.items.update', $line), ['scope' => 'from_here', 'occurrence_date' => '2027-06-10', 'amount' => 5000])
             ->assertSessionHasNoErrors();
 
-        expect(editingVersions($line))->toBe(['2026-01-10' => -4000, '2026-12-10' => -5000]);
+        expect(editingVersions($line))->toBe(['2026-01-10' => -4000, '2027-06-10' => -5000]);
     });
 
     it('never reaches another user\'s line, or one in another space', function () {
@@ -461,13 +464,14 @@ describe('adjusting an estimate', function () {
         'an unknown scope' => [fn () => ['scope' => 'forever'], 'scope'],
     ]);
 
-    it('lets a user without Pro adjust only the months they see', function () {
+    it('lets a user without a subscription adjust any month ahead (sync adaptation)', function () {
         $free = editingFreeUser();
         $account = editingAccount($free, 'Mine', AccountType::Checking, 1000);
-        $data = ['account_id' => $account->id, 'amount' => 100, 'scope' => 'from_here'];
 
-        $this->actingAs($free)->post(route('forecast.estimates.store'), [...$data, 'month' => '2027-01'])->assertSessionHasErrors('month');
-        $this->actingAs($free)->post(route('forecast.estimates.store'), [...$data, 'month' => '2026-12'])->assertSessionHasNoErrors();
+        $this->actingAs($free)->post(route('forecast.estimates.store'), ['account_id' => $account->id, 'amount' => 100, 'scope' => 'from_here', 'month' => '2027-06'])
+            ->assertSessionHasNoErrors();
+
+        expect(ForecastEstimateAdjustment::query()->sole()->starts_on->toDateString())->toBe('2027-06-01');
     });
 });
 
@@ -503,13 +507,13 @@ describe('answering a spike', function () {
         expect(ForecastItem::query()->whereKeyNot($this->rent->id)->count())->toBe(1);
     });
 
-    it('leaves a user without Pro to plan only the months they see', function () {
+    it('turns one that repeats into a yearly line for a user without a subscription too (sync adaptation)', function () {
         $free = editingFreeUser();
         $spike = forecastCharge(editingAccount($free, 'Mine', AccountType::Checking, 1000), '2026-11-10', -90000, 'TALLER');
 
-        $this->actingAs($free)->post(route('forecast.spikes.store', $spike), ['answer' => 'repeats'])->assertSessionHasErrors('answer');
+        $this->actingAs($free)->post(route('forecast.spikes.store', $spike), ['answer' => 'repeats'])->assertSessionHasNoErrors();
 
-        expect(ForecastItem::query()->where('user_id', $free->id)->count())->toBe(0);
+        expect(ForecastItem::query()->where('user_id', $free->id)->sole()->anchor_date->toDateString())->toBe('2027-11-10');
     });
 
     it('rejects an unknown answer and another user\'s transaction', function () {
@@ -577,19 +581,24 @@ describe('what the page gives the edit sheets', function () {
             ->and($forecast['account']['annualRateBps'])->toBeNull();
     });
 
-    it('sends a user without Pro nothing of the line past the months they see', function () {
+    it('sends nothing of the line past the horizon shown, whatever the plan (sync adaptation)', function () {
         $free = editingFreeUser();
         $account = editingAccount($free, 'Mine', AccountType::Checking, 1000);
         $line = editingLine($free, $account, 'Gym', -4000, '2026-01-10');
         $line->versions()->create(['effective_from' => '2027-05-10', 'amount' => -6000]);
         $line->overrides()->create(['occurrence_date' => '2027-03-10', 'amount' => -1]);
 
-        $forecast = $this->actingAs($free)->get(route('forecast.index'))->viewData('page')['props']['forecast'];
+        $forecast = $this->actingAs($free)->get(route('forecast.index', ['horizon' => 3]))->viewData('page')['props']['forecast'];
         $sent = collect($forecast['plan']['expenses'])->flatMap(fn (array $group): array => $group['items'])->sole();
 
         expect($sent['definition']['versions'])->toBe([['effectiveFrom' => '2026-01-10', 'amount' => -4000]])
             ->and($sent['definition']['overrides'])->toBe([])
-            ->and(array_keys($sent['occurrenceDates']))->toBe(['2026-11', '2026-12']);
+            ->and(array_keys($sent['occurrenceDates']))->toBe(['2026-11', '2026-12', '2027-01', '2027-02']);
+
+        $forecast = $this->actingAs($free)->get(route('forecast.index', ['horizon' => 6]))->viewData('page')['props']['forecast'];
+        $sent = collect($forecast['plan']['expenses'])->flatMap(fn (array $group): array => $group['items'])->sole();
+
+        expect($sent['definition']['overrides'])->toBe([['occurrenceDate' => '2027-03-10', 'amount' => -1, 'movedTo' => null, 'skipped' => false]]);
     });
 
     it('offers the transfer that lifts the lowest point, from the account with room to spare', function () {

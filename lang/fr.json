@@ -3071,7 +3071,6 @@
     ":count months": ":count mois",
     "Inflow": "Revenu",
     "A transfer goes between two accounts in the same currency.": "Un virement se fait entre deux comptes de la même devise.",
-    "With the free plan you can plan the next month only.": "Avec le plan gratuit, tu ne peux planifier que le mois prochain.",
     "planned :amount": "prévu :amount",
     "Stop forecasting :name?": "Ne plus prévoir :name ?",
     "It leaves the forecast in every month and payments stop being matched to it. What was already paid stays in your transactions.": "Elle sort de la prévision pour tous les mois et on n’y associe plus de paiements. Ce qui a déjà été payé reste dans tes transactions.",

@@ -48,9 +48,7 @@ export function ForecastEstimateSheet({
     const locale = useLocale();
     const { formatAmount } = useFormatAmount();
     const { save, processing, errors } = useForecastSave();
-    const visible = forecast.months
-        .filter((column) => column.status !== 'locked')
-        .map((column) => column.month);
+    const visible = forecast.months.map((column) => column.month);
     const original = plannedIn(group, month, month === visible[0]);
     const [amount, setAmount] = useState(original);
     const [scope, setScope] = useState<EstimateScope>('from_here');
