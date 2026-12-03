@@ -744,18 +744,21 @@ test('apply endpoint ignores an excluded id that belongs to another user, leavin
         'category_id' => $strangerCategory->id,
         'description' => 'Grocery Store',
     ]);
-    $mine = Transaction::factory()->enableBanking()->create([
+    [$mine, $ownExcluded] = Transaction::factory()->enableBanking()->count(2)->create([
         'user_id' => $this->user->id,
         'account_id' => $this->account->id,
         'category_id' => null,
         'description' => 'Grocery Store',
     ]);
     $before = $strangers->fresh()->getAttributes();
+    $ownBefore = $ownExcluded->fresh()->getAttributes();
 
+    // Two own matches, one of them unticked: the total is one fewer, so the
+    // exclusion is read, and the foreign id next to it changes nothing.
     $response = $this->actingAs($this->user)
         ->postJson(route('automation-rules.apply', $this->rule), [
             'only_uncategorized' => false,
-            'excluded_ids' => [$strangers->id],
+            'excluded_ids' => [$strangers->id, $ownExcluded->id],
         ])
         ->assertOk()
         ->assertJsonPath('total', 1)
@@ -763,5 +766,6 @@ test('apply endpoint ignores an excluded id that belongs to another user, leavin
 
     expect($response->getContent())->not->toContain($strangers->id)
         ->and($mine->fresh()->category_id)->toBe($this->category->id)
+        ->and($ownExcluded->fresh()->getAttributes())->toBe($ownBefore)
         ->and($strangers->fresh()->getAttributes())->toBe($before);
 });
