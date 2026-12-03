@@ -6,7 +6,7 @@ import {
     rechartsSource,
 } from '../testing/recharts-attribute-names';
 import {
-    isChartAttributeName,
+    isChartReservedName,
     isFieldLeftOutOfCharts,
     ROW_DATA_NAMES,
     ROW_PAINT_NAMES,
@@ -35,13 +35,13 @@ describe('chart attribute names', () => {
 
     it('treats every name Recharts writes onto an element as an attribute name', () => {
         expect(
-            ATTRIBUTE_NAMES.filter((name) => !isChartAttributeName(name)),
+            ATTRIBUTE_NAMES.filter((name) => !isChartReservedName(name)),
         ).toEqual([]);
     });
 
     it('treats every event name Recharts passes on as an attribute name, and a row never keeps one', () => {
         expect(
-            EVENT_NAMES.filter((name) => !isChartAttributeName(name)),
+            EVENT_NAMES.filter((name) => !isChartReservedName(name)),
         ).toEqual([]);
         expect(
             cleanRow(
@@ -60,10 +60,10 @@ describe('chart attribute names', () => {
         expect(rechartsSource('svgPropertiesAndEvents.js')).toContain(
             'if (isSvgElementPropKey(key) || isDataAttribute(key) || isEventKey(key)) {',
         );
-        expect(isChartAttributeName('data-')).toBe(true);
-        expect(isChartAttributeName('data-anything')).toBe(true);
-        expect(isChartAttributeName('aria-anything')).toBe(true);
-        expect(isChartAttributeName('dataKey')).toBe(false);
+        expect(isChartReservedName('data-')).toBe(true);
+        expect(isChartReservedName('data-anything')).toBe(true);
+        expect(isChartReservedName('aria-anything')).toBe(true);
+        expect(isChartReservedName('dataKey')).toBe(false);
     });
 
     it('lists as paint and data names only names Recharts writes onto elements', () => {

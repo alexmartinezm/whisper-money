@@ -371,12 +371,12 @@ export const ROW_DATA_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Whether Recharts would write a key of an object it spreads onto an element
- * as an attribute or a handler, or keeps the name for its own entries: a
- * name it lists, a `data-` or `aria-` name, an event name, React's
- * `children`, or one of RECHARTS_ENTRY_NAMES.
+ * Whether charts keep a name for themselves: Recharts would write a key of
+ * an object it spreads onto an element as an attribute or a handler (a name
+ * it lists, a `data-` or `aria-` name, an event name, React's `children`),
+ * or gives the name to its own entries (RECHARTS_ENTRY_NAMES).
  */
-export function isChartAttributeName(key: string): boolean {
+export function isChartReservedName(key: string): boolean {
     return (
         RECHARTS_ATTRIBUTE_NAMES.has(key) ||
         RECHARTS_ENTRY_NAMES.has(key) ||
@@ -387,12 +387,12 @@ export function isChartAttributeName(key: string): boolean {
 }
 
 /**
- * Whether a record field never reaches a chart: an attribute name that is
- * neither a paint name nor a data name.
+ * Whether a record field never reaches a chart: a name charts keep for
+ * themselves that is neither a paint name nor a data name.
  */
 export function isFieldLeftOutOfCharts(key: string): boolean {
     return (
-        isChartAttributeName(key) &&
+        isChartReservedName(key) &&
         !hasOwn(ROW_PAINT_NAMES, key) &&
         !ROW_DATA_NAMES.has(key)
     );

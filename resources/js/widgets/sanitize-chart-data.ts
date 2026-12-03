@@ -1,7 +1,7 @@
 import { ownDataValue, REFUSED } from './sdk/widget-input';
 import { hasExternalUrl } from './validator/allowlist';
 import {
-    isChartAttributeName,
+    isChartReservedName,
     ROW_DATA_NAMES,
     ROW_PAINT_NAMES,
 } from './validator/chart-attribute-names';
@@ -53,8 +53,9 @@ const copyOfFrozen = new WeakMap<object, unknown>();
  * a helper, so the rows a widget hands to a chart are cleaned here, at the
  * boundary, and so is every record a copy holds (sanitizeField):
  *
- * - A field named like an element attribute (isChartAttributeName) reaches
- *   the chart only when it is a paint name whose value follows its grammar
+ * - A field whose name charts keep for themselves (isChartReservedName: an
+ *   element attribute, or a name Recharts gives its own entries) reaches the
+ *   chart only when it is a paint name whose value follows its grammar
  *   (ROW_PAINT_NAMES), or an everyday data name holding a primitive or a
  *   date (ROW_DATA_NAMES). Every other one is left out: `className`, `id`,
  *   `style`, `href`, `mask`, `width`, `data-*`, `aria-*`, handlers…
@@ -228,13 +229,13 @@ function sanitizeRecord(
 
 /**
  * The field `key` of a record as a chart may get it, or undefined when it is
- * left out. A name Recharts would write onto an element keeps a paint value
- * of its grammar (ROW_PAINT_NAMES) or, for a data name (ROW_DATA_NAMES), a
- * primitive or a date; any other such name is left out. Every other field is
- * data.
+ * left out. A name charts keep for themselves (isChartReservedName) keeps a
+ * paint value of its grammar (ROW_PAINT_NAMES) or, for a data name
+ * (ROW_DATA_NAMES), a primitive or a date; any other such name is left out.
+ * Every other field is data.
  */
 function sanitizeField(key: string, value: unknown, depth: number): unknown {
-    if (!isChartAttributeName(key)) {
+    if (!isChartReservedName(key)) {
         return sanitizeValue(value, depth);
     }
 
