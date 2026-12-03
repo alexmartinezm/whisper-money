@@ -25,6 +25,8 @@ class LabelResource extends JsonResource
             'name' => $this->name,
             'color' => $this->color,
             'source' => $this->source->value,
+            'archived' => $this->isArchived(),
+            'archived_at' => $this->archived_at?->toIso8601String(),
             'created_at' => $this->created_at?->toIso8601String(),
         ];
     }

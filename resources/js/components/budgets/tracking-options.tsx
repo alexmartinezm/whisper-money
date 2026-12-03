@@ -3,7 +3,11 @@ import { type MultiSelectOption } from '@/components/ui/multi-select';
 import { buildCategoryTree, flattenCategoryTree } from '@/lib/category-tree';
 import { cn } from '@/lib/utils';
 import { getCategoryColorClasses, type Category } from '@/types/category';
-import { getLabelColorClasses, type Label } from '@/types/label';
+import {
+    getLabelColorClasses,
+    isArchivedLabel,
+    type Label,
+} from '@/types/label';
 import * as Icons from 'lucide-react';
 
 /**
@@ -45,7 +49,12 @@ export function labelTrackingOptions(labels: Label[]): MultiSelectOption[] {
             value: label.id,
             label: label.name,
             icon: <LabelIcon label={label} className="h-3 w-3 opacity-80" />,
-            badgeClassName: cn(colorClasses.bg, colorClasses.text),
+            // Only a budget already tracking an archived label gets it here.
+            badgeClassName: cn(
+                colorClasses.bg,
+                colorClasses.text,
+                isArchivedLabel(label) && 'opacity-60',
+            ),
         };
     });
 }

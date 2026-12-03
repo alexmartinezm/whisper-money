@@ -11,6 +11,7 @@ use App\Models\Category;
 use App\Models\Label;
 use App\Models\Space;
 use App\Models\User;
+use App\Services\Labels\ArchivedLabelGuard;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -49,6 +50,11 @@ class BudgetManagementService
 
             $categories = $this->ownedReferences(Category::class, $user, $space, $categoryIds, 'category_ids');
             $labels = $this->ownedReferences(Label::class, $user, $space, $labelIds, 'label_ids');
+            // An archived label is not tracked by a new budget; one already
+            // tracked by an existing budget goes on being tracked. Checked once
+            // the labels are known to be the caller's, so the refusal never
+            // names someone else's label.
+            ArchivedLabelGuard::ensureAssignable($labels->modelKeys());
             $isCatchAll = (bool) ($attributes['is_catch_all'] ?? false);
 
             if (! $isCatchAll && $categories->isEmpty() && $labels->isEmpty()) {
@@ -206,7 +212,9 @@ class BudgetManagementService
     /**
      * The categories and labels the budget should end up tracking, plus whether
      * that is actually a change. A key the caller left out keeps what the budget
-     * already had, so editing labels alone does not clear its categories.
+     * already had, so editing labels alone does not clear its categories. A
+     * label the budget already tracks may stay once archived; a newly added
+     * archived one is refused, as on a new budget.
      *
      * @param  array<string, mixed>  $changes
      * @return array{0: Collection<int, Model>, 1: Collection<int, Model>, 2: bool}
@@ -225,6 +233,7 @@ class BudgetManagementService
 
         $categories = $this->ownedReferences(Category::class, $user, $space, $categoryIds, 'category_ids');
         $labels = $this->ownedReferences(Label::class, $user, $space, $labelIds, 'label_ids');
+        ArchivedLabelGuard::ensureAssignable($labels->modelKeys(), $existingLabelIds);
 
         if ($categories->isEmpty() && $labels->isEmpty()) {
             throw ValidationException::withMessages(['selection' => 'You must select at least one category or label.']);

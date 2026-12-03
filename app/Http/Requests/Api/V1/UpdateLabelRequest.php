@@ -17,11 +17,15 @@ class UpdateLabelRequest extends FormRequest
      */
     public function rules(): array
     {
-        return $this->labelFields(LabelWriter::updateRules());
+        return [
+            ...$this->labelFields(LabelWriter::updateRules()),
+            'archived' => LabelWriter::updateRules()['archived'],
+        ];
     }
 
     /**
-     * Refuse unknown fields, and renaming the label of a savings goal.
+     * Refuse unknown fields, and renaming or archiving the label of a savings
+     * goal.
      *
      * @return array<int, callable(Validator): void>
      */
