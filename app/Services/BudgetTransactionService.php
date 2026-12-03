@@ -15,8 +15,10 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Collection as SupportCollection;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
+ * @phpstan-type Assignment array{matching: array<int, string>, created: array<int, string>}
  * @phpstan-type LeftAlone array{transaction_id: string, transaction_date: string, amount: int, reason: string}
  * @phpstan-type UnprovedChange array{transaction_id: string, transaction_date: string, from: int, to: int}
  * @phpstan-type CatchAllChanges array{released_double_count: int, reduced_double_count: int, released_other: int, adjusted: int, absorbed: int, spent_change: int, left_alone: array<int, LeftAlone>, unproved_changes: array<int, UnprovedChange>}
@@ -48,18 +50,26 @@ class BudgetTransactionService
      */
     public function assignTransaction(Transaction $transaction, bool $notify = true): void
     {
-        $this->assignWithLookups($transaction, $notify, new BudgetAssignmentLookups($this->tree));
+        $this->assignTransactions([$transaction], $notify);
     }
 
     /**
-     * {@see self::assignTransaction()} for a batch, reading each user's
-     * category tree once for the whole batch instead of once per transaction.
-     * Each transaction is still re-read under its own row lock, and the periods
-     * covering its date and the budgets that can displace a catch-all are read
-     * inside that lock (see {@see BudgetAssignmentLookups}).
+     * {@see self::assignTransaction()} for a batch, in one database transaction
+     * that locks the batch's rows in one query, in id order so two batches
+     * sharing rows queue up behind each other instead of deadlocking. Each
+     * user's category tree is read once for the batch, and so, under those
+     * locks, are the periods covering the batch's dates and the budgets that
+     * can displace a catch-all (see {@see BudgetAssignmentLookups}).
      *
      * The lookups only live for this call, so the next batch sees any category
-     * re-parented in the meantime.
+     * re-parented, or period or tracking changed, in the meantime. The caller
+     * bounds the batch (the reassign job chunks 200 rows), which bounds how
+     * many rows stay locked, and for how long.
+     *
+     * Notifications go out after the commit, each with the periods its
+     * transaction was newly added to. One that fails is reported and the rest
+     * still go out: the rows are committed, so a retry would see nothing new
+     * to announce.
      *
      * @param  iterable<int, Transaction>  $transactions
      * @param  bool  $notify  set to false for bulk backfills, where the emails
@@ -67,71 +77,110 @@ class BudgetTransactionService
      */
     public function assignTransactions(iterable $transactions, bool $notify = true): void
     {
-        $lookups = new BudgetAssignmentLookups($this->tree);
+        // Keyed by id: a transaction listed twice is assigned once.
+        $transactions = collect($transactions)
+            ->filter(fn (Transaction $transaction): bool => (bool) $transaction->user_id)
+            ->keyBy('id');
 
-        foreach ($transactions as $transaction) {
-            $this->assignWithLookups($transaction, $notify, $lookups);
-        }
-    }
-
-    private function assignWithLookups(Transaction $transaction, bool $notify, BudgetAssignmentLookups $lookups): void
-    {
-        if (! $transaction->user_id) {
+        if ($transactions->isEmpty()) {
             return;
         }
 
-        $matchingPeriodIds = [];
-        $createdPeriodIds = [];
-        $assignable = true;
+        $lookups = new BudgetAssignmentLookups($this->tree);
+        $assignments = [];
 
-        DB::transaction(function () use ($transaction, $lookups, &$matchingPeriodIds, &$createdPeriodIds, &$assignable): void {
-            // Reset per attempt: a deadlock retry re-runs the closure.
-            $matchingPeriodIds = [];
-            $createdPeriodIds = [];
+        DB::transaction(function () use ($transactions, $lookups, &$assignments): void {
+            // Assigned, not appended: a deadlock retry re-runs this closure.
+            $assignments = $this->assignLocked($transactions, $lookups);
+        }, attempts: 5);
 
-            $locked = Transaction::query()
-                ->whereKey($transaction->id)
-                ->lockForUpdate()
-                ->with(['labels', 'category'])
-                ->first();
+        if ($notify) {
+            $this->notifyAssignments($transactions, $assignments);
+        }
+    }
 
+    /**
+     * Lock the batch's rows and assign each one as it stands under the lock.
+     *
+     * @param  SupportCollection<string, Transaction>  $transactions  keyed by id
+     * @return array<string, Assignment> keyed by transaction id
+     */
+    private function assignLocked(SupportCollection $transactions, BudgetAssignmentLookups $lookups): array
+    {
+        $locked = Transaction::query()
+            ->whereKey($transactions->keys()->all())
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+
+        $lookups->readChunk($locked);
+        $locked = $locked->keyBy('id');
+        $assignments = [];
+
+        foreach ($transactions as $id => $transaction) {
             // Deleted (or split, which soft-deletes the original) while the job
             // waited: a trashed row has nothing to assign, and its delete
             // already queued taking it out of its budgets.
-            $assignable = $locked !== null;
+            $row = $locked->get($id);
 
-            if (! $assignable) {
-                return;
+            if ($row === null) {
+                continue;
             }
 
-            $this->reuseLoadedAccount($locked, $transaction);
+            $row->load(['labels', 'category']);
+            $this->reuseLoadedAccount($row, $transaction);
+            $assignments[$id] = $this->assignLockedTransaction($row, $lookups);
+        }
 
-            foreach ($lookups->periodsCovering($locked) as $period) {
-                $amount = $this->amountForBudget($locked, $period->budget, $lookups);
-                if ($amount === 0) {
-                    continue;
-                }
+        return $assignments;
+    }
 
-                $matchingPeriodIds[] = $period->id;
-                $assignment = BudgetTransaction::updateOrCreate(
-                    ['transaction_id' => $transaction->id, 'budget_period_id' => $period->id],
-                    ['amount' => $amount],
-                );
+    /**
+     * @return Assignment
+     */
+    private function assignLockedTransaction(Transaction $locked, BudgetAssignmentLookups $lookups): array
+    {
+        $matchingPeriodIds = [];
+        $createdPeriodIds = [];
 
-                if ($assignment->wasRecentlyCreated) {
-                    $createdPeriodIds[] = $period->id;
-                }
+        foreach ($lookups->periodsCovering($locked) as $period) {
+            $amount = $this->amountForBudget($locked, $period->budget, $lookups);
+            if ($amount === 0) {
+                continue;
             }
 
-            BudgetTransaction::query()
-                ->where('transaction_id', $transaction->id)
-                ->whereHas('budgetPeriod.budget', fn ($query) => $query->whereNull('archived_at'))
-                ->when($matchingPeriodIds !== [], fn ($query) => $query->whereNotIn('budget_period_id', $matchingPeriodIds))
-                ->delete();
-        }, attempts: 5);
+            $matchingPeriodIds[] = $period->id;
+            $assignment = BudgetTransaction::updateOrCreate(
+                ['transaction_id' => $locked->id, 'budget_period_id' => $period->id],
+                ['amount' => $amount],
+            );
 
-        if ($notify && $assignable) {
-            $this->notifications->handleAssignment($transaction, $matchingPeriodIds, $createdPeriodIds);
+            if ($assignment->wasRecentlyCreated) {
+                $createdPeriodIds[] = $period->id;
+            }
+        }
+
+        BudgetTransaction::query()
+            ->where('transaction_id', $locked->id)
+            ->whereHas('budgetPeriod.budget', fn ($query) => $query->whereNull('archived_at'))
+            ->when($matchingPeriodIds !== [], fn ($query) => $query->whereNotIn('budget_period_id', $matchingPeriodIds))
+            ->delete();
+
+        return ['matching' => $matchingPeriodIds, 'created' => $createdPeriodIds];
+    }
+
+    /**
+     * @param  SupportCollection<string, Transaction>  $transactions  keyed by id
+     * @param  array<string, Assignment>  $assignments  keyed by transaction id
+     */
+    private function notifyAssignments(SupportCollection $transactions, array $assignments): void
+    {
+        foreach ($assignments as $id => $assignment) {
+            try {
+                $this->notifications->handleAssignment($transactions[$id], $assignment['matching'], $assignment['created']);
+            } catch (Throwable $exception) {
+                report($exception);
+            }
         }
     }
 

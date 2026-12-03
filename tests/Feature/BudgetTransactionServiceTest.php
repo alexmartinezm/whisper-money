@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\CategoryType;
 use App\Jobs\ReassignTransactionsToBudgets;
 use App\Models\Account;
 use App\Models\Budget;
@@ -13,6 +14,7 @@ use App\Models\User;
 use App\Services\Budgets\BudgetAssignmentLookups;
 use App\Services\BudgetTransactionService;
 use App\Services\CategoryTree;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -1065,7 +1067,7 @@ test('assignHistoricalTransactionsToPeriod refreshes stale snapshots and only co
         ->and($newSnapshot->created_at->equalTo(now()))->toBeTrue();
 });
 
-test('a batch reads budget periods fresh for each transaction, not once per batch', function () {
+test('a batch reads budget periods once per chunk, under its locks, and afresh for the next one', function () {
     $category = Category::factory()->create(['user_id' => $this->user->id]);
     $transaction = Transaction::factory()->forUser($this->user)->create([
         'user_id' => $this->user->id,
@@ -1074,12 +1076,203 @@ test('a batch reads budget periods fresh for each transaction, not once per batc
     ]);
     $lookups = new BudgetAssignmentLookups(app(CategoryTree::class));
 
+    // Outside a chunk, each call reads the periods again.
     expect($lookups->periodsCovering($transaction))->toBeEmpty();
 
-    // A budget created by another job while the batch runs: assignment deletes
-    // the snapshots of every period it leaves out, so a stale read here would
-    // delete the new period's snapshots.
     $period = periodTracking($category);
 
     expect($lookups->periodsCovering($transaction)->modelKeys())->toBe([$period->id]);
+
+    // A chunk reads them once, inside the database transaction that locked its
+    // rows, for every transaction of the chunk.
+    $lookups->readChunk(new EloquentCollection([$transaction]));
+    $later = periodTracking($category);
+
+    expect($lookups->periodsCovering($transaction)->modelKeys())->toBe([$period->id]);
+
+    // A budget created by another job while the batch runs: assignment deletes
+    // the snapshots of every period it leaves out, so the next chunk must not
+    // reuse the read and delete the new period's snapshots.
+    $lookups->readChunk(new EloquentCollection([$transaction]));
+
+    expect($lookups->periodsCovering($transaction)->modelKeys())->toEqualCanonicalizing([$period->id, $later->id]);
+});
+
+/**
+ * How many of the queries start with $prefix, quotes left out: a table read
+ * as the main one, not through a subquery.
+ *
+ * @param  array<int, string>  $queries
+ */
+function queriesStartingWith(array $queries, string $prefix): int
+{
+    return collect($queries)
+        ->filter(fn (string $query): bool => str_starts_with(str_replace(['`', '"'], '', $query), $prefix))
+        ->count();
+}
+
+function catchAllPeriodOf(User $user): BudgetPeriod
+{
+    return BudgetPeriod::factory()->create([
+        'budget_id' => Budget::factory()->catchAll()->create(['user_id' => $user->id])->id,
+        'start_date' => now()->subDays(30),
+        'end_date' => now()->addDays(30),
+    ]);
+}
+
+test('reassigning a batch reads the budget periods once per owner instead of per transaction', function () {
+    $category = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Expense]);
+    $label = Label::factory()->create(['user_id' => $this->user->id]);
+    periodTracking($category);
+    catchAllPeriodOf($this->user);
+
+    $countFor = function (int $size) use ($category, $label): array {
+        $transactions = Transaction::factory()->forUser($this->user)->count($size)->create([
+            'user_id' => $this->user->id,
+            'category_id' => $category->id,
+            'transaction_date' => now()->subDays(2),
+        ]);
+        $transactions->each(fn (Transaction $transaction) => $transaction->labels()->attach($label));
+        BudgetTransaction::query()->delete();
+
+        $result = countQueries(fn () => (new ReassignTransactionsToBudgets($transactions->modelKeys(), notify: false))->handle($this->service));
+
+        return [
+            'periods' => queriesStartingWith($result['queries'], 'select * from budget_periods'),
+            'budgets' => queriesStartingWith($result['queries'], 'select * from budgets'),
+        ];
+    };
+
+    // Both ran once per transaction before, inside its own row lock: the
+    // periods covering its date and, for the catch-all, the budgets that
+    // could claim it (PHP-LARAVEL-7Q upstream). Now the periods once, and
+    // their budgets in the one eager load.
+    expect($countFor(3))->toBe(['periods' => 1, 'budgets' => 1])
+        ->and($countFor(15))->toBe(['periods' => 1, 'budgets' => 1]);
+});
+
+test('reassigning a mixed batch lands every transaction where assigning it alone would', function () {
+    $otherUser = User::factory()->create();
+    $otherSpace = Space::factory()->create(['owner_id' => $this->user->id]);
+
+    // First user: a parent category budget, a label budget, an archived budget
+    // on the same category, one holding a row of an untracked expense, and a
+    // catch-all.
+    $parent = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Expense]);
+    $child = Category::factory()->childOf($parent)->create(['type' => CategoryType::Expense]);
+    $untracked = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Expense]);
+    $label = Label::factory()->create(['user_id' => $this->user->id]);
+
+    $categoryPeriod = periodTracking($parent);
+    $labelPeriod = BudgetPeriod::factory()->create([
+        'budget_id' => Budget::factory()->forLabels($label)->create(['user_id' => $this->user->id])->id,
+        'start_date' => now()->subDays(30),
+        'end_date' => now()->addDays(30),
+    ]);
+    // Archived: takes in nothing new, whatever the date, and keeps what it holds.
+    BudgetPeriod::factory()->create([
+        'budget_id' => Budget::factory()->forCategories($parent)->create([
+            'user_id' => $this->user->id,
+            'archived_at' => now()->subDays(5),
+        ])->id,
+        'start_date' => now()->subDays(30),
+        'end_date' => now()->addDays(30),
+    ]);
+    $holderPeriod = BudgetPeriod::factory()->create([
+        'budget_id' => Budget::factory()->forCategories($untracked)->create([
+            'user_id' => $this->user->id,
+            'archived_at' => now()->subDays(5),
+        ])->id,
+        'start_date' => now()->subDays(30),
+        'end_date' => now()->addDays(30),
+    ]);
+    $catchAll = catchAllPeriodOf($this->user);
+
+    // A deleted budget on the same category takes in nothing.
+    $deletedBudget = Budget::factory()->forCategories($parent)->create(['user_id' => $this->user->id]);
+    BudgetPeriod::factory()->create([
+        'budget_id' => $deletedBudget->id,
+        'start_date' => now()->subDays(30),
+        'end_date' => now()->addDays(30),
+    ]);
+    $deletedBudget->delete();
+
+    // The same user's other space: its own category and budget.
+    $otherSpaceCategory = Category::factory()->create(['user_id' => $this->user->id, 'space_id' => $otherSpace->id, 'type' => CategoryType::Expense]);
+    $otherSpacePeriod = BudgetPeriod::factory()->create([
+        'budget_id' => Budget::factory()->forCategories($otherSpaceCategory)->create(['user_id' => $this->user->id, 'space_id' => $otherSpace->id])->id,
+        'start_date' => now()->subDays(30),
+        'end_date' => now()->addDays(30),
+    ]);
+    $otherSpaceAccount = Account::factory()->create(['user_id' => $this->user->id, 'space_id' => $otherSpace->id]);
+
+    // Second user: a label budget whose period ends today.
+    $otherCategory = Category::factory()->create(['user_id' => $otherUser->id, 'type' => CategoryType::Expense]);
+    $otherLabel = Label::factory()->create(['user_id' => $otherUser->id]);
+    $otherPeriod = BudgetPeriod::factory()->create([
+        'budget_id' => Budget::factory()->forLabels($otherLabel)->create(['user_id' => $otherUser->id])->id,
+        'start_date' => now()->subDays(10),
+        'end_date' => now(),
+    ]);
+
+    $make = function (User $user, ?Category $category, int $daysAgo, ?Label $label = null, ?Account $account = null): Transaction {
+        $transaction = Transaction::factory()->forUser($user)->create([
+            'user_id' => $user->id,
+            'category_id' => $category?->id,
+            'transaction_date' => now()->subDays($daysAgo),
+            'amount' => -1000,
+            ...($account ? ['account_id' => $account->id, 'space_id' => $account->space_id] : []),
+        ]);
+
+        if ($label) {
+            $transaction->labels()->attach($label);
+        }
+
+        return $transaction;
+    };
+
+    $held = $make($this->user, $untracked, 3);
+
+    $expected = [
+        // Before and after the archive day: only the running budget takes it in.
+        [$make($this->user, $child, 10), [$categoryPeriod->id]],
+        [$make($this->user, $child, 2), [$categoryPeriod->id]],
+        // Tracked by label and by category at once.
+        [$make($this->user, $parent, 2, $label), [$categoryPeriod->id, $labelPeriod->id]],
+        // A label claim keeps it out of the catch-all.
+        [$make($this->user, $untracked, 2, $label), [$labelPeriod->id]],
+        // Nothing claims it: the catch-all absorbs it.
+        [$make($this->user, $untracked, 2), [$catchAll->id]],
+        // An archived budget holds it: it keeps its row and the catch-all stays out.
+        [$held, [$holderPeriod->id]],
+        // Outside every period.
+        [$make($this->user, $child, 60), []],
+        // The other space's budget, and none of this space's.
+        [$make($this->user, $otherSpaceCategory, 2, account: $otherSpaceAccount), [$otherSpacePeriod->id]],
+        // The other user's label, on its period's last and first days and a day before.
+        [$make($otherUser, $otherCategory, 0, $otherLabel), [$otherPeriod->id]],
+        [$make($otherUser, $otherCategory, 10, $otherLabel), [$otherPeriod->id]],
+        [$make($otherUser, $otherCategory, 11, $otherLabel), []],
+        // The other user's category is tracked by no budget of theirs.
+        [$make($otherUser, $otherCategory, 2), []],
+    ];
+
+    $transactions = collect($expected)->map(fn (array $case): Transaction => $case[0]);
+    $reset = function () use ($held, $holderPeriod): void {
+        BudgetTransaction::query()->delete();
+        BudgetTransaction::factory()->create(['transaction_id' => $held->id, 'budget_period_id' => $holderPeriod->id, 'amount' => 1000]);
+    };
+
+    // One transaction at a time.
+    $reset();
+    $transactions->each(fn (Transaction $transaction) => $this->service->assignTransaction($transaction->fresh(), notify: false));
+    $alone = $transactions->mapWithKeys(fn (Transaction $transaction): array => [$transaction->id => periodIdsOf($transaction)]);
+
+    $reset();
+    (new ReassignTransactionsToBudgets($transactions->pluck('id')->all(), notify: false))->handle($this->service);
+
+    foreach ($expected as [$transaction, $periodIds]) {
+        expect(periodIdsOf($transaction))->toEqualCanonicalizing($periodIds)
+            ->and(periodIdsOf($transaction))->toEqualCanonicalizing($alone[$transaction->id]);
+    }
 });
