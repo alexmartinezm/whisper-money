@@ -14,6 +14,7 @@ use App\Services\Forecast\Backtest\ForecastBacktester;
 use App\Services\Forecast\ForecastCalendar;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * A user as steady as a clock: 2,000 of salary on the 25th and 500 of
@@ -78,7 +79,7 @@ it('picks, for each horizon, the latest cut-offs that already have that many mon
 });
 
 it('measures the forecast against what happened, next to a flat balance and the average net flow', function () {
-    Artisan::call('forecast:backtest', ['--cutoffs' => 1, '--min-count' => 1, '--min-users' => 1]);
+    Artisan::call('forecast:backtest', ['user' => $this->user->email, '--cutoffs' => 1, '--min-count' => 1, '--min-users' => 1]);
     $output = Artisan::output();
     $rows = backtestRows($output);
 
@@ -110,13 +111,21 @@ it('leaves out users with too little history, who set up a forecast or whose bud
     backtestSteadyAccount($budgeter, 'Budgeted account');
     Budget::factory()->create(['user_id' => $budgeter->id, 'created_at' => '2026-09-01 10:00:00']);
 
-    Artisan::call('forecast:backtest', ['--cutoffs' => 1, '--min-count' => 1, '--min-users' => 1]);
+    // This fork backtests the one user it is given (sync adaptation).
+    $eligibility = function (User $user): string {
+        Artisan::call('forecast:backtest', ['user' => $user->email, '--cutoffs' => 1, '--min-count' => 1, '--min-users' => 1]);
 
-    expect(Artisan::output())->toContain('Eligible users: 1 (3 active and well kept; left out: 1 who already set up a forecast, 1 with a budget created after the first cut-off)');
+        return Str::of(Artisan::output())->after('Eligible users: ')->before("\n")->value();
+    };
+
+    expect($eligibility($newcomer))->toBe('0 (0 active and well kept; left out: 0 who already set up a forecast, 0 with a budget created after the first cut-off)')
+        ->and($eligibility($planner))->toBe('0 (1 active and well kept; left out: 1 who already set up a forecast, 0 with a budget created after the first cut-off)')
+        ->and($eligibility($budgeter))->toBe('0 (1 active and well kept; left out: 0 who already set up a forecast, 1 with a budget created after the first cut-off)')
+        ->and($eligibility($this->user))->toBe('1 (1 active and well kept; left out: 0 who already set up a forecast, 0 with a budget created after the first cut-off)');
 });
 
 it('prints aggregate figures only, nothing that tells a user apart', function () {
-    Artisan::call('forecast:backtest', ['--cutoffs' => 1, '--min-count' => 1, '--min-users' => 1]);
+    Artisan::call('forecast:backtest', ['user' => $this->user->email, '--cutoffs' => 1, '--min-count' => 1, '--min-users' => 1]);
     $output = Artisan::output();
 
     foreach ([$this->user->id, $this->user->email, $this->user->name, $this->checking->id, $this->checking->name, 'Salary', 'Groceries', 'PAYROLL', 'SUPERMARKET', '1600000', '16,000'] as $private) {
@@ -128,7 +137,7 @@ it('writes nothing, and stops any statement that would', function () {
     $tables = ['forecast_items', 'forecast_snapshots', 'forecast_alerts', 'forecast_account_settings', 'forecast_estimate_adjustments', 'jobs', 'cache'];
     $before = array_map(fn (string $table): int => DB::table($table)->count(), $tables);
 
-    Artisan::call('forecast:backtest', ['--cutoffs' => 1, '--min-count' => 1, '--min-users' => 1]);
+    Artisan::call('forecast:backtest', ['user' => $this->user->email, '--cutoffs' => 1, '--min-count' => 1, '--min-users' => 1]);
 
     expect(array_map(fn (string $table): int => DB::table($table)->count(), $tables))->toBe($before);
 
@@ -138,19 +147,19 @@ it('writes nothing, and stops any statement that would', function () {
         return [];
     });
 
-    expect(fn () => Artisan::call('forecast:backtest', ['--cutoffs' => 1, '--min-count' => 1, '--min-users' => 1]))->toThrow(BacktestWriteRefused::class);
+    expect(fn () => Artisan::call('forecast:backtest', ['user' => $this->user->email, '--cutoffs' => 1, '--min-count' => 1, '--min-users' => 1]))->toThrow(BacktestWriteRefused::class);
 });
 
 it('prints only counts for a small cohort, leaves out rows with few observations and fails when a space could not be measured', function () {
-    Artisan::call('forecast:backtest', ['--cutoffs' => 1]);
+    Artisan::call('forecast:backtest', ['user' => $this->user->email, '--cutoffs' => 1]);
     expect(Artisan::output())->toContain('Too few eligible users')->not->toContain(BacktestSeries::ACCOUNT);
 
-    Artisan::call('forecast:backtest', ['--cutoffs' => 6, '--min-count' => 3, '--min-users' => 1]);
+    Artisan::call('forecast:backtest', ['user' => $this->user->email, '--cutoffs' => 6, '--min-count' => 3, '--min-users' => 1]);
     expect(backtestRows(Artisan::output()))->toHaveKey(BacktestSeries::ACCOUNT.' @ 1')->not->toHaveKey(BacktestSeries::ACCOUNT.' @ 6');
 
     $this->mock(ForecastBacktester::class)->shouldReceive('observe')->andThrow(new LogicException('a message about someone'));
 
-    expect(Artisan::call('forecast:backtest', ['--cutoffs' => 1, '--min-users' => 1]))->toBe(1)
+    expect(Artisan::call('forecast:backtest', ['user' => $this->user->email, '--cutoffs' => 1, '--min-users' => 1]))->toBe(1)
         ->and(Artisan::output())->toContain('Spaces measured: 0 of 1')->toContain('1 space(s) failed with LogicException')->not->toContain('a message about someone');
 });
 

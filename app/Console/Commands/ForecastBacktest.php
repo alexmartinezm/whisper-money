@@ -33,6 +33,12 @@ use Throwable;
  * anything about one user,
  * and does not report failures to the error tracker (their messages could
  * carry a user's data): it counts them by exception class.
+ *
+ * On this fork it backtests one user, named by email or id, and never runs
+ * over every user (sync adaptation): their own today sets the cut-offs.
+ * With one user every figure stands for that user, so the floors above
+ * print only the counts unless `--min-users` and `--min-count` are lowered
+ * on purpose. It is not scheduled.
  */
 class ForecastBacktest extends Command
 {
@@ -42,22 +48,32 @@ class ForecastBacktest extends Command
     private const WRITES = '/\b(insert|update|delete|replace|merge|alter|drop|truncate|create|grant|revoke|lock|outfile|dumpfile)\b/i';
 
     protected $signature = 'forecast:backtest
+        {user : The email or id of the one user to backtest}
         {--connection= : The database connection to read, e.g. prod; the default connection when left out}
         {--cutoffs=6 : How many cut-offs each horizon is measured over}
         {--min-categorised=90 : The share (%) of the last 3 months\' money a user must have in a category}
         {--min-users=20 : With fewer eligible users than this, only the counts are printed}
         {--min-count=10 : Rows with fewer observations than this are left out, so no figure stands for one user}';
 
-    protected $description = 'Backtest the forecast against what really happened, over the most active users (aggregate figures only, read only)';
+    protected $description = 'Backtest the forecast of one user against what really happened (aggregate figures only, read only)';
 
     public function handle(ForecastBacktester $backtester, ForecastAccounts $accounts): int
     {
         $this->readOnly((string) ($this->option('connection') ?: config('database.default')));
 
-        $today = now()->toDateString();
+        $named = (string) $this->argument('user');
+        $user = User::query()->where('email', $named)->orWhere('id', $named)->first();
+
+        if ($user === null) {
+            $this->error('No user has that email or id.');
+
+            return self::FAILURE;
+        }
+
+        $today = $user->localToday()->toDateString();
         $actualsEnd = ForecastCalendar::previousDay(ForecastCalendar::monthStart($today));
         $cutoffs = ForecastBacktester::cutoffs($today, max((int) $this->option('cutoffs'), 1));
-        $cohort = BacktestCohort::select($today, ((float) $this->option('min-categorised')) / 100, (string) array_key_first($cutoffs));
+        $cohort = BacktestCohort::select($today, ((float) $this->option('min-categorised')) / 100, (string) array_key_first($cutoffs), $user->id);
 
         $this->info("Eligible users: {$cohort->users->count()} ({$cohort->active} active and well kept; left out: {$cohort->withForecast} who already set up a forecast, {$cohort->withLaterBudgets} with a budget created after the first cut-off)");
         $this->info('Cut-offs: '.count($cutoffs).', from '.array_key_first($cutoffs).' to '.array_key_last($cutoffs).'; actuals up to '.$actualsEnd);

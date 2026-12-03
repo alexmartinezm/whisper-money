@@ -24,6 +24,9 @@ use Illuminate\Database\Query\Builder;
  * so it would leak the future into the past. So is a user with a budget
  * created after the first cut-off, since a budget replaces its category's
  * median in the estimate.
+ *
+ * On this fork the cohort is one user at most, the one the command names
+ * (sync adaptation): nobody else's history is read.
  */
 class BacktestCohort
 {
@@ -45,10 +48,11 @@ class BacktestCohort
      * @param  string  $today  `Y-m-d`.
      * @param  float  $minCategorisedShare  Between 0 and 1.
      * @param  string  $firstCutoff  `Y-m-d`, the earliest day a forecast is built at.
+     * @param  string  $userId  The one user the cohort may hold.
      */
-    public static function select(string $today, float $minCategorisedShare, string $firstCutoff): self
+    public static function select(string $today, float $minCategorisedShare, string $firstCutoff, string $userId): self
     {
-        $active = User::query()->whereIn('id', self::activeUserIds($today, $minCategorisedShare))->pluck('id')->map(strval(...))->all();
+        $active = User::query()->whereKey($userId)->whereIn('id', self::activeUserIds($today, $minCategorisedShare, $userId))->pluck('id')->map(strval(...))->all();
         $withForecast = array_values(array_intersect($active, self::usersWithForecastData()));
         $withLaterBudgets = array_values(array_diff(array_intersect($active, self::usersWithBudgetsSince($firstCutoff)), $withForecast));
         $userIds = array_values(array_diff($active, $withForecast, $withLaterBudgets));
@@ -64,7 +68,7 @@ class BacktestCohort
     /**
      * @return list<string>
      */
-    private static function activeUserIds(string $today, float $minCategorisedShare): array
+    private static function activeUserIds(string $today, float $minCategorisedShare, string $userId): array
     {
         $historyStart = ForecastCalendar::monthStart($today, -self::HISTORY_MONTHS);
         $recentStart = ForecastCalendar::monthStart($today, -self::RECENT_MONTHS);
@@ -73,6 +77,7 @@ class BacktestCohort
 
         return Transaction::query()
             ->toBase()
+            ->where('user_id', $userId)
             ->where('transaction_date', '>=', $historyStart)
             ->where('transaction_date', '<', $end)
             ->groupBy('user_id')
