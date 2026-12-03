@@ -13,8 +13,9 @@ use App\Models\User;
  * tracks no label, so its limit is about that parent and nothing else. One
  * that mixes parents or follows labels is left out, and the parent falls back
  * to its median. Catch-all and archived budgets never count; several budgets
- * that fit the same parent add up. Amounts are the latest period's limit, in
- * the user's currency.
+ * that fit the same parent add up. Amounts are the latest period's regular
+ * limit, in the user's currency: the latest period is often one generated
+ * ahead, and a one-off amount set on it is about that month alone.
  */
 class ForecastBudgetTargets
 {
@@ -38,7 +39,7 @@ class ForecastBudgetTargets
 
         foreach ($budgets as $budget) {
             $parent = $this->soleParent($budget, $parents);
-            $limit = $budget->periods->first()?->allocated_amount;
+            $limit = $budget->periods->first()?->regularAllocatedAmount();
 
             if ($parent !== null && $limit !== null) {
                 $targets[$parent] = ($targets[$parent] ?? 0) + (int) $limit;
