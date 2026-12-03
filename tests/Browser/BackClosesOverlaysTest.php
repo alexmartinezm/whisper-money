@@ -9,16 +9,19 @@ use function Pest\Laravel\actingAs;
 /**
  * The browser's back (a phone's back gesture) closes what the Transactions
  * page opened on top of itself, innermost first, instead of leaving for the
- * page before it.
+ * page before it. The transaction dialog does it for everyone; the recurring
+ * charges panel only exists with its flag on.
  */
 beforeEach(function () {
     config(['subscriptions.enabled' => false]);
 
-    $user = User::factory()->onboarded()->paywallSeen()->create(['currency_code' => 'EUR']);
-    recurringChargesHistory($user);
-    Feature::for($user)->activate(RecurringChargesInTransactions::class);
+    $this->user = User::factory()->onboarded()->create([
+        'currency_code' => 'EUR',
+        'paywall_seen_at' => now(),
+    ]);
+    recurringChargesHistory($this->user);
 
-    actingAs($user);
+    actingAs($this->user);
 });
 
 /**
@@ -40,22 +43,27 @@ function goBack(mixed $page): mixed
 }
 
 /**
- * Tags the page's header button, so a back that remounted the page (Inertia
- * restoring it from history) shows as the tag being gone.
+ * Tags the page's header actions, which every user has, so a back that
+ * remounted the page (Inertia restoring it from history) shows as the tag
+ * being gone.
  */
 function tagPage(mixed $page): mixed
 {
-    $page->script("document.querySelector('[data-testid=\"recurring-charges-button\"]').dataset.tag = 'kept'");
+    $page->script("document.querySelector('[data-testid=\"transactions-header-actions\"]').dataset.tag = 'kept'");
 
     return $page;
 }
 
 function assertNotRemounted(mixed $page): mixed
 {
-    return $page->assertPresent('[data-testid="recurring-charges-button"][data-tag="kept"]');
+    return $page->assertPresent('[data-testid="transactions-header-actions"][data-tag="kept"]');
 }
 
 it('closes a recurring charge, then the panel, before leaving the page', function () {
+    // The detector reads the owner's today: the day the history was booked for.
+    $this->travelTo('2026-11-26 12:00:00');
+    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
+
     $page = transactionsFromDashboard(390, 844)
         ->click('[data-testid="recurring-charges-button"]')
         ->assertVisible('[data-test="recurring-charges-panel"]')
@@ -75,7 +83,7 @@ it('closes a recurring charge, then the panel, before leaving the page', functio
     goBack($page)->assertPathIs('/dashboard')->assertNoJavascriptErrors();
 });
 
-it('closes the transaction dialog before leaving the page', function () {
+it('closes the transaction dialog before leaving the page, with no flag on', function () {
     $page = transactionsFromDashboard(390, 844)
         ->click('MAPFRE HOGAR')
         ->assertVisible('[role="dialog"]');
