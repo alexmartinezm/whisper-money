@@ -212,7 +212,9 @@ class BudgetManagementService
     /**
      * The categories and labels the budget should end up tracking, plus whether
      * that is actually a change. A key the caller left out keeps what the budget
-     * already had, so editing labels alone does not clear its categories.
+     * already had, so editing labels alone does not clear its categories. A
+     * label the budget already tracks may stay once archived; a newly added
+     * archived one is refused, as on a new budget.
      *
      * @param  array<string, mixed>  $changes
      * @return array{0: Collection<int, Model>, 1: Collection<int, Model>, 2: bool}
@@ -231,6 +233,7 @@ class BudgetManagementService
 
         $categories = $this->ownedReferences(Category::class, $user, $space, $categoryIds, 'category_ids');
         $labels = $this->ownedReferences(Label::class, $user, $space, $labelIds, 'label_ids');
+        ArchivedLabelGuard::ensureAssignable($labels->modelKeys(), $existingLabelIds);
 
         if ($categories->isEmpty() && $labels->isEmpty()) {
             throw ValidationException::withMessages(['selection' => 'You must select at least one category or label.']);
