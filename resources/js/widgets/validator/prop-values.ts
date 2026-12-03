@@ -435,7 +435,7 @@ function checkChartKeyLiterals(
             context.report(
                 node,
                 'component-prop',
-                `\`${label}\` names a field charts never receive: a row field named like an element attribute (width, height, id, className…) is not passed to the chart. Give it another name in the rows, e.g. rows.map((row) => ({ ...row, rowWidth: row.width })) and ${prop}="rowWidth".`,
+                `\`${label}\` names a field charts never receive: "${node.text}" is the name of an element attribute, and a row field named like one (width, height, id, className, d, values…) is not passed to the chart, at any depth. Give it another name in the rows, e.g. rows.map((row) => ({ ...row, rowWidth: row.width })) and ${prop}="rowWidth".`,
             );
         }
 

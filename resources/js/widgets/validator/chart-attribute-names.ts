@@ -316,6 +316,15 @@ const RECHARTS_ATTRIBUTE_NAMES: ReadonlySet<string> = new Set([
     'angle',
 ]);
 
+/**
+ * Names Recharts gives the entries it builds from a row and reads back as
+ * its own work: a record never carries them.
+ */
+const RECHARTS_ENTRY_NAMES: ReadonlySet<string> = new Set([
+    'tooltipPayload',
+    'tooltipPosition',
+]);
+
 /** A paint value grammar (see allowlist.ts). */
 export type PaintValueRule = (value: unknown) => boolean;
 
@@ -363,12 +372,14 @@ export const ROW_DATA_NAMES: ReadonlySet<string> = new Set([
 
 /**
  * Whether Recharts would write a key of an object it spreads onto an element
- * as an attribute or a handler: a name it lists, a `data-` or `aria-` name,
- * an event name, or React's `children`.
+ * as an attribute or a handler, or keeps the name for its own entries: a
+ * name it lists, a `data-` or `aria-` name, an event name, React's
+ * `children`, or one of RECHARTS_ENTRY_NAMES.
  */
 export function isChartAttributeName(key: string): boolean {
     return (
         RECHARTS_ATTRIBUTE_NAMES.has(key) ||
+        RECHARTS_ENTRY_NAMES.has(key) ||
         /^(?:data-|aria-|on[A-Z])/.test(key) ||
         key === 'dangerouslySetInnerHTML' ||
         key === 'children'

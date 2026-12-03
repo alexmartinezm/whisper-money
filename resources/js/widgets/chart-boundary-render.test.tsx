@@ -350,7 +350,7 @@ function expectOnlyCopiesReceived(): void {
 
 /** The compiled-code prelude of the raw widgets below. */
 const PRELUDE =
-    'import{jsx as j}from"react/jsx-runtime";import{BarChart,Bar,Cell,XAxis,YAxis,Tooltip,Legend,PieChart,Pie,LineChart,Line}from"recharts";const p=globalThis.__chartProbe;const rows=[{name:"Ene",v:10},{name:"Feb",v:20}];const seen=(...a)=>{p.args(a);return "t"};';
+    'import{jsx as j}from"react/jsx-runtime";import{BarChart,Bar,Cell,XAxis,YAxis,Tooltip,Legend,PieChart,Pie,LineChart,Line,AreaChart,Area}from"recharts";const p=globalThis.__chartProbe;const rows=[{name:"Ene",v:10},{name:"Feb",v:20}];const seen=(...a)=>{p.args(a);return "t"};';
 
 async function drawRaw(body: string) {
     const Widget = await loadWidgetModule(`${PRELUDE}${body}`);
@@ -622,24 +622,35 @@ function attributesWithMarker(container: HTMLElement): string[] {
     );
 }
 
+/** A Pie chart with `data`: the source of a list of rows. */
+const PIE_WITH_DATA = (data: string): string =>
+    `j(PieChart,{width:400,height:300,children:[j(Pie,{data:${data},dataKey:"v",nameKey:"name",isAnimationActive:false},"p"),j(Tooltip,{},"t"),j(Legend,{},"l")]})`;
+
 /**
- * A Bar chart, a Pie chart with `data`, and a Pie drawn from its cells
- * alone, each from `data`: the source of a list of rows (for the cells, each
- * row is the props of one Cell, sized by its `strokeWidth`).
+ * A Bar, a Line and an Area chart, a Pie chart with `data`, and a Pie drawn
+ * from its cells alone, each from `data`: the source of a list of rows (for
+ * the cells, each row is the props of one Cell, sized by its `strokeWidth`).
  */
 const ROW_CHARTS: [string, (data: string) => string, string][] = [
+    [
+        'Line',
+        (data) =>
+            `j(LineChart,{width:400,height:300,data:${data},children:[j(XAxis,{dataKey:"name"},"x"),j(Line,{dataKey:"v",isAnimationActive:false},"s"),j(Tooltip,{},"t"),j(Legend,{},"l")]})`,
+        '.recharts-line-curve',
+    ],
+    [
+        'Area',
+        (data) =>
+            `j(AreaChart,{width:400,height:300,data:${data},children:[j(XAxis,{dataKey:"name"},"x"),j(Area,{dataKey:"v",isAnimationActive:false},"s"),j(Tooltip,{},"t"),j(Legend,{},"l")]})`,
+        '.recharts-area-area',
+    ],
     [
         'Bar',
         (data) =>
             `j(BarChart,{width:400,height:300,data:${data},children:[j(XAxis,{dataKey:"name"},"x"),j(Bar,{dataKey:"v",isAnimationActive:false},"b"),j(Tooltip,{},"t"),j(Legend,{},"l")]})`,
         '.recharts-bar-rectangle path',
     ],
-    [
-        'Pie',
-        (data) =>
-            `j(PieChart,{width:400,height:300,children:[j(Pie,{data:${data},dataKey:"v",nameKey:"name",isAnimationActive:false},"p"),j(Tooltip,{},"t"),j(Legend,{},"l")]})`,
-        '.recharts-pie-sector path',
-    ],
+    ['Pie', PIE_WITH_DATA, '.recharts-pie-sector path'],
     [
         'Pie with cells only',
         (data) =>
@@ -749,7 +760,7 @@ describe('row fields', () => {
             })),
         );
         const { container } = await drawRaw(
-            `export default function W(){return ${ROW_CHARTS[1][1](data)}}`,
+            `export default function W(){return ${PIE_WITH_DATA(data)}}`,
         );
 
         expect(

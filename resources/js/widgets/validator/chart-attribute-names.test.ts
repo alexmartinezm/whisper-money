@@ -91,6 +91,21 @@ describe('chart attribute names', () => {
         expect(others.every(isFieldLeftOutOfCharts)).toBe(true);
     });
 
+    it('leaves out of a record the names Recharts keeps for its own entries', () => {
+        const entry = [{ dataKey: 'total', name: 'a', value: 1 }];
+
+        expect(
+            cleanRow({
+                total: 1,
+                tooltipPayload: entry,
+                tooltipPosition: { x: 1, y: 2 },
+                nested: { tooltipPayload: entry, note: 'a' },
+            }),
+        ).toEqual({ total: 1, nested: { note: 'a' } });
+        expect(isFieldLeftOutOfCharts('tooltipPayload')).toBe(true);
+        expect(isFieldLeftOutOfCharts('tooltipPosition')).toBe(true);
+    });
+
     it('keeps paint names with paint values and data names with plain values', () => {
         expect(
             cleanRow({
