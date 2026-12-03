@@ -20,7 +20,7 @@ import {
     withEstimateAmounts,
     withEstimateDeltas,
 } from '@/lib/forecast/edits';
-import { monthWithYear } from '@/lib/forecast/format';
+import { accountLabel, monthWithYear } from '@/lib/forecast/format';
 import { type ForecastGroup } from '@/types/forecast';
 import { __ } from '@/utils/i18n';
 import { useState } from 'react';
@@ -88,7 +88,7 @@ export function ForecastEstimateSheet({
         <ForecastSheet
             open
             onOpenChange={(open) => !open && onClose()}
-            eyebrow={`${__('Estimated')} · ${forecast.account.name}`}
+            eyebrow={`${__('Estimated')} · ${accountLabel(forecast.account.name)}`}
             title={`${__('Estimated rest of :group', { group: groupName })} · ${monthLabel}`}
             testId="forecast-estimate-sheet"
             footer={

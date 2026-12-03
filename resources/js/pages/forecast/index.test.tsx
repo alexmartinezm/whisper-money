@@ -664,6 +664,38 @@ describe('editing the forecast', () => {
         });
     });
 
+    it('names an account still encrypted on the device with the fallback label when planning a transfer (sync adaptation)', () => {
+        visit.mockClear();
+        const transfer = {
+            fromAccountId: 'savings',
+            amount: 60000,
+            date: '2027-04-01',
+            month: '2027-04',
+        };
+        const data = editable();
+        renderPage(
+            {
+                ...data,
+                accounts: data.accounts.map((account) =>
+                    account.id === 'savings'
+                        ? { ...account, name: '' }
+                        : account,
+                ),
+                alert: { ...data.alert, transfer },
+            },
+            editingInput(),
+        );
+
+        fireEvent.click(
+            screen.getByRole('button', {
+                name: 'Plan a transfer of €600 from Encrypted account',
+            }),
+        );
+
+        const add = sheet('forecast-add-sheet');
+        expect(add).toHaveTextContent('Encrypted account ·');
+    });
+
     it('only opens the months that can still change', () => {
         renderPage(editable(), editingInput());
 

@@ -154,4 +154,16 @@ class ForecastItem extends Model
     {
         return $this->destination_account_id !== null || $this->destination_external;
     }
+
+    /**
+     * The name as the page shows it. A line confirmed from charges whose
+     * description is still encrypted on the device has no readable name
+     * (sync adaptation: `DescriptionFingerprint` reads such a description as
+     * absent, and the stored name stays empty rather than ciphertext), so it
+     * reads with a label instead.
+     */
+    public function displayName(): string
+    {
+        return $this->name !== '' ? $this->name : __('Unnamed line');
+    }
 }

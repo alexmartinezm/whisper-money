@@ -21,6 +21,7 @@ import {
 import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
 import {
+    accountLabel,
     isShort,
     monthColumnLabel,
     monthLongName,
@@ -264,11 +265,11 @@ function AddLineButton({ row }: { row: Extract<PlanRow, { type: 'add' }> }) {
 
 function useAccountName(accountId: string): string {
     const forecast = useContext(ForecastTableContext);
-
-    return (
-        forecast?.accounts.find((account) => account.id === accountId)?.name ??
-        ''
+    const account = forecast?.accounts.find(
+        (candidate) => candidate.id === accountId,
     );
+
+    return account === undefined ? '' : accountLabel(account.name);
 }
 
 function SuggestionHeader({

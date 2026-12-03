@@ -41,6 +41,7 @@ import {
     withLine,
 } from '@/lib/forecast/edits';
 import {
+    accountLabel,
     dayOf,
     lineKindLabel,
     monthLongName,
@@ -322,7 +323,7 @@ export function ForecastLineSheet({
         <ForecastSheet
             open
             onOpenChange={(open) => !open && onClose()}
-            eyebrow={`${lineKindLabel(line.kind)} · ${forecast.account.name}`}
+            eyebrow={`${lineKindLabel(line.kind)} · ${accountLabel(forecast.account.name)}`}
             title={`${line.name} · ${monthLabel}`}
             testId="forecast-line-sheet"
             footer={

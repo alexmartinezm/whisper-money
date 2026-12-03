@@ -634,3 +634,62 @@ describe('what the page gives the edit sheets', function () {
         expect(array_column($input['accounts'], 'id'))->toBe([$this->savings->id, $this->checking->id]);
     });
 });
+
+describe('data encrypted on the device (sync adaptation)', function () {
+    it('turns a spike with an encrypted description into a line that never holds or shows the ciphertext', function () {
+        $cipher = 'U2FsdGVkX1+cipherTaller==';
+        $spike = forecastCharge($this->checking, '2026-11-10', -90000, $cipher, attributes: ['description_iv' => 'iv-taller', 'creditor_name' => null]);
+
+        $this->actingAs($this->user)->post(route('forecast.spikes.store', $spike), ['answer' => 'repeats'])->assertSessionHasNoErrors();
+
+        $line = ForecastItem::query()->whereKeyNot($this->rent->id)->sole();
+
+        expect($line->name)->toBe('')
+            ->and($line->match_rules_json)->toBeNull()
+            ->and($line->fingerprint)->toBeNull()
+            ->and(json_encode($line->getAttributes()))->not->toContain('cipherTaller');
+
+        $this->user->update(['locale' => 'en']);
+        $props = $this->actingAs($this->user)->get($this->from)->viewData('page')['props'];
+        $row = collect($props['forecast']['plan']['expenses'])->flatMap(fn (array $group): array => $group['items'])->firstWhere('id', $line->id);
+
+        expect($row['name'])->toBe('Unnamed line')
+            ->and($row['matchText'])->toBeNull()
+            ->and(json_encode([$props['forecast'], $props['projectionInput']]))->not->toContain('cipherTaller');
+    });
+
+    it('names a line without a readable name in the warning\'s causes with the same label', function () {
+        editingLine($this->user, $this->checking, 'Salary', 300000, '2026-01-01');
+        $insurance = editingLine($this->user, $this->checking, '', -705000, '2027-04-03', ForecastFrequency::Yearly);
+        $this->user->update(['locale' => 'en']);
+
+        $forecast = $this->actingAs($this->user)->get($this->from)->viewData('page')['props']['forecast'];
+
+        expect($forecast['alert']['month'])->toBe('2027-04')
+            ->and($forecast['alert']['causes'])->toBe([['name' => 'Unnamed line', 'amount' => 705000]])
+            ->and($insurance->fresh()->name)->toBe('');
+    });
+
+    it('stores a transfer to an account with an encrypted name under its own name, never the account\'s', function () {
+        $this->savings->update(['name' => 'U2FsdGVkX1+cipherSavings==', 'name_iv' => 'iv-savings', 'encrypted' => true]);
+
+        $this->actingAs($this->user)->post(route('forecast.items.store'), [
+            'type' => 'transfer',
+            'account_id' => $this->checking->id,
+            'destination_account_id' => $this->savings->id,
+            'amount' => 50000,
+            'date' => '2026-12-01',
+            'frequency' => 'once',
+        ])->assertSessionHasNoErrors();
+
+        $line = ForecastItem::query()->whereNotNull('destination_account_id')->sole();
+        $props = $this->actingAs($this->user)->get($this->from)->viewData('page')['props'];
+        $row = collect($props['forecast']['plan']['transfers'])->firstWhere('id', $line->id);
+
+        expect($line->name)->toBe('Transfer')
+            ->and($line->match_rules_json)->toBeNull()
+            ->and($row['counterpartyName'])->toBeNull()
+            ->and(collect($props['forecast']['accounts'])->firstWhere('id', $this->savings->id)['name'])->toBe('')
+            ->and(json_encode([$props['forecast'], $props['projectionInput']]))->not->toContain('cipherSavings');
+    });
+});

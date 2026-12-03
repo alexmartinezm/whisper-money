@@ -25,7 +25,7 @@ import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
 import { horizonEnd, monthKey } from '@/lib/forecast/calendar';
 import { alertThreshold, withLine } from '@/lib/forecast/edits';
-import { monthLongName } from '@/lib/forecast/format';
+import { accountLabel, monthLongName } from '@/lib/forecast/format';
 import { projectForecast } from '@/lib/forecast/project';
 import {
     type ExpandableForecastItem,
@@ -169,7 +169,7 @@ function beforeAfterRows(
         if (old && next) {
             rows.push({
                 label: __(':account · min.', {
-                    account: byId.get(id)?.name ?? '',
+                    account: accountLabel(byId.get(id)?.name ?? ''),
                 }),
                 before: old.min,
                 after: next.min,
@@ -192,7 +192,9 @@ function beforeAfterRows(
         if (old && next) {
             rows.push({
                 label: __(':account · close', {
-                    account: byId.get(draft.accountId)?.name ?? '',
+                    account: accountLabel(
+                        byId.get(draft.accountId)?.name ?? '',
+                    ),
                 }),
                 before: old.close,
                 after: next.close,
@@ -300,22 +302,22 @@ export function ForecastAddSheet({
 
         return projected
             ? __(':account · :amount planned in :month', {
-                  account: account.name,
+                  account: accountLabel(account.name),
                   amount: format(projected.close, account.currencyCode),
                   month: monthName,
               })
-            : account.name;
+            : accountLabel(account.name);
     };
     const destinationLabel = (account: ForecastAccountTab) => {
         const projected = monthOf(before, account.id, month);
 
         return projected
             ? __(':account · :amount min. in :month', {
-                  account: account.name,
+                  account: accountLabel(account.name),
                   amount: format(projected.min, account.currencyCode),
                   month: monthName,
               })
-            : account.name;
+            : accountLabel(account.name);
     };
     const categoryChoices = categories.filter((category) =>
         draft.type === 'income'
@@ -470,7 +472,7 @@ export function ForecastAddSheet({
                                 value={draft.accountId}
                                 onChange={(accountId) => change({ accountId })}
                                 accounts={accounts}
-                                label={(account) => account.name}
+                                label={(account) => accountLabel(account.name)}
                             />
                         </Field>
                         <Field

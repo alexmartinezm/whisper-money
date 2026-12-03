@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useForecastSave } from '@/hooks/use-forecast-save';
 import { alertThreshold, withAccountSettings } from '@/lib/forecast/edits';
+import { accountLabel } from '@/lib/forecast/format';
 import { __ } from '@/utils/i18n';
 import { useState } from 'react';
 
@@ -68,7 +69,7 @@ export function ForecastAccountSheet({
             open
             onOpenChange={(open) => !open && onClose()}
             eyebrow={__('Forecast settings')}
-            title={account.name}
+            title={accountLabel(account.name)}
             testId="forecast-account-sheet"
             footer={
                 <div className="ml-auto flex gap-2">

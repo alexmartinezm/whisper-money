@@ -128,7 +128,7 @@ function PlanTransferButton({ forecast }: { forecast: ForecastData }) {
                 amount: formatAmount(transfer.amount, forecast.currencyCode, {
                     fractionDigits: 0,
                 }),
-                account: from.name,
+                account: accountLabel(from.name),
             })}
         </Button>
     );

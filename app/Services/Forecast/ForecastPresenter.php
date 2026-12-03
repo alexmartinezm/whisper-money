@@ -197,7 +197,7 @@ class ForecastPresenter
                 && $items->get($occurrence->itemId)?->frequency !== ForecastFrequency::Monthly)
             ->sortBy('amount')
             ->take(2)
-            ->map(fn (Occurrence $occurrence): array => ['name' => (string) $items->get($occurrence->itemId)?->name, 'amount' => -$occurrence->amount])
+            ->map(fn (Occurrence $occurrence): array => ['name' => (string) $items->get($occurrence->itemId)?->displayName(), 'amount' => -$occurrence->amount])
             ->values()
             ->all();
     }

@@ -3129,5 +3129,6 @@
     "Your :name is now :amount. Update from :month?": "Ton :name est maintenant de :amount. Mettre à jour à partir de :month ?",
     "change": "modifier",
     "e.g. Car insurance": "ex. Assurance auto",
-    "✓ matched": "✓ associé"
+    "✓ matched": "✓ associé",
+    "Unnamed line": "Ligne sans nom"
 }

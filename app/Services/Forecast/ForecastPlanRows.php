@@ -312,7 +312,7 @@ class ForecastPlanRows
 
         return [
             'id' => $item->id,
-            'name' => $item->name,
+            'name' => $item->displayName(),
             'kind' => $isTransfer ? 'transfer' : $item->frequency->value,
             'source' => $item->source->value,
             'anchorDate' => $item->anchor_date->toDateString(),
