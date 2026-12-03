@@ -3,7 +3,7 @@ import { maskDigits } from '@/utils/currency';
 import { type ReactNode } from 'react';
 import { Tooltip } from 'recharts';
 import { callWithCopies, type WidgetFunction } from '../chart-boundary';
-import { hasExternalUrl } from '../validator/allowlist';
+import { isPaintColor } from '../validator/allowlist';
 import { useWidgetEnv } from './context';
 import { ownDataValue, primitiveText, REFUSED } from './widget-input';
 
@@ -43,11 +43,12 @@ function formatWith(formatter: unknown, ...values: unknown[]): string {
     );
 }
 
-/** A series color, unless it would load something. */
-function safeColor(color: unknown): string | undefined {
-    return typeof color === 'string' && !hasExternalUrl(color)
-        ? color
-        : undefined;
+/**
+ * A series color, when it is one a paint takes (isPaintColor); exported for
+ * tests.
+ */
+export function safeColor(color: unknown): string | undefined {
+    return typeof color === 'string' && isPaintColor(color) ? color : undefined;
 }
 
 /** The tooltip box; exported for tests, widgets get `<ChartTooltip>`. */

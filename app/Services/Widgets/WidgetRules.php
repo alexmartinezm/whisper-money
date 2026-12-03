@@ -19,7 +19,8 @@ final class WidgetRules
     /**
      * 1: the rules widgets were first saved under. 2: fork hardening.
      * 3: wm.open, RegExp, state, interactive primitives, lazy data.
-     * 4: chart keys and ids are plain names.
+     * 4: chart keys and ids are plain names; chart colors follow the paint
+     * grammar; rows keep only paint and data names of element attributes.
      */
     public const int VERSION = 4;
 

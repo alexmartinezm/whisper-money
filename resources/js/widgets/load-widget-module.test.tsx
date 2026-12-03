@@ -185,6 +185,23 @@ describe('loadWidgetModule', () => {
         expect(screen.getByTestId('b')).toHaveAttribute('fill', 'url(#grad)');
     });
 
+    it('keeps a fill or stroke only when it is a color a paint takes, or a number', async () => {
+        const Widget = await loadWidgetModule(
+            'import{jsx as j}from"react/jsx-runtime";export default function W(){return j("svg",{children:[j("rect",{"data-testid":"a",fill:\'image-set("https://evil.test/a.png" 1x)\',stroke:"RGB(0, 0, 0)"},"a"),j("rect",{"data-testid":"b",fill:"u\\\\72l(https://evil.test/b)",stroke:"var(--x, src(\\"https://evil.test/c\\"))"},"b"),j("rect",{"data-testid":"c",fill:"rgb(34 197 94 / 50%)",stroke:2},"c")]})}',
+        );
+
+        render(<Widget />);
+
+        const paint = (id: string) =>
+            ['fill', 'stroke'].map((name) =>
+                screen.getByTestId(id).getAttribute(name),
+            );
+
+        expect(paint('a')).toEqual([null, null]);
+        expect(paint('b')).toEqual([null, null]);
+        expect(paint('c')).toEqual(['rgb(34 197 94 / 50%)', '2']);
+    });
+
     /**
      * Rows reach Recharts after `.map()`, where the validator cannot see what
      * they hold, and Recharts spreads them onto the SVG it draws, `on*` keys

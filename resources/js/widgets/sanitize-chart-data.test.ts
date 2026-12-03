@@ -202,6 +202,46 @@ describe('sanitizeChartData', () => {
         ).toEqual([{ list: [undefined] }]);
     });
 
+    it('keeps a field named like an element attribute only as paint or plain data, at every depth', () => {
+        const when = new Date(5);
+        const fields = {
+            className: 'a',
+            id: 1,
+            mask: 'image-set("https://evil.test/a.png" 1x)',
+            cursor: 'image-set("https://evil.test/b.png" 1x), auto',
+            filter: 'none',
+            width: 10,
+            tabIndex: 0,
+            role: 'img',
+            'data-x': 'a',
+            'aria-label': 'a',
+            fill: 'image-set("https://evil.test/c.png" 1x)',
+            stroke: 'RGB(0, 0, 0)',
+            strokeWidth: '2em',
+            strokeDasharray: 'url(#a)',
+            opacity: true,
+            name: 'Casa',
+            x: [1],
+            y: { a: 1 },
+            from: when,
+            key: 'k',
+            total: { width: 1, id: 2, v: 3 },
+        };
+        const clean = sanitizeChartData([fields]) as [Record<string, unknown>];
+
+        expect(clean).toEqual([
+            { name: 'Casa', from: when, key: 'k', total: { v: 3 } },
+        ]);
+        expect(cleanCopy({ nested: [fields] })).toEqual({ nested: clean });
+    });
+
+    it('keeps text with a backslash and a parenthesis, as data and as a name', () => {
+        const row = { name: 'C:\\docs (1)', label: 'Total \\ (EUR)', v: 1 };
+
+        expect(sanitizeChartData([row])).toEqual([row]);
+        expect(cleanCopy(row)).toEqual(row);
+    });
+
     it('freezes the dates it copies', () => {
         const [row] = sanitizeChartData([{ when: new Date(0) }]) as [
             { when: Date },

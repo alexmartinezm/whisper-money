@@ -219,6 +219,45 @@ describe('listed props', () => {
         expect(propsReaching('Bar', { fill: { toString: leak } })).toEqual({});
     });
 
+    it.each([
+        ['Bar', 'fill'],
+        ['Line', 'stroke'],
+        ['Pie', 'stroke'],
+        ['CartesianGrid', 'stroke'],
+        ['ReferenceLine', 'stroke'],
+    ])(
+        'takes for %s %s only a color a paint takes, or a number',
+        (name, prop) => {
+            const refused = [
+                'image-set("https://evil.test/a.png" 1x)',
+                'u\\72l(https://evil.test/a.svg#m)',
+                'RGB(0, 0, 0)',
+                'var(--x, src("https://evil.test/a.svg#m"))',
+            ];
+
+            for (const color of refused) {
+                expect(propsReaching(name, { [prop]: color })).toEqual({});
+            }
+
+            for (const color of [
+                'var(--color-chart-1)',
+                '#fff',
+                'url(#g)',
+                7,
+            ]) {
+                expect(propsReaching(name, { [prop]: color })).toEqual({
+                    [prop]: color,
+                });
+            }
+
+            expect(
+                propsReaching('XAxis', {
+                    tick: { fill: refused[0], fontSize: 'C:\\docs (1)' },
+                }).tick,
+            ).toEqual({ fontSize: 'C:\\docs (1)' });
+        },
+    );
+
     it('copies a style with only its listed keys and values that load nothing', () => {
         const style = propsReaching('Tooltip', {
             contentStyle: {

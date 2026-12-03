@@ -7,7 +7,7 @@ import { widgetSdkModule } from '../runtime/widget-runtime';
 import { insideTrustedClick } from '../testing/trusted-events';
 import { FORBIDDEN_PROPERTY_NAMES } from '../validator/allowlist';
 import { SDK_COMPONENTS, SDK_VALUES } from '../validator/sdk-spec';
-import { ChartTooltipContent } from './chart-tooltip';
+import { ChartTooltipContent, safeColor } from './chart-tooltip';
 import { type WidgetEnv, WidgetSdkProvider } from './context';
 import { csvFilename, parseCsv, sanitizeCsvCell } from './download';
 import {
@@ -315,6 +315,42 @@ describe('<ChartTooltip> content', () => {
         expect(container.textContent).toContain('€1,234.56');
         expect(container.innerHTML).not.toContain('evil.test');
         expect(container.innerHTML).toContain('var(--color-chart-1)');
+    });
+
+    it('draws a series color only when it is one a paint takes', () => {
+        const { container } = renderInWidget(
+            <ChartTooltipContent
+                active
+                payload={[
+                    {
+                        name: 'A',
+                        value: 1,
+                        color: 'image-set("https://evil.test/a.png" 1x)',
+                    },
+                    {
+                        name: 'B',
+                        value: 2,
+                        color: 'u\\72l(https://evil.test/b)',
+                    },
+                    { name: 'C', value: 3, color: 'var(--color-chart-2)' },
+                ]}
+            />,
+        );
+
+        expect(container.textContent).toContain('A');
+        expect(container.innerHTML).not.toContain('evil.test');
+        expect(container.innerHTML).toContain('var(--color-chart-2)');
+
+        for (const color of [
+            'image-set("https://evil.test/a.png" 1x)',
+            'u\\72l(https://evil.test/b)',
+            'RGB(0, 0, 0)',
+            7,
+        ]) {
+            expect(safeColor(color)).toBeUndefined();
+        }
+
+        expect(safeColor('rgb(34 197 94 / 50%)')).toBe('rgb(34 197 94 / 50%)');
     });
 
     it('masks values in privacy mode', () => {

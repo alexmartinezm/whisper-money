@@ -407,16 +407,69 @@ const LOCAL_URL_REFERENCE = /^url\(#[A-Za-z][\w-]*\)$/;
 
 /**
  * Whether a string holds a `url()` other than `url(#id)`, which could load an
- * external resource. The validator applies it to literals and the widget JSX
- * runtime to `fill`/`stroke` values that come from data.
- *
- * Paint and style text holds no CSS escape: a string with both a backslash
- * and an opening parenthesis counts as holding an external `url()`.
+ * external resource. Text a chart takes as data, style values and the parts
+ * of a color expression the validator reads go through it; a color itself
+ * follows isPaintColor.
  */
 export function hasExternalUrl(text: string): boolean {
-    if (/\\/.test(text) && /\(/.test(text)) {
-        return true;
-    }
-
     return /url\s*\(/i.test(text) && !LOCAL_URL_REFERENCE.test(text);
+}
+
+/** A number in a color function, with an optional unit. */
+const COLOR_NUMBER = String.raw`[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:%|deg|turn|rad|grad)?`;
+
+/** `var(--name)`: a custom property of the page's theme. */
+const CUSTOM_PROPERTY = String.raw`var\(--[\w-]+\)`;
+
+/** One argument of a color function, and a run of them. */
+const COLOR_ARGUMENT = `(?:${COLOR_NUMBER}|none|${CUSTOM_PROPERTY})`;
+const COLOR_ARGUMENTS = `${COLOR_ARGUMENT}(?:(?: *, *| +)${COLOR_ARGUMENT})*`;
+
+/**
+ * A color without a custom property around it: a name, a hex code, or
+ * `rgb()`, `rgba()`, `hsl()`, `hsla()` or `oklch()` of numbers, with at most
+ * one `/` before the alpha.
+ */
+const PLAIN_COLOR = String.raw`(?:[A-Za-z]+|#[0-9A-Fa-f]{3,8}|(?:rgba?|hsla?|oklch)\( *${COLOR_ARGUMENTS}(?: *\/ *${COLOR_ARGUMENTS})? *\))`;
+
+const PAINT_COLOR = new RegExp(
+    String.raw`^(?:${PLAIN_COLOR}|${CUSTOM_PROPERTY}|var\(--[\w-]+, ?${PLAIN_COLOR}\))$`,
+);
+
+/**
+ * Whether a text is a color a paint takes, as a whole: a name (`red`,
+ * `currentColor`, `none`), `#` and 3 to 8 hex digits, `rgb()`, `rgba()`,
+ * `hsl()`, `hsla()` or `oklch()` (lower case) of numbers, units, `none` and
+ * `var(--name)`, a theme color `var(--name)` with an optional fallback that
+ * is one of those colors, or `url(#id)`, a gradient declared in the widget.
+ */
+export function isPaintColor(text: string): boolean {
+    return PAINT_COLOR.test(text) || LOCAL_URL_REFERENCE.test(text);
+}
+
+/** Taken when the module loads, before any widget runs. */
+const isFiniteNumber = Number.isFinite;
+
+/** A paint number as text: digits, an optional decimal part, `%` or `px`. */
+const PAINT_NUMBER = String.raw`\d+(?:\.\d+)?(?:%|px)?`;
+
+const PAINT_NUMBER_TEXT = new RegExp(`^${PAINT_NUMBER}$`);
+
+const DASH_LIST_TEXT = new RegExp(`^${PAINT_NUMBER}(?:[ ,]+${PAINT_NUMBER})*$`);
+
+/** Whether a value is a paint number: a finite number, or its text. */
+export function isPaintNumber(value: unknown): boolean {
+    return typeof value === 'string'
+        ? PAINT_NUMBER_TEXT.test(value)
+        : isFiniteNumber(value);
+}
+
+/**
+ * Whether a value is a dash list: a finite number, `none`, or paint numbers
+ * separated by spaces or commas (`4 2`, `4, 2`).
+ */
+export function isDashList(value: unknown): boolean {
+    return typeof value === 'string'
+        ? value === 'none' || DASH_LIST_TEXT.test(value)
+        : isFiniteNumber(value);
 }

@@ -19,7 +19,11 @@ import {
     readList,
     REFUSED,
 } from './sdk/widget-input';
-import { hasExternalUrl, STYLE_PROPERTIES } from './validator/allowlist';
+import {
+    hasExternalUrl,
+    isPaintColor,
+    STYLE_PROPERTIES,
+} from './validator/allowlist';
 import {
     isNameEveryObjectHas,
     isPlainChartKey,
@@ -127,7 +131,7 @@ const KIND_READERS: Readonly<Partial<Record<PropKind, Reader<unknown>>>> = {
     value: readValue,
     boolean: (value) => (typeof value === 'boolean' ? value : REFUSED),
     text: (value) => textOf(value) ?? REFUSED,
-    color: readPaint,
+    color: readColor,
     className: (value) => (typeof value === 'string' ? value : REFUSED),
     style: readStyle,
     tick: readTick,
@@ -494,18 +498,37 @@ function readName(value: unknown): unknown {
     return typeof value === 'number' && isFiniteNumber(value) ? value : REFUSED;
 }
 
-/** A color, or a style value: a number, or text that loads nothing. */
-function readPaint(value: unknown): unknown {
+/** A number, or text `accepts` takes. */
+function readNumberOrText(
+    value: unknown,
+    accepts: (text: string) => boolean,
+): unknown {
     if (typeof value === 'string') {
-        return hasExternalUrl(value) ? REFUSED : value;
+        return accepts(value) ? value : REFUSED;
     }
 
     return typeof value === 'number' ? value : REFUSED;
 }
 
+/**
+ * A color: text a paint takes (isPaintColor), or a number, which draws as no
+ * color at all.
+ */
+function readColor(value: unknown): unknown {
+    return readNumberOrText(value, isPaintColor);
+}
+
+/**
+ * A style value: a number, or text that loads nothing. No property of
+ * STYLE_PROPERTIES takes an image.
+ */
+function readStyleValue(value: unknown): unknown {
+    return readNumberOrText(value, (text) => !hasExternalUrl(text));
+}
+
 function readStyle(value: unknown): unknown {
     return readKeyed(value, (key) =>
-        STYLE_PROPERTIES.has(key) ? readPaint : undefined,
+        STYLE_PROPERTIES.has(key) ? readStyleValue : undefined,
     );
 }
 

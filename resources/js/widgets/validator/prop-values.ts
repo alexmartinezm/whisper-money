@@ -1,11 +1,17 @@
 import ts from 'typescript';
-import { hasExternalUrl, SDK_MODULE, STYLE_PROPERTIES } from './allowlist';
+import {
+    hasExternalUrl,
+    isPaintColor,
+    SDK_MODULE,
+    STYLE_PROPERTIES,
+} from './allowlist';
 import {
     isBooleanLiteral,
     isNullishLiteral,
     objectEntryKey,
     unwrap,
 } from './ast-helpers';
+import { isFieldLeftOutOfCharts } from './chart-attribute-names';
 import { describeUnknownClass } from './class-names';
 import {
     INPUT_TYPES,
@@ -82,7 +88,7 @@ export function checkPropValue(
             checkInputType(context, label, value);
             break;
         case 'color':
-            checkNoExternalUrl(context, value);
+            checkColor(context, label, value);
             break;
         case 'boolean':
             checkBoolean(context, label, value);
@@ -108,6 +114,33 @@ export function checkPropValue(
 }
 
 /**
+ * A color written as one string literal is a color a paint takes
+ * (isPaintColor). Any other expression is drawn by the runtime, which holds
+ * the same rule; here its string parts only hold no `url()` but `url(#id)`.
+ */
+function checkColor(
+    context: ValidationContext,
+    label: string,
+    value: ts.Expression,
+): void {
+    const node = unwrap(value);
+
+    if (!ts.isStringLiteralLike(node)) {
+        checkNoExternalUrl(context, value);
+
+        return;
+    }
+
+    if (!isPaintColor(node.text)) {
+        context.report(
+            node,
+            'url',
+            `\`${label}\` is a color: a name (red, currentColor, none), a hex code (#22c55e), rgb(), hsl() or oklch() of numbers (rgb(34 197 94 / 50%)), a theme color (var(--color-chart-1), optionally var(--color-chart-1, #22c55e)) or url(#id) pointing at a gradient declared in the widget, written as it is.`,
+        );
+    }
+}
+
+/**
  * `url()` only ever appears as a literal `url(#id)` pointing at a gradient
  * declared in the widget; any other string literal with `url(` is reported.
  */
@@ -122,7 +155,7 @@ export function checkNoExternalUrl(
         context.report(
             node,
             'url',
-            '`url()` is only allowed as a literal reference to a gradient in the widget, e.g. fill="url(#barGradient)". Text holds no CSS escape: a string with a backslash has no parenthesis (write a pattern as a regex literal).',
+            '`url()` is only a literal reference to a gradient declared in the widget, e.g. fill="url(#barGradient)".',
         );
     }
 
@@ -371,9 +404,10 @@ function checkText(
 }
 
 /**
- * A chart key or id written as text is a plain name (isPlainChartKey). Only
- * literals are checked here, through conditions; the chart drops any other
- * text that is not one when it draws.
+ * A chart key or id written as text is a plain name (isPlainChartKey), and a
+ * chart key names a field rows keep (isFieldLeftOutOfCharts). Only literals
+ * are checked here, through conditions; the chart drops any other text that
+ * is not one when it draws.
  */
 function checkChartKeyLiterals(
     context: ValidationContext,
@@ -390,11 +424,23 @@ function checkChartKeyLiterals(
         return;
     }
 
-    if (!ts.isStringLiteralLike(node) || isPlainChartKey(node.text)) {
+    if (!ts.isStringLiteralLike(node)) {
         return;
     }
 
     const prop = label.split(' ')[0];
+
+    if (isPlainChartKey(node.text)) {
+        if (takesFunction && isFieldLeftOutOfCharts(node.text)) {
+            context.report(
+                node,
+                'component-prop',
+                `\`${label}\` names a field charts never receive: a row field named like an element attribute (width, height, id, className…) is not passed to the chart. Give it another name in the rows, e.g. rows.map((row) => ({ ...row, rowWidth: row.width })) and ${prop}="rowWidth".`,
+            );
+        }
+
+        return;
+    }
 
     context.report(
         node,

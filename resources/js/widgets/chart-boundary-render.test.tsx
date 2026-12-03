@@ -16,6 +16,14 @@ import * as widgetSdk from './sdk';
 import { WidgetSdkProvider, type WidgetSdkValue } from './sdk/context';
 import { compileWidget } from './testing/compile-widget';
 import {
+    rechartsAttributeNames,
+    rechartsEventNames,
+} from './testing/recharts-attribute-names';
+import {
+    ROW_DATA_NAMES,
+    ROW_PAINT_NAMES,
+} from './validator/chart-attribute-names';
+import {
     type PropKind,
     RECHARTS_COMPONENTS,
 } from './validator/component-props';
@@ -488,15 +496,15 @@ describe('dates', () => {
      */
     const DATED_WIDGET = `import{jsx as j,Fragment as F}from"react/jsx-runtime";import{LineChart,Line,XAxis,Tooltip,Legend,PieChart,Pie}from"recharts";import{ChartTooltip}from"@whisper-money/widget-sdk";
 const p=globalThis.__chartProbe;
-const rows=[{d:new Date(1000),v:1,nest:{at:[new Date(5000)]}},{d:new Date(2000),v:2,nest:{at:[new Date(6000)]}}];
+const rows=[{day:new Date(1000),v:1,nest:{at:[new Date(5000)]}},{day:new Date(2000),v:2,nest:{at:[new Date(6000)]}}];
 p.keep(rows);
 const shift=(x,depth)=>{if(x instanceof Date){x.setTime(x.getTime()+86400000);p.touched(x);return}if(x===null||typeof x!=="object"||depth>12)return;for(const k of Object.keys(x))shift(x[k],depth+1)};
 const m=(slot,answer)=>(...a)=>{const out=answer(...a);if(p.slot===slot)shift(a,0);return out};
 const text=(x)=>x instanceof Date?"T"+x.getTime():typeof x==="number"||typeof x==="string"?String(x):"-";
 export default function W(){return j(F,{children:[
-j(LineChart,{width:400,height:300,data:rows,children:[j(XAxis,{dataKey:"d",tickFormatter:m("tickFormatter",text)},"x"),j(Tooltip,{formatter:m("Tooltip formatter",text),labelFormatter:m("Tooltip labelFormatter",text)},"t"),j(Line,{dataKey:m("dataKey",(row)=>row.v),isAnimationActive:false},"s")]},"line"),
-j(PieChart,{width:400,height:300,children:[j(Pie,{data:rows,dataKey:"v",nameKey:m("nameKey",(row)=>row.d),isAnimationActive:false},"p"),j(Legend,{formatter:m("Legend formatter",text)},"l")]},"pie"),
-j(LineChart,{width:400,height:300,data:rows,children:[j(XAxis,{dataKey:"d",tickFormatter:text},"x"),j(ChartTooltip,{valueFormatter:m("ChartTooltip valueFormatter",text),labelFormatter:m("ChartTooltip labelFormatter",text)},"t"),j(Line,{dataKey:(row)=>row.d,isAnimationActive:false},"s")]},"dates")]})}`;
+j(LineChart,{width:400,height:300,data:rows,children:[j(XAxis,{dataKey:"day",tickFormatter:m("tickFormatter",text)},"x"),j(Tooltip,{formatter:m("Tooltip formatter",text),labelFormatter:m("Tooltip labelFormatter",text)},"t"),j(Line,{dataKey:m("dataKey",(row)=>row.v),isAnimationActive:false},"s")]},"line"),
+j(PieChart,{width:400,height:300,children:[j(Pie,{data:rows,dataKey:"v",nameKey:m("nameKey",(row)=>row.day),isAnimationActive:false},"p"),j(Legend,{formatter:m("Legend formatter",text)},"l")]},"pie"),
+j(LineChart,{width:400,height:300,data:rows,children:[j(XAxis,{dataKey:"day",tickFormatter:text},"x"),j(ChartTooltip,{valueFormatter:m("ChartTooltip valueFormatter",text),labelFormatter:m("ChartTooltip labelFormatter",text)},"t"),j(Line,{dataKey:(row)=>row.day,isAnimationActive:false},"s")]},"dates")]})}`;
 
     it.each([
         'dataKey',
@@ -603,6 +611,200 @@ describe('paint', () => {
         ).toHaveLength(4);
         expect(container.innerHTML).not.toContain('evil.test');
     });
+});
+
+/** Every attribute of the drawn chart whose value mentions evil.test. */
+function attributesWithMarker(container: HTMLElement): string[] {
+    return [...container.querySelectorAll('*')].flatMap((element) =>
+        [...element.attributes]
+            .filter((attribute) => attribute.value.includes('evil.test'))
+            .map((attribute) => `<${element.tagName}> ${attribute.name}`),
+    );
+}
+
+/**
+ * A Bar chart, a Pie chart with `data`, and a Pie drawn from its cells
+ * alone, each from `data`: the source of a list of rows (for the cells, each
+ * row is the props of one Cell, sized by its `strokeWidth`).
+ */
+const ROW_CHARTS: [string, (data: string) => string, string][] = [
+    [
+        'Bar',
+        (data) =>
+            `j(BarChart,{width:400,height:300,data:${data},children:[j(XAxis,{dataKey:"name"},"x"),j(Bar,{dataKey:"v",isAnimationActive:false},"b"),j(Tooltip,{},"t"),j(Legend,{},"l")]})`,
+        '.recharts-bar-rectangle path',
+    ],
+    [
+        'Pie',
+        (data) =>
+            `j(PieChart,{width:400,height:300,children:[j(Pie,{data:${data},dataKey:"v",nameKey:"name",isAnimationActive:false},"p"),j(Tooltip,{},"t"),j(Legend,{},"l")]})`,
+        '.recharts-pie-sector path',
+    ],
+    [
+        'Pie with cells only',
+        (data) =>
+            `j(PieChart,{width:400,height:300,children:[j(Pie,{dataKey:"strokeWidth",isAnimationActive:false,children:${data}.map((row,i)=>j(Cell,row,"c"+i))},"p"),j(Tooltip,{},"t"),j(Legend,{},"l")]})`,
+        '.recharts-pie-sector path',
+    ],
+];
+
+/** The rows of `fields` for ROW_CHARTS, as source. */
+function rowsWith(fields: Props): string {
+    return JSON.stringify(
+        ['Ene', 'Feb'].map((name, index) => ({
+            name,
+            v: index + 1,
+            strokeWidth: index + 1,
+            ...fields,
+        })),
+    );
+}
+
+async function drawRows(chart: (data: string) => string, fields: Props) {
+    return drawRaw(
+        `export default function W(){return ${chart(rowsWith(fields))}}`,
+    );
+}
+
+/** Paint text a row may hold that is not a paint value. */
+const NOT_PAINT = [
+    'image-set("https://evil.test/a.png" 1x)',
+    '-webkit-image-set("https://evil.test/b.png" 1x)',
+    'src("https://evil.test/c.svg#m")',
+    'u\\72l(https://evil.test/d.svg#m)',
+    '\\75 rl(https://evil.test/e.svg#m)',
+    'URL(https://evil.test/f.svg#m)',
+    'url( https://evil.test/g.svg#m)',
+    'url(/**/https://evil.test/h.svg#m)',
+    'url("https://evil.test/i.svg#m")',
+    'var(--color-chart-1, image-set("https://evil.test/j.png" 1x))',
+    'RGB(0 0 0) image-set("https://evil.test/k.png" 1x)',
+    'rgb(0 0 0 /* https://evil.test/l */)',
+    "'https://evil.test/m'",
+];
+
+describe('row fields', () => {
+    const ROW_PAINT = Object.keys(ROW_PAINT_NAMES);
+    const attributeFields = Object.fromEntries(
+        [
+            ...rechartsAttributeNames(),
+            ...rechartsEventNames(),
+            'data-x',
+            'aria-x',
+        ]
+            .filter(
+                (name) =>
+                    !ROW_PAINT.includes(name) && !ROW_DATA_NAMES.has(name),
+            )
+            .map((name) => [name, `image-set("https://evil.test/${name}" 1x)`]),
+    );
+
+    it.each(ROW_CHARTS)(
+        'a row field named like an element attribute never reaches <%s>',
+        async (_, chart, drawn) => {
+            const { container } = await drawRows(chart, attributeFields);
+
+            expect(container.querySelectorAll(drawn).length).toBeGreaterThan(0);
+            expect(attributesWithMarker(container)).toEqual([]);
+        },
+    );
+
+    it.each(ROW_CHARTS)(
+        'a row paints only with paint values: <%s>',
+        async (name, chart, drawn) => {
+            // A Cell takes its numbers as values and its colors as paint.
+            const fields =
+                name === 'Pie with cells only' ? ['fill', 'stroke'] : ROW_PAINT;
+
+            for (const text of NOT_PAINT) {
+                const { container, unmount } = await drawRows(
+                    chart,
+                    Object.fromEntries(fields.map((field) => [field, text])),
+                );
+
+                expect(
+                    container.querySelectorAll(drawn).length,
+                ).toBeGreaterThan(0);
+                expect(attributesWithMarker(container)).toEqual([]);
+                unmount();
+            }
+        },
+    );
+
+    it('a pie keeps the paint of its rows and the text of their names', async () => {
+        const fills = [
+            'var(--color-chart-1)',
+            '#ff0000',
+            'rgb(0 0 0 / 50%)',
+            'var(--color-chart-2, #fff)',
+            'url(#g)',
+        ];
+        const data = JSON.stringify(
+            fills.map((fill, index) => ({
+                name: `C:\\docs (${index})`,
+                v: index + 1,
+                x: 'a (1)',
+                y: 'b\\c',
+                fill,
+            })),
+        );
+        const { container } = await drawRaw(
+            `export default function W(){return ${ROW_CHARTS[1][1](data)}}`,
+        );
+
+        expect(
+            [...container.querySelectorAll('.recharts-pie-sector path')].map(
+                (path) => path.getAttribute('fill'),
+            ),
+        ).toEqual(fills);
+        expect(container.textContent).toContain('C:\\docs (4)');
+    });
+
+    it('text with a backslash and a parenthesis draws as it is, in ticks and legends', async () => {
+        const { container } = await drawRaw(
+            `const data=[{name:"C:\\\\docs (1)",v:1},{name:"plain (2)",v:2},{name:"back\\\\slash",v:3}];export default function W(){return j(BarChart,{width:400,height:300,data,children:[j(XAxis,{dataKey:"name",interval:0},"x"),j(Bar,{dataKey:"v",name:"Total \\\\ (EUR)",isAnimationActive:false},"b"),j(Legend,{},"l")]})}`,
+        );
+
+        expect(xTicks(container)).toEqual([
+            'C:\\docs (1)',
+            'plain (2)',
+            'back\\slash',
+        ]);
+        expect(
+            [...container.querySelectorAll('.recharts-legend-item-text')].map(
+                (item) => item.textContent,
+            ),
+        ).toEqual(['Total \\ (EUR)']);
+    });
+
+    it('a validated widget draws no row field named like an element attribute', async () => {
+        const Widget = await loadWidgetModule(
+            await compileWidget(`import { Bar, BarChart, Pie, PieChart, XAxis } from 'recharts';
+const rows = [
+    { name: 'a', v: 1, mask: 'image-set("https://evil.test/a.png" 1x)', cursor: 'image-set("https://evil.test/c.png" 1x), auto' },
+    { name: 'b', v: 2, mask: 'image-set("https://evil.test/b.png" 1x)', cursor: 'image-set("https://evil.test/d.png" 1x), auto' },
+];
+export default function W() {
+    return (
+        <div>
+            <BarChart width={400} height={300} data={rows}>
+                <XAxis dataKey="name" />
+                <Bar dataKey="v" isAnimationActive={false} />
+            </BarChart>
+            <PieChart width={400} height={300}>
+                <Pie data={rows} dataKey="v" nameKey="name" isAnimationActive={false} />
+            </PieChart>
+        </div>
+    );
+}`),
+        );
+        const { container } = draw(<Widget />);
+
+        expect(
+            container.querySelectorAll('.recharts-bar-rectangle'),
+        ).toHaveLength(2);
+        expect(attributesWithMarker(container)).toEqual([]);
+    }, 30_000);
 });
 
 describe('rows Recharts builds itself', () => {
