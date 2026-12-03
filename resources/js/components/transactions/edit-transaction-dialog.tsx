@@ -60,7 +60,7 @@ import {
 } from '@/types/account';
 import { type AutomationRule } from '@/types/automation-rule';
 import { type Category } from '@/types/category';
-import { type Label } from '@/types/label';
+import { isArchivedLabel, type Label } from '@/types/label';
 import { type DecryptedTransaction } from '@/types/transaction';
 import { formatCurrency } from '@/utils/currency';
 import { formatDate, todayDateString } from '@/utils/date';
@@ -85,7 +85,7 @@ import {
     Split,
     Trash2,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { toast } from 'sonner';
 
@@ -224,6 +224,10 @@ function formatSourceDate(date: string, locale: string): string {
     return formatted.charAt(0).toUpperCase() + formatted.slice(1);
 }
 
+function labelIdsOf(source: DecryptedTransaction): string[] {
+    return source.label_ids || source.labels?.map((l) => l.id) || [];
+}
+
 export function EditTransactionDialog({
     transaction,
     categories,
@@ -346,16 +350,25 @@ export function EditTransactionDialog({
             ? formatSourceDate(sourceDate, locale)
             : null;
 
+    // A duplicate is a new transaction, and an archived label can't be
+    // assigned anew, so the copy leaves those behind. An effect event, so new
+    // labels arriving don't re-run the effect below and reset the form.
+    const withoutArchivedLabels = useEffectEvent((labelIds: string[]) => {
+        const archivedIds = new Set(
+            labels.filter(isArchivedLabel).map((label) => label.id),
+        );
+
+        return labelIds.filter((id) => !archivedIds.has(id));
+    });
+
     useEffect(() => {
-        function fillFrom(source: DecryptedTransaction) {
+        function fillFrom(source: DecryptedTransaction, labelIds: string[]) {
             setDescription(source.decryptedDescription);
             setUnsignedAmount(Math.abs(source.amount));
             setTransactionType(source.amount > 0 ? 'income' : 'expense');
             setCurrencyCode(source.currency_code);
             setCategoryId(source.category_id || 'null');
-            setSelectedLabelIds(
-                source.label_ids || source.labels?.map((l) => l.id) || [],
-            );
+            setSelectedLabelIds(labelIds);
             setNotes(source.decryptedNotes || '');
             setShowNotes(!!source.decryptedNotes);
         }
@@ -363,7 +376,7 @@ export function EditTransactionDialog({
         if (mode === 'edit' && transaction) {
             setTransactionDate(transaction.transaction_date);
             setAccountId(transaction.account_id);
-            fillFrom(transaction);
+            fillFrom(transaction, labelIdsOf(transaction));
         } else if (mode === 'create' && open) {
             const today = todayDateString();
             setTransactionDate(today);
@@ -402,7 +415,10 @@ export function EditTransactionDialog({
             setSelectedLabelIds([]);
             setNotes('');
             if (duplicateFrom) {
-                fillFrom(duplicateFrom);
+                fillFrom(
+                    duplicateFrom,
+                    withoutArchivedLabels(labelIdsOf(duplicateFrom)),
+                );
             }
             isDuplicate.current = !!duplicateFrom;
             defaultCategoryId.current = duplicateFrom?.category_id || 'null';
