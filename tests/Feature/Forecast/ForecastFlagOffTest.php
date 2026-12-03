@@ -7,6 +7,7 @@ use App\Listeners\MatchTransactionToForecast;
 use App\Models\Account;
 use App\Models\ForecastAccountSetting;
 use App\Models\ForecastAlert;
+use App\Models\ForecastDismissal;
 use App\Models\ForecastEstimateAdjustment;
 use App\Models\ForecastExcludedTransaction;
 use App\Models\ForecastItem;
@@ -17,9 +18,11 @@ use App\Models\ForecastSnapshot;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\Forecast\ForecastAudience;
+use App\Services\Forecast\ForecastCalendar;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Events\CallQueuedListener;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
@@ -230,6 +233,34 @@ describe('forecast:refresh', function () {
     });
 });
 
+describe('the weekly count of new suggestions in forecast:refresh', function () {
+    it('counts nothing, caches nothing and resolves the flag for nobody without it, at the weekly hour', function () {
+        [$user, $account] = forecastFlagOffOwner();
+        // Without events the matching listener stays out of it, and nothing fills the space in: name it.
+        Transaction::withoutEvents(function () use ($account): void {
+            for ($month = 0; $month < 12; $month++) {
+                forecastCharge($account, ForecastCalendar::addMonths('2025-12-01', $month), -85000, 'ALQUILER PISO CENTRO', attributes: ['space_id' => $account->space_id]);
+            }
+        });
+        $key = "forecast:new-suggestions:{$user->id}:{$user->activeSpace()->id}";
+        // Monday 06:10 in Madrid: the run where the weekly steps go.
+        $this->travelTo('2026-11-30 05:10:00');
+
+        $this->artisan('forecast:refresh')
+            ->expectsOutputToContain('Refreshed the forecast of 0 users')
+            ->assertSuccessful();
+
+        expect(Cache::has($key))->toBeFalse()
+            ->and(forecastFlagRowsFor($user))->toBe(0);
+
+        // With the flag the same run counts and keeps the count: the case is not vacuous.
+        Feature::for($user)->activate(Forecast::class);
+        $this->artisan('forecast:refresh')->assertSuccessful();
+
+        expect(Cache::get($key))->toBe(1);
+    });
+});
+
 describe('the shared props', function () {
     it('share the flag as off and keep the import entry to Settings pages', function () {
         $user = User::factory()->create(['onboarded_at' => now()->subDays(3), 'locale' => 'en']);
@@ -307,6 +338,7 @@ describe('every forecast route', function () {
             'snapshots' => ForecastSnapshot::query()->count(),
             'matches' => ForecastMatch::query()->count(),
             'alerts' => ForecastAlert::query()->count(),
+            'dismissals' => ForecastDismissal::query()->count(),
         ];
     }
 
@@ -319,6 +351,7 @@ describe('every forecast route', function () {
             'forecast.items.drift',
             'forecast.items.store',
             'forecast.items.update',
+            'forecast.review.store',
             'forecast.spikes.store',
         ]);
 
@@ -336,6 +369,9 @@ describe('every forecast route', function () {
             'type' => 'expense', 'name' => 'Gifts', 'account_id' => $account->id, 'amount' => 100, 'date' => '2026-12-15',
             'frequency' => 'once', 'month' => '2026-12', 'scope' => 'from_here', 'occurrence_date' => '2026-12-01',
             'answer' => 'one_off', 'minimum_balance' => 1,
+            // The review's answers: a yearly payment typed in.
+            'lines' => [], 'dismissed' => [],
+            'manual' => [['name' => 'IBI', 'amount' => -48000, 'month' => 4, 'accountId' => $account->id, 'frequency' => 'yearly']],
         ];
         $send = function (bool $flagOn) use ($user, $bindings, $body): void {
             // Stopping the line goes last, so the other writes still find it.
