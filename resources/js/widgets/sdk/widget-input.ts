@@ -16,6 +16,7 @@
  */
 const isArray = Array.isArray;
 const describeOwn = Object.getOwnPropertyDescriptor;
+const hasOwn = Object.hasOwn;
 const ownKeys = Object.keys;
 const prototypeOf = Object.getPrototypeOf;
 const OBJECT_PROTOTYPE = Object.prototype;
@@ -39,7 +40,8 @@ export function ownDataValue(
 ): unknown | typeof REFUSED {
     const descriptor = describeOwn(target, key);
 
-    return descriptor !== undefined && 'value' in descriptor
+    // `in` would also find a `value` the descriptor inherits.
+    return descriptor !== undefined && hasOwn(descriptor, 'value')
         ? descriptor.value
         : REFUSED;
 }

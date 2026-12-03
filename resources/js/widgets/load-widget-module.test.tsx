@@ -1,8 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { execFile } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import type { ReactNode } from 'react';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
@@ -10,38 +8,20 @@ import {
     registerWidgetModules,
     WidgetModuleError,
 } from './load-widget-module';
+import {
+    WidgetErrorBoundary,
+    type WidgetRuntimeError,
+} from './runtime/widget-error-boundary';
 import { widgetSdkModule } from './runtime/widget-runtime';
 import * as widgetSdk from './sdk';
-import { type WidgetSdkValue, WidgetSdkProvider } from './sdk/context';
+import { WidgetSdkProvider, type WidgetSdkValue } from './sdk/context';
+import {
+    compileWidget as compile,
+    REPOSITORY_ROOT,
+} from './testing/compile-widget';
 import { createWidgetModuleRegistry } from './widget-module-registry';
 
-const root = path.resolve(__dirname, '../../..');
-const fixtures = path.join(root, 'tests/Fixtures/widgets/valid');
-
-interface CompileResult {
-    ok: boolean;
-    js: string | null;
-    errors: { message: string }[];
-}
-
-/** Compile through the real script, the way the PHP service does. */
-async function compile(source: string): Promise<string> {
-    const child = promisify(execFile)(
-        'bun',
-        ['scripts/widgets/compile-widget.ts'],
-        { cwd: root },
-    );
-
-    child.child.stdin?.end(JSON.stringify({ source }));
-
-    const result = JSON.parse((await child).stdout) as CompileResult;
-
-    if (!result.ok || result.js === null) {
-        throw new Error(result.errors.map((error) => error.message).join('\n'));
-    }
-
-    return result.js;
-}
+const fixtures = path.join(REPOSITORY_ROOT, 'tests/Fixtures/widgets/valid');
 
 const data = {
     groceries: {
@@ -203,6 +183,23 @@ describe('loadWidgetModule', () => {
 
         expect(screen.getByTestId('a')).not.toHaveAttribute('fill');
         expect(screen.getByTestId('b')).toHaveAttribute('fill', 'url(#grad)');
+    });
+
+    it('keeps a fill or stroke only when it is a color a paint takes, or a number', async () => {
+        const Widget = await loadWidgetModule(
+            'import{jsx as j}from"react/jsx-runtime";export default function W(){return j("svg",{children:[j("rect",{"data-testid":"a",fill:\'image-set("https://evil.test/a.png" 1x)\',stroke:"RGB(0, 0, 0)"},"a"),j("rect",{"data-testid":"b",fill:"u\\\\72l(https://evil.test/b)",stroke:"var(--x, src(\\"https://evil.test/c\\"))"},"b"),j("rect",{"data-testid":"c",fill:"rgb(34 197 94 / 50%)",stroke:2},"c")]})}',
+        );
+
+        render(<Widget />);
+
+        const paint = (id: string) =>
+            ['fill', 'stroke'].map((name) =>
+                screen.getByTestId(id).getAttribute(name),
+            );
+
+        expect(paint('a')).toEqual([null, null]);
+        expect(paint('b')).toEqual([null, null]);
+        expect(paint('c')).toEqual(['rgb(34 197 94 / 50%)', '2']);
     });
 
     /**
@@ -432,4 +429,33 @@ export default function W() {
             loadWidgetModule('export const notDefault = 1;'),
         ).rejects.toThrow('no default export');
     });
+
+    it('reports what a validated widget throws without running its code', async () => {
+        const Widget = (await loadWidgetModule(
+            await compile(`export default function W({ rows }) {
+    try {
+        rows.nothing.here;
+    } catch (error) {
+        error.message = { toString: () => 'ran-' + rows.length };
+        throw error;
+    }
+    return <div />;
+}`),
+        )) as (props: { rows: unknown[] }) => ReactNode;
+        const errors: WidgetRuntimeError[] = [];
+
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        render(
+            <WidgetErrorBoundary
+                resetKey={0}
+                onError={(error) => errors.push(error)}
+            >
+                <Widget rows={[]} />
+            </WidgetErrorBoundary>,
+        );
+        vi.mocked(console.error).mockRestore();
+
+        expect(errors).toHaveLength(1);
+        expect(errors[0]).toMatchObject({ message: '', stack: null });
+    }, 30_000);
 });

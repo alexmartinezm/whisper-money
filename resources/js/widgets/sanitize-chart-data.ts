@@ -1,20 +1,16 @@
 import { ownDataValue, REFUSED } from './sdk/widget-input';
 import { hasExternalUrl } from './validator/allowlist';
+import {
+    isChartReservedName,
+    ROW_DATA_NAMES,
+    ROW_PAINT_NAMES,
+} from './validator/chart-attribute-names';
 
-/** Row keys Recharts would spread onto SVG elements that do more than paint. */
-const DROPPED_KEYS: ReadonlySet<string> = new Set([
-    'style',
-    'href',
-    'xlinkHref',
-    'ref',
-    'children',
-    'dangerouslySetInnerHTML',
-]);
-
-const MAX_DEPTH = 8;
+/** How deep a copy goes; anything below is left out. */
+export const MAX_CHART_DEPTH = 8;
 
 /** More rows than any chart draws; a longer (or sparse) list is not walked. */
-const MAX_ITEMS = 50_000;
+export const MAX_CHART_ITEMS = 50_000;
 
 /** The most keys one row, or an object inside it, may carry. */
 const MAX_KEYS = 500;
@@ -24,7 +20,14 @@ const MAX_KEYS = 500;
  * constructors (runtime/harden-intrinsics.ts), not to a widget's value.
  */
 const { isArray } = Array;
-const { freeze, fromEntries, getPrototypeOf, keys: ownKeys } = Object;
+const {
+    freeze,
+    fromEntries,
+    getPrototypeOf,
+    hasOwn,
+    isFrozen,
+    keys: ownKeys,
+} = Object;
 const { apply } = Reflect;
 const OBJECT_PROTOTYPE = Object.prototype;
 const timeOfDate: (this: Date) => number = Date.prototype.getTime;
@@ -32,20 +35,40 @@ const timeOfDate: (this: Date) => number = Date.prototype.getTime;
 const cache = new WeakMap<object, readonly unknown[]>();
 
 /**
- * Recharts spreads every key of a data row onto the SVG element it draws and
- * wires `on*` keys up as event handlers. The validator cannot see what a row
- * holds once it has gone through `.map()` or a helper, so the rows a widget
- * hands to a chart are cleaned here, at the boundary: functions and `on*`
- * keys go (a handler would receive the event, and `event.view` is `window`),
- * as do attributes that load or run things and any string with an external
- * `url()` (`filter`, `mask`, `clipPath`, `fill`…).
+ * Every list and object this module made that holds no date at any depth:
+ * frozen, clean, and with nothing left in it that can change, so it may be
+ * handed to anyone as it is. A date keeps a time that can change, so a copy
+ * that holds one is copied again, with new dates, each time it is handed
+ * over.
+ */
+const inertCopies = new WeakSet<object>();
+
+/** The copy of a frozen value, so the same value keeps the same copy. */
+const copyOfFrozen = new WeakMap<object, unknown>();
+
+/**
+ * Recharts writes the keys of a data row that name element attributes onto
+ * the SVG element it draws, and wires its event names up as handlers. The
+ * validator cannot see what a row holds once it has gone through `.map()` or
+ * a helper, so the rows a widget hands to a chart are cleaned here, at the
+ * boundary, and so is every record a copy holds (sanitizeField):
+ *
+ * - A field whose name charts keep for themselves (isChartReservedName: an
+ *   element attribute, or a name Recharts gives its own entries) reaches the
+ *   chart only when it is a paint name whose value follows its grammar
+ *   (ROW_PAINT_NAMES), or an everyday data name holding a primitive or a
+ *   date (ROW_DATA_NAMES). Every other one is left out: `className`, `id`,
+ *   `style`, `href`, `mask`, `width`, `data-*`, `aria-*`, handlers…
+ * - Every other field is data, kept as text, numbers, lists and records.
+ * - Functions go, and so does text with an external `url()`.
  *
  * The rows are the widget's own values, so nothing here calls a method on
  * them or reads them through a getter (see sdk/widget-input.ts): a list is
  * walked by index over its own data properties, an object by its own data
  * properties, and a date is read with the captured `getTime`. What Recharts
  * gets is a new, frozen copy: it hands rows back to the widget's own
- * `dataKey` and formatter functions, which must not be able to add to them.
+ * `dataKey` and formatter functions, which must not be able to add to them
+ * (and get them through cleanCopy, so a date in them is one of their own).
  *
  * Only plain objects, arrays, dates and primitives survive. The result is
  * cached per array, so re-renders with the same data cost nothing.
@@ -67,16 +90,64 @@ export function sanitizeChartData(
     return clean;
 }
 
+/**
+ * A value as widget code may hold it, and as a chart may take it: a
+ * primitive, or a new, deeply frozen copy made of plain objects, lists and
+ * dates, read the way sanitizeChartData reads rows. Functions, symbols,
+ * elements, class instances (a date aside) and anything past the depth or
+ * sizes it walks read as undefined.
+ *
+ * Whoever gets the answer is its only holder wherever it can change: a
+ * date is always a new one. A copy this module made that holds no date is
+ * answered as it is, so handing it back costs nothing, and a frozen value
+ * that holds none keeps the same copy.
+ */
+export function cleanCopy(value: unknown): unknown {
+    if (
+        typeof value !== 'object' ||
+        value === null ||
+        inertCopies.has(value) ||
+        !isFrozen(value)
+    ) {
+        return sanitizeValue(value, 0);
+    }
+
+    if (copyOfFrozen.has(value)) {
+        return copyOfFrozen.get(value);
+    }
+
+    const copy = sanitizeValue(value, 0);
+
+    if (isInert(copy)) {
+        copyOfFrozen.set(value, copy);
+    }
+
+    return copy;
+}
+
+/** Whether a clean value can be shared: a primitive or an inert copy. */
+function isInert(value: unknown): boolean {
+    return (
+        typeof value !== 'object' || value === null || inertCopies.has(value)
+    );
+}
+
 function sanitizeValue(value: unknown, depth: number): unknown {
     if (typeof value === 'string') {
         return hasExternalUrl(value) ? undefined : value;
     }
 
     if (typeof value !== 'object' || value === null) {
-        return typeof value === 'function' ? undefined : value;
+        return typeof value === 'function' || typeof value === 'symbol'
+            ? undefined
+            : value;
     }
 
-    if (depth >= MAX_DEPTH) {
+    if (inertCopies.has(value)) {
+        return value;
+    }
+
+    if (depth >= MAX_CHART_DEPTH) {
         return undefined;
     }
 
@@ -86,14 +157,19 @@ function sanitizeValue(value: unknown, depth: number): unknown {
 
     const prototype: unknown = getPrototypeOf(value);
 
-    return prototype === OBJECT_PROTOTYPE || prototype === null
-        ? sanitizeRecord(value, depth + 1)
-        : copyOfDate(value);
+    if (prototype !== OBJECT_PROTOTYPE && prototype !== null) {
+        return copyOfDate(value);
+    }
+
+    // A React element (or anything shaped like one) is never data.
+    return hasOwn(value, '$$typeof')
+        ? undefined
+        : sanitizeRecord(value, depth + 1);
 }
 
 /**
  * A new frozen list of what each element cleans to. A hole or an accessor
- * reads as undefined; a list longer than MAX_ITEMS is left out whole.
+ * reads as undefined; a list longer than MAX_CHART_ITEMS is left out whole.
  */
 function sanitizeList(
     list: readonly unknown[],
@@ -101,20 +177,22 @@ function sanitizeList(
 ): readonly unknown[] | undefined {
     const length = ownDataValue(list, 'length');
 
-    if (typeof length !== 'number' || length > MAX_ITEMS) {
+    if (typeof length !== 'number' || length > MAX_CHART_ITEMS) {
         return undefined;
     }
 
     const clean: unknown[] = [];
+    let inert = true;
 
     for (let index = 0; index < length; index++) {
         const item = ownDataValue(list, `${index}`);
 
         clean[index] =
             item === REFUSED ? undefined : sanitizeValue(item, depth);
+        inert = inert && isInert(clean[index]);
     }
 
-    return freeze(clean);
+    return markClean(clean, inert);
 }
 
 /**
@@ -132,33 +210,84 @@ function sanitizeRecord(
     }
 
     const entries: [string, unknown][] = [];
+    let inert = true;
 
     for (let index = 0; index < keys.length; index++) {
         const key = keys[index];
-
-        if (/^on[A-Z]/.test(key) || DROPPED_KEYS.has(key)) {
-            continue;
-        }
-
         const item = ownDataValue(record, key);
-        const clean = item === REFUSED ? undefined : sanitizeValue(item, depth);
+        const clean =
+            item === REFUSED ? undefined : sanitizeField(key, item, depth);
 
         if (clean !== undefined) {
             entries[entries.length] = [key, clean];
+            inert = inert && isInert(clean);
         }
     }
 
-    return freeze(fromEntries(entries) as Record<string, unknown>);
+    return markClean(fromEntries(entries) as Record<string, unknown>, inert);
 }
 
 /**
- * A new Date at the same instant when the value really is one, whatever
- * `getTime` the widget may have put on it; any other object goes.
+ * The field `key` of a record as a chart may get it, or undefined when it is
+ * left out. A name charts keep for themselves (isChartReservedName) keeps a
+ * paint value of its grammar (ROW_PAINT_NAMES) or, for a data name
+ * (ROW_DATA_NAMES), a primitive or a date; any other such name is left out.
+ * Every other field is data.
+ */
+function sanitizeField(key: string, value: unknown, depth: number): unknown {
+    if (!isChartReservedName(key)) {
+        return sanitizeValue(value, depth);
+    }
+
+    if (hasOwn(ROW_PAINT_NAMES, key)) {
+        return ROW_PAINT_NAMES[key](value) ? value : undefined;
+    }
+
+    return ROW_DATA_NAMES.has(key) && isPrimitiveOrDate(value)
+        ? sanitizeValue(value, depth)
+        : undefined;
+}
+
+/**
+ * Whether a value is a primitive, or an object that is neither a list nor a
+ * record (sanitizeValue keeps a date of those, and drops the rest).
+ */
+function isPrimitiveOrDate(value: unknown): boolean {
+    if (typeof value !== 'object' || value === null) {
+        return true;
+    }
+
+    const prototype: unknown = getPrototypeOf(value);
+
+    return (
+        !isArray(value) && prototype !== OBJECT_PROTOTYPE && prototype !== null
+    );
+}
+
+/**
+ * A new frozen Date at the same instant when the value really is one,
+ * whatever `getTime` the widget may have put on it; any other object goes
+ * (a map, a set, a typed array, a boxed primitive, a regular expression…:
+ * `getTime` refuses them all).
  */
 function copyOfDate(value: object): Date | undefined {
+    let time: number;
+
     try {
-        return new Date(apply(timeOfDate, value, []));
+        time = apply(timeOfDate, value, []);
     } catch {
         return undefined;
     }
+
+    return markClean(new Date(time), false);
+}
+
+function markClean<T extends object>(copy: T, inert: boolean): T {
+    freeze(copy);
+
+    if (inert) {
+        inertCopies.add(copy);
+    }
+
+    return copy;
 }

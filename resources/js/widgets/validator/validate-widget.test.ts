@@ -2,6 +2,12 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import {
+    hasExternalUrl,
+    isDashList,
+    isPaintColor,
+    isPaintNumber,
+} from './allowlist';
 import { MAX_WIDGET_SOURCE_LENGTH, validateWidget } from './validate-widget';
 
 const fixtures = path.resolve(
@@ -190,6 +196,26 @@ const EVASIONS: [name: string, source: string, code: string][] = [
         widget('<Bar dataKey="v" label={<div />} />'),
         'component-prop',
     ],
+    // Chart keys and ids are plain names
+    ...(
+        [
+            ['a path', '<Bar dataKey="totals.net" />'],
+            ['an index', '<Bar dataKey="rows[0]" />'],
+            ['a built-in name (1)', '<XAxis dataKey="constructor" />'],
+            ['a built-in name (2)', '<XAxis dataKey="toString" />'],
+            ['a path in a conditional', "<Bar dataKey={x ? 'v' : 'a.b'} />"],
+            ['an empty name', '<Bar dataKey="" />'],
+            ['a built-in stack id', '<Bar stackId="__proto__" />'],
+            ['a built-in axis id', '<XAxis xAxisId="valueOf" />'],
+            ['a field charts never receive (1)', '<Bar dataKey="width" />'],
+            ['a field charts never receive (2)', '<XAxis dataKey="id" />'],
+            ['a field charts never receive (3)', '<XAxis dataKey="height" />'],
+        ] as const
+    ).map(([label, jsx]): [string, string, string] => [
+        `chart keys and ids are plain names: ${label}`,
+        widget(jsx),
+        'component-prop',
+    ]),
     // Same handlers through a reference or a spread
     [
         'Recharts handler by reference',
@@ -317,6 +343,39 @@ const EVASIONS: [name: string, source: string, code: string][] = [
         ),
         'url',
     ],
+    [
+        'fill with a CSS escape (1)',
+        widget('<Bar fill="\\75 rl(https://evil.test/p.svg#a)" />'),
+        'url',
+    ],
+    [
+        'fill with a CSS escape (2)',
+        widget("<svg><rect fill={'u\\\\72l(https://evil.test)'} /></svg>"),
+        'url',
+    ],
+    ...(
+        [
+            [
+                'an image set',
+                '<Bar fill=\'image-set("https://evil.test/a.png" 1x)\' />',
+            ],
+            ['an upper-case function', '<Bar stroke="RGB(0, 0, 0)" />'],
+            ['a comment', '<Bar fill="rgb(0 0 0 /* a */)" />'],
+            [
+                'a fallback that is no color',
+                '<Bar fill={\'var(--x, image-set("https://evil.test/a.png" 1x))\'} />',
+            ],
+            ['a quoted text', '<svg><rect fill="\'red\'" /></svg>'],
+            [
+                'a tick fill',
+                '<XAxis tick={{ fill: \'src("https://evil.test/a.svg#m")\' }} />',
+            ],
+        ] as const
+    ).map(([label, jsx]): [string, string, string] => [
+        `a color literal is a paint color: ${label}`,
+        widget(jsx),
+        'url',
+    ]),
     // Unicode escapes
     [
         'escaped identifier property',
@@ -607,6 +666,17 @@ describe('validateWidget evasion battery', () => {
         expect(
             validateWidget(widget('<Bar onClick={() => 1} />'))[0].message,
         ).toContain('Allowed props: key, dataKey');
+        expect(
+            validateWidget(widget('<Bar dataKey="totals.net" />'))[0].message,
+        ).toContain('dataKey={(row) => row.totals.net}');
+        expect(
+            validateWidget(widget('<Bar dataKey="width" />'))[0].message,
+        ).toMatch(
+            /"width" is a name charts keep for themselves.*Give it another name in the rows/,
+        );
+        expect(
+            validateWidget(widget('<Bar fill="RGB(0, 0, 0)" />'))[0].message,
+        ).toContain('is a color: a name');
     });
 
     it('explains how to use RegExp', () => {
@@ -835,6 +905,18 @@ export default function W() {
 }`,
         ],
         [
+            'chart keys as plain names, numbers, functions or expressions',
+            widget(
+                '<BarChart data={x}><XAxis dataKey="month" xAxisId={0} yAxisId="target" /><Bar dataKey="Gasto total" stackId="a" /><Bar dataKey="name" stackId="width" /><Bar dataKey={(row) => row.totals.net} stackId={1} /><Bar dataKey={x.key} /><Bar dataKey={2} /><Bar dataKey={x ? \'a\' : \'b\'} /></BarChart>',
+            ),
+        ],
+        [
+            'colors a paint takes, and color expressions',
+            widget(
+                '<BarChart data={x}><Bar dataKey="a" fill="rgb(34 197 94 / 50%)" stroke="#22c55e" /><Bar dataKey="b" fill="var(--color-chart-1, #22c55e)" stroke="hsl(142 71% 45%)" /><Bar dataKey="c" fill="url(#g)" stroke="currentColor" /><Bar dataKey="e" fill={x ? \'oklch(0.7 0.2 145)\' : \'none\'} stroke={x.color} /></BarChart>',
+            ),
+        ],
+        [
             'Recharts formatters with parameters',
             widget(
                 '<BarChart data={x}><Tooltip formatter={(value, name, item) => `${name}: ${value}`} /><Bar dataKey="v" /></BarChart>',
@@ -842,5 +924,148 @@ export default function W() {
         ],
     ])('accepts %s', (_name, source) => {
         expect(validateWidget(source)).toEqual([]);
+    });
+});
+
+describe('hasExternalUrl', () => {
+    it.each([
+        'url(https://evil.test/x)',
+        'URL( //evil.test/x)',
+        'red url(#a) url(https://evil.test/x)',
+    ])('finds a url() in %s', (text) => {
+        expect(hasExternalUrl(text)).toBe(true);
+    });
+
+    it.each([
+        'url(#grad)',
+        'red',
+        'var(--color-chart-1)',
+        'rgb(0 0 0 / 50%)',
+        'a\\b',
+        'C:\\docs (1)',
+        'Total \\ (EUR)',
+        '',
+    ])('finds none in %s', (text) => {
+        expect(hasExternalUrl(text)).toBe(false);
+    });
+});
+
+describe('paint values', () => {
+    it.each([
+        'red',
+        'none',
+        'transparent',
+        'currentColor',
+        '#fff',
+        '#22c55e',
+        '#22c55e80',
+        'rgb(34, 197, 94)',
+        'rgb(34 197 94 / 50%)',
+        'rgba(220,38,38,.35)',
+        'hsl(142 71% 45%)',
+        'hsla(142deg, 71%, 45%, 0.5)',
+        'hsl(0.5turn 50% 50%)',
+        'oklch(0.7 0.2 145)',
+        'oklch(none 0 0)',
+        'rgb( 0 0 0 )',
+        'hsl(var(--chart-1))',
+        'var(--color-chart-1)',
+        'var(--color_chart-1)',
+        'var(--color-chart-1, #22c55e)',
+        'var(--color-chart-1,red)',
+        'var(--color-chart-1, rgb(0 0 0 / 50%))',
+        'url(#grad)',
+        'url(#fill-Net_1)',
+    ])('a paint color is %s', (text) => {
+        expect(isPaintColor(text)).toBe(true);
+    });
+
+    it.each([
+        '',
+        ' red',
+        'red ',
+        'red blue',
+        '#ff',
+        '#fffffffff',
+        '#ggg',
+        'RGB(0, 0, 0)',
+        'Rgb(0, 0, 0)',
+        'VAR(--x)',
+        'Url(#a)',
+        'rgb(0 0 0 / 50% / 1)',
+        'rgb(0 /* a */ 0 0)',
+        'rgb(0 0 calc(1))',
+        'rgb(0 0 0',
+        'color-mix(in srgb, red, blue)',
+        'image-set("https://evil.test/a.png" 1x)',
+        '-webkit-image-set("https://evil.test/a.png" 1x)',
+        'src("https://evil.test/a.svg#m")',
+        'url(https://evil.test/a.svg#m)',
+        'url( #a)',
+        'url(#a )',
+        'url("#a")',
+        'url(#a) red',
+        '\\75 rl(https://evil.test/x)',
+        'u\\72l(https://evil.test/x)',
+        'r\\65 d',
+        "'red'",
+        '"red"',
+        'var(--)',
+        'var( --x)',
+        'var(--x )',
+        'var(--x,  red)',
+        'var(--x, var(--y))',
+        'var(--x, url(#a))',
+        'var(--x, image-set("https://evil.test/a.png" 1x))',
+        'var(--x, red, blue)',
+        'attr(data-x)',
+        'red;',
+        'red\n',
+    ])('a paint color is never %s', (text) => {
+        expect(isPaintColor(text)).toBe(false);
+    });
+
+    it('a paint number is a finite number or its text', () => {
+        for (const value of [0, 2, 0.5, '2', '0.5', '50%', '1.5px']) {
+            expect(isPaintNumber(value)).toBe(true);
+        }
+
+        for (const value of [
+            NaN,
+            Infinity,
+            '',
+            '-1',
+            '.5',
+            '2em',
+            '2 ',
+            'calc(1px)',
+            'url(#a)',
+            [2],
+            { valueOf: () => 2 },
+            true,
+            null,
+        ]) {
+            expect(isPaintNumber(value)).toBe(false);
+        }
+    });
+
+    it('a dash list is a number, none, or paint numbers apart', () => {
+        for (const value of [3, 'none', '4', '4 2', '4,2', '4, 2', '1px 2%']) {
+            expect(isDashList(value)).toBe(true);
+        }
+
+        for (const value of [
+            '',
+            ' 4 2',
+            '4 2 ',
+            '4;2',
+            'url(#a)',
+            'none 2',
+            [4, 2],
+            Infinity,
+            false,
+        ]) {
+            expect(isDashList(value)).toBe(false);
+        }
     });
 });

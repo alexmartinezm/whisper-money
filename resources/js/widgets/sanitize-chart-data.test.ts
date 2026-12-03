@@ -1,5 +1,6 @@
+import { createElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { sanitizeChartData } from './sanitize-chart-data';
+import { cleanCopy, sanitizeChartData } from './sanitize-chart-data';
 
 const leak = (): void => {};
 
@@ -188,5 +189,187 @@ describe('sanitizeChartData', () => {
         const rows = [{ total: 1 }];
 
         expect(sanitizeChartData(rows)).toBe(sanitizeChartData(rows));
+    });
+
+    it('keeps only data: no element, symbol or element-shaped object', () => {
+        const element = createElement('b');
+        const shaped = { $$typeof: Symbol.for('react.transitional.element') };
+
+        expect(
+            sanitizeChartData([
+                { element, shaped, mark: Symbol('x'), list: [element] },
+            ]),
+        ).toEqual([{ list: [undefined] }]);
+    });
+
+    it('keeps a field named like an element attribute only as paint or plain data, at every depth', () => {
+        const when = new Date(5);
+        const fields = {
+            className: 'a',
+            id: 1,
+            mask: 'image-set("https://evil.test/a.png" 1x)',
+            cursor: 'image-set("https://evil.test/b.png" 1x), auto',
+            filter: 'none',
+            width: 10,
+            tabIndex: 0,
+            role: 'img',
+            'data-x': 'a',
+            'aria-label': 'a',
+            fill: 'image-set("https://evil.test/c.png" 1x)',
+            stroke: 'RGB(0, 0, 0)',
+            strokeWidth: '2em',
+            strokeDasharray: 'url(#a)',
+            opacity: true,
+            name: 'Casa',
+            x: [1],
+            y: { a: 1 },
+            from: when,
+            key: 'k',
+            total: { width: 1, id: 2, v: 3 },
+        };
+        const clean = sanitizeChartData([fields]) as [Record<string, unknown>];
+
+        expect(clean).toEqual([
+            { name: 'Casa', from: when, key: 'k', total: { v: 3 } },
+        ]);
+        expect(cleanCopy({ nested: [fields] })).toEqual({ nested: clean });
+    });
+
+    it('keeps text with a backslash and a parenthesis, as data and as a name', () => {
+        const row = { name: 'C:\\docs (1)', label: 'Total \\ (EUR)', v: 1 };
+
+        expect(sanitizeChartData([row])).toEqual([row]);
+        expect(cleanCopy(row)).toEqual(row);
+    });
+
+    it('freezes the dates it copies', () => {
+        const [row] = sanitizeChartData([{ when: new Date(0) }]) as [
+            { when: Date },
+        ];
+
+        expect(Object.isFrozen(row.when)).toBe(true);
+    });
+});
+
+describe('cleanCopy', () => {
+    it('answers a primitive as it is and drops a function or a symbol', () => {
+        expect(cleanCopy(1)).toBe(1);
+        expect(cleanCopy('a')).toBe('a');
+        expect(cleanCopy(null)).toBeNull();
+        expect(cleanCopy(leak)).toBeUndefined();
+        expect(cleanCopy(Symbol('x'))).toBeUndefined();
+        expect(cleanCopy('url(https://evil.test/x)')).toBeUndefined();
+    });
+
+    it('answers a copy of its own as it is', () => {
+        const copy = cleanCopy({ a: [1] }) as { a: number[] };
+        const [row] = sanitizeChartData([{ total: 1 }])!;
+
+        expect(cleanCopy(copy)).toBe(copy);
+        expect(cleanCopy(copy.a)).toBe(copy.a);
+        expect(cleanCopy(row)).toBe(row);
+        expect(cleanCopy({ row }) as { row: unknown }).toEqual({ row });
+        expect((cleanCopy({ row }) as { row: unknown }).row).toBe(row);
+    });
+
+    it('keeps the same copy for the same frozen value, and copies a value that may change', () => {
+        const frozen = Object.freeze({ a: 1 });
+        const open = { a: 1 };
+
+        expect(cleanCopy(frozen)).toBe(cleanCopy(frozen));
+        expect(cleanCopy(open)).not.toBe(cleanCopy(open));
+        expect(Object.isFrozen(cleanCopy(open))).toBe(true);
+    });
+
+    it('answers a new date at the same instant, every time', () => {
+        const [row] = sanitizeChartData([{ when: new Date(5) }]) as [
+            { when: Date },
+        ];
+        const copies = [
+            cleanCopy(row.when),
+            cleanCopy(row.when),
+            cleanCopy(Object.freeze(new Date(5))),
+        ] as Date[];
+
+        for (const copy of copies) {
+            expect(copy).toBeInstanceOf(Date);
+            expect(copy.getTime()).toBe(5);
+            expect(copy).not.toBe(row.when);
+        }
+
+        expect(copies[0]).not.toBe(copies[1]);
+    });
+
+    it('copies a copy that holds a date again, with dates of its own, and shares only what holds none', () => {
+        const [row] = sanitizeChartData([
+            {
+                name: 'a',
+                when: new Date(5),
+                plain: { v: [1] },
+                deep: [{ at: new Date(6) }],
+            },
+        ]) as [
+            {
+                when: Date;
+                plain: object;
+                deep: [{ at: Date }];
+            },
+        ];
+        const copy = cleanCopy(row) as typeof row;
+        const again = cleanCopy({ row }) as { row: typeof row };
+
+        expect(copy).toEqual(row);
+        expect(copy).not.toBe(row);
+        expect(Object.isFrozen(copy)).toBe(true);
+        expect(copy.when).not.toBe(row.when);
+        expect(copy.deep[0].at).not.toBe(row.deep[0].at);
+        expect(copy.deep[0].at.getTime()).toBe(6);
+        expect(copy.plain).toBe(row.plain);
+        expect(again.row.when).not.toBe(row.when);
+        expect(again.row.when).not.toBe(copy.when);
+    });
+
+    it('keeps the copy of a frozen value only when it holds no date', () => {
+        const frozen = Object.freeze({ when: new Date(5) });
+        const first = cleanCopy(frozen) as { when: Date };
+        const second = cleanCopy(frozen) as { when: Date };
+
+        expect(first).not.toBe(second);
+        expect(first.when).not.toBe(second.when);
+        expect(first.when).not.toBe(frozen.when);
+        expect(second.when.getTime()).toBe(5);
+    });
+
+    it('drops every object with state of its own but a date', () => {
+        const kinds = [
+            new Map([[1, 1]]),
+            new Set([1]),
+            new WeakMap(),
+            new WeakSet(),
+            new Uint8Array([1]),
+            new ArrayBuffer(1),
+            new DataView(new ArrayBuffer(1)),
+            Object(1),
+            Object('a'),
+            Object(true),
+            Object(1n),
+            Object(Symbol('s')),
+            /a/g,
+            Promise.resolve(1),
+            new Error('e'),
+        ];
+
+        for (const kind of kinds) {
+            expect(cleanCopy(kind)).toBeUndefined();
+
+            // A typed array with elements cannot be frozen.
+            if (!(kind instanceof Uint8Array)) {
+                expect(cleanCopy(Object.freeze(kind))).toBeUndefined();
+            }
+        }
+
+        expect(sanitizeChartData([{ kinds }])).toEqual([
+            { kinds: kinds.map(() => undefined) },
+        ]);
     });
 });

@@ -1,11 +1,13 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { type ReactNode } from 'react';
+import { jsx } from 'react/jsx-runtime';
+import { Bar, BarChart } from 'recharts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { widgetSdkModule } from '../runtime/widget-runtime';
 import { insideTrustedClick } from '../testing/trusted-events';
 import { FORBIDDEN_PROPERTY_NAMES } from '../validator/allowlist';
 import { SDK_COMPONENTS, SDK_VALUES } from '../validator/sdk-spec';
-import { ChartTooltipContent } from './chart-tooltip';
+import { ChartTooltipContent, safeColor } from './chart-tooltip';
 import { type WidgetEnv, WidgetSdkProvider } from './context';
 import { csvFilename, parseCsv, sanitizeCsvCell } from './download';
 import {
@@ -315,6 +317,42 @@ describe('<ChartTooltip> content', () => {
         expect(container.innerHTML).toContain('var(--color-chart-1)');
     });
 
+    it('draws a series color only when it is one a paint takes', () => {
+        const { container } = renderInWidget(
+            <ChartTooltipContent
+                active
+                payload={[
+                    {
+                        name: 'A',
+                        value: 1,
+                        color: 'image-set("https://evil.test/a.png" 1x)',
+                    },
+                    {
+                        name: 'B',
+                        value: 2,
+                        color: 'u\\72l(https://evil.test/b)',
+                    },
+                    { name: 'C', value: 3, color: 'var(--color-chart-2)' },
+                ]}
+            />,
+        );
+
+        expect(container.textContent).toContain('A');
+        expect(container.innerHTML).not.toContain('evil.test');
+        expect(container.innerHTML).toContain('var(--color-chart-2)');
+
+        for (const color of [
+            'image-set("https://evil.test/a.png" 1x)',
+            'u\\72l(https://evil.test/b)',
+            'RGB(0, 0, 0)',
+            7,
+        ]) {
+            expect(safeColor(color)).toBeUndefined();
+        }
+
+        expect(safeColor('rgb(34 197 94 / 50%)')).toBe('rgb(34 197 94 / 50%)');
+    });
+
     it('masks values in privacy mode', () => {
         const { container } = renderInWidget(
             <ChartTooltipContent active label="Ene" payload={payload} />,
@@ -332,6 +370,88 @@ describe('<ChartTooltip> content', () => {
         );
 
         expect(container).toBeEmptyDOMElement();
+    });
+
+    it('hands the widget formatters frozen copies, as a plain call', () => {
+        const toString = vi.fn(() => 'x');
+        const seen: unknown[][] = [];
+        const receivers: unknown[] = [];
+        const record = function (this: unknown, ...args: unknown[]) {
+            receivers.push(this);
+            seen.push(args);
+
+            return 'ok';
+        };
+        const value = { net: 1, onClick: toString };
+        const label = { month: '2026-10', when: new Date(0) };
+
+        renderInWidget(
+            <ChartTooltipContent
+                active
+                label={label}
+                payload={[
+                    {
+                        name: 'Neto',
+                        value,
+                        dataKey: { toString, valueOf: toString },
+                    },
+                ]}
+                valueFormatter={record}
+                labelFormatter={record}
+            />,
+        );
+
+        expect(seen.length).toBeGreaterThan(0);
+
+        for (const argument of seen.flat()) {
+            if (typeof argument === 'object' && argument !== null) {
+                expect(Object.isFrozen(argument)).toBe(true);
+                expect(argument).not.toBe(value);
+                expect(argument).not.toBe(label);
+            }
+        }
+
+        expect(seen.flat()).toContainEqual({ net: 1 });
+        expect(receivers.every((receiver) => receiver === undefined)).toBe(
+            true,
+        );
+        expect(toString).not.toHaveBeenCalled();
+    });
+
+    it('reads its props as own data properties, never through a getter', () => {
+        const getter = vi.fn(() => () => 'x');
+        const props = { indicator: 'line' };
+
+        for (const name of [
+            'valueFormatter',
+            'labelFormatter',
+            'hideLabel',
+            'cursor',
+        ]) {
+            Object.defineProperty(props, name, {
+                get: getter,
+                enumerable: true,
+            });
+        }
+
+        // Made with jsx(), as compiled widgets do: React keeps the props
+        // object as it is, getters included.
+        const { container } = renderInWidget(
+            <BarChart width={400} height={300} data={[{ v: 1 }, { v: 2 }]}>
+                {jsx(sdk.ChartTooltip, props)}
+                <Bar dataKey="v" isAnimationActive={false} />
+            </BarChart>,
+        );
+
+        container
+            .querySelectorAll('path, rect, .recharts-surface')
+            .forEach((target) => {
+                fireEvent.mouseMove(target, { clientX: 100, clientY: 100 });
+                fireEvent.mouseEnter(target);
+            });
+
+        expect(container.querySelector('svg')).not.toBeNull();
+        expect(getter).not.toHaveBeenCalled();
     });
 });
 

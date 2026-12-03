@@ -1,4 +1,4 @@
-import { hasExternalUrl } from './validator/allowlist';
+import { isPaintColor } from './validator/allowlist';
 
 type JsxFactory = (
     type: unknown,
@@ -30,15 +30,15 @@ const OBJECT_PROTOTYPE = Object.prototype;
  * - `$$typeof` made non-enumerable, so `{ ...el, type: 'iframe' }` produces a
  *   plain object React refuses to render (the validator already rejects
  *   reading `$$typeof` by name, and the SDK's `get()` must too).
- * - `fill`/`stroke` strings with a `url()` that is not `url(#id)` are dropped:
- *   the validator only allows them as literals, and this covers values that
- *   come from data at runtime.
+ * - `fill`/`stroke` text is a color a paint takes (isPaintColor), or it is
+ *   dropped: the validator checks literals, and this covers values that come
+ *   from data at runtime.
  */
 export function createWidgetJsxRuntime(runtime: JsxRuntime): JsxRuntime {
     const wrap =
         (factory: JsxFactory): JsxFactory =>
         (type, props, key) =>
-            hardenElement(factory(type, withoutExternalUrls(props), key));
+            hardenElement(factory(type, withPaintColorsOnly(props), key));
 
     return {
         jsx: wrap(runtime.jsx),
@@ -102,7 +102,7 @@ function freezePlainValues(root: unknown): void {
     }
 }
 
-function withoutExternalUrls(
+function withPaintColorsOnly(
     props: Record<string, unknown>,
 ): Record<string, unknown> {
     let safe = props;
@@ -110,12 +110,12 @@ function withoutExternalUrls(
     for (const name of COLOR_PROPS) {
         const value = props[name];
 
-        // Only strings and numbers are colours. Anything else is dropped: an
-        // object is turned into text when the attribute is set, so its
-        // `toString` could answer a `url()` this check never read.
+        // A colour is a string of the paint grammar or a number. Anything
+        // else is dropped, so the attribute only ever holds what was read
+        // here.
         const isUnsafe =
             typeof value === 'string'
-                ? hasExternalUrl(value)
+                ? !isPaintColor(value)
                 : value !== undefined &&
                   value !== null &&
                   typeof value !== 'number';

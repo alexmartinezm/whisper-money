@@ -2,11 +2,10 @@ import { cn } from '@/lib/utils';
 import { maskDigits } from '@/utils/currency';
 import { type ReactNode } from 'react';
 import { Tooltip } from 'recharts';
-import { hasExternalUrl } from '../validator/allowlist';
+import { callWithCopies, type WidgetFunction } from '../chart-boundary';
+import { isPaintColor } from '../validator/allowlist';
 import { useWidgetEnv } from './context';
-import { primitiveText } from './widget-input';
-
-type Formatter = (value: unknown, name?: unknown) => unknown;
+import { ownDataValue, primitiveText, REFUSED } from './widget-input';
 
 interface TooltipItem {
     name?: unknown;
@@ -31,21 +30,25 @@ interface ChartTooltipProps {
     cursor?: unknown;
 }
 
-/** What a widget's formatter returns, as text: never a node it built. */
+/**
+ * What a widget's formatter returns, as text: never a node it built. The
+ * formatter gets clean, frozen copies of the values, as a plain call, never
+ * the objects Recharts keeps.
+ */
 function formatWith(formatter: unknown, ...values: unknown[]): string {
-    const formatted =
+    return primitiveText(
         typeof formatter === 'function'
-            ? (formatter as Formatter)(...(values as [unknown, unknown]))
-            : values[0];
-
-    return primitiveText(formatted);
+            ? callWithCopies(formatter as WidgetFunction, values)
+            : values[0],
+    );
 }
 
-/** A series color, unless it would load something. */
-function safeColor(color: unknown): string | undefined {
-    return typeof color === 'string' && !hasExternalUrl(color)
-        ? color
-        : undefined;
+/**
+ * A series color, when it is one a paint takes (isPaintColor); exported for
+ * tests.
+ */
+export function safeColor(color: unknown): string | undefined {
+    return typeof color === 'string' && isPaintColor(color) ? color : undefined;
 }
 
 /** The tooltip box; exported for tests, widgets get `<ChartTooltip>`. */
@@ -71,7 +74,7 @@ export function ChartTooltipContent({
             {title !== '' && <div className="font-medium">{title}</div>}
             {payload.map((item, index) => (
                 <div
-                    key={`${String(item.dataKey ?? item.name)}-${index}`}
+                    key={`${primitiveText(item.dataKey ?? item.name)}-${index}`}
                     className="flex items-center gap-2"
                 >
                     <span
@@ -103,19 +106,28 @@ export function ChartTooltipContent({
     );
 }
 
+/** A prop as an own data property of the widget's props, or undefined. */
+function propOf(props: object, name: keyof ChartTooltipProps): unknown {
+    const value = ownDataValue(props, name);
+
+    return value === REFUSED ? undefined : value;
+}
+
 /**
  * Recharts' `<Tooltip>` with our styling, in place of `<Tooltip content>`,
  * which the validator rejects (a render prop gets the chart's internals).
  * The widget only passes formatters, which receive values and return text;
- * values are masked while privacy mode is on.
+ * values are masked while privacy mode is on. The props object is the
+ * widget's: each prop is read as an own data property, never through a
+ * getter (see widget-input.ts).
  */
-export function ChartTooltip({
-    valueFormatter,
-    labelFormatter,
-    hideLabel,
-    indicator,
-    cursor,
-}: ChartTooltipProps) {
+export function ChartTooltip(props: ChartTooltipProps) {
+    const valueFormatter = propOf(props, 'valueFormatter');
+    const labelFormatter = propOf(props, 'labelFormatter');
+    const hideLabel = propOf(props, 'hideLabel');
+    const indicator = propOf(props, 'indicator');
+    const cursor = propOf(props, 'cursor');
+
     return (
         <Tooltip
             cursor={cursor !== false}

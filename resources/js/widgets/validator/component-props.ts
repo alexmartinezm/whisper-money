@@ -1,3 +1,5 @@
+import { isGetForbiddenKey } from './sdk-spec';
+
 /**
  * How the validator checks the value of one prop of an imported component.
  *
@@ -10,6 +12,10 @@
  * - `style`: an object literal whose keys are in STYLE_PROPERTIES.
  * - `className`: literal classes from the precompiled widget CSS.
  * - `formatter`: a function that receives values (never events), or a value.
+ * - `dataKey`: a chart key: a plain name (see isPlainChartKey) or a number, or
+ *   a function that receives a copy of the row.
+ * - `id`: a plain name (see isPlainChartKey) or a number that ties chart
+ *   parts together (`xAxisId`, `stackId`).
  * - `handler`: a function without parameters.
  * - `callback`: a function with at most one parameter, a plain name (no
  *   destructuring, default or rest), declared in the widget (inline, a
@@ -27,6 +33,8 @@ export type PropKind =
     | 'style'
     | 'className'
     | 'formatter'
+    | 'dataKey'
+    | 'id'
     | 'handler'
     | 'callback'
     | 'inputType'
@@ -39,6 +47,47 @@ export type PropKind =
 export const INPUT_TYPES: ReadonlySet<string> = new Set(['text', 'number']);
 
 export type ComponentProps = Readonly<Record<string, PropKind>>;
+
+/** The keys a Recharts `tick` object may hold, each with its kind. */
+export const TICK_KEYS: ComponentProps = {
+    fontSize: 'value',
+    fontWeight: 'value',
+    opacity: 'value',
+    angle: 'value',
+    dx: 'value',
+    dy: 'value',
+    textAnchor: 'value',
+    fill: 'color',
+};
+
+/** Read once, when the module loads, for isNameEveryObjectHas. */
+const OBJECT_PROTOTYPE = Object.prototype;
+
+/**
+ * Whether a text is the name of something every plain object has
+ * (`toString`, `valueOf`…). Chart text that names something (a key, an id,
+ * a value such as `stackOffset`) is never one of these.
+ */
+export function isNameEveryObjectHas(text: string): boolean {
+    return text in OBJECT_PROTOTYPE;
+}
+
+/**
+ * Whether a text chart key (`dataKey`, `nameKey`) or chart id (`xAxisId`,
+ * `stackId`) is a plain name: one property of the row, read as it is. A
+ * plain name has no `.`, `[` or `]`, is not a name every object has
+ * (isNameEveryObjectHas), and passes the same rule the SDK's `get()`
+ * applies. Anything else in a row is read
+ * with a key function, `dataKey={(row) => row.totals.net}`.
+ */
+export function isPlainChartKey(key: string): boolean {
+    return (
+        key !== '' &&
+        !/[.[\]]/.test(key) &&
+        !isGetForbiddenKey(key) &&
+        !isNameEveryObjectHas(key)
+    );
+}
 
 const KEY_PROP = { key: 'value' } as const;
 
@@ -61,7 +110,7 @@ const CARTESIAN_CHART: ComponentProps = {
 
 const SERIES: ComponentProps = {
     ...KEY_PROP,
-    dataKey: 'formatter',
+    dataKey: 'dataKey',
     name: 'value',
     unit: 'value',
     fill: 'color',
@@ -70,9 +119,9 @@ const SERIES: ComponentProps = {
     strokeDasharray: 'value',
     fillOpacity: 'value',
     strokeOpacity: 'value',
-    stackId: 'value',
-    xAxisId: 'value',
-    yAxisId: 'value',
+    stackId: 'id',
+    xAxisId: 'id',
+    yAxisId: 'id',
     legendType: 'value',
     hide: 'value',
     isAnimationActive: 'value',
@@ -89,7 +138,7 @@ const LINE_LIKE: ComponentProps = {
 
 const AXIS: ComponentProps = {
     ...KEY_PROP,
-    dataKey: 'formatter',
+    dataKey: 'dataKey',
     type: 'value',
     hide: 'value',
     width: 'value',
@@ -113,8 +162,8 @@ const AXIS: ComponentProps = {
     stroke: 'color',
     tick: 'tick',
     tickFormatter: 'formatter',
-    xAxisId: 'value',
-    yAxisId: 'value',
+    xAxisId: 'id',
+    yAxisId: 'id',
 };
 
 /**
@@ -159,8 +208,8 @@ export const RECHARTS_COMPONENTS: Readonly<Record<string, ComponentProps>> = {
     Pie: {
         ...KEY_PROP,
         data: 'value',
-        dataKey: 'formatter',
-        nameKey: 'formatter',
+        dataKey: 'dataKey',
+        nameKey: 'dataKey',
         cx: 'value',
         cy: 'value',
         innerRadius: 'value',
@@ -235,8 +284,8 @@ export const RECHARTS_COMPONENTS: Readonly<Record<string, ComponentProps>> = {
         strokeDasharray: 'value',
         ifOverflow: 'value',
         label: 'text',
-        xAxisId: 'value',
-        yAxisId: 'value',
+        xAxisId: 'id',
+        yAxisId: 'id',
     },
 };
 
