@@ -352,6 +352,7 @@ describe('the forecast page', () => {
                         type: 'checking',
                         currencyCode: 'EUR',
                         projectionOnly: false,
+                        trend: null,
                         hasAlert: false,
                     },
                     {
@@ -360,6 +361,7 @@ describe('the forecast page', () => {
                         type: 'savings',
                         currencyCode: 'EUR',
                         projectionOnly: false,
+                        trend: null,
                         hasAlert: false,
                     },
                 ],
