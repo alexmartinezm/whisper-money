@@ -17,6 +17,11 @@ use Illuminate\Database\Eloquent\Collection;
  * one known on or before that day; a month with nothing known yet is left
  * out. An account with recent transactions, or with no balance at all, has
  * no trend: its movements, or nothing, are what it is projected from.
+ *
+ * Sync adaptation: the fork's BalanceLookup only carries a recorded balance
+ * forward, so a month end before the account's first balance on file is left
+ * out (upstream walks a later balance back through older movements), and
+ * the fork has no onboarding estimates to leave out of the recent movements.
  */
 class ForecastBalanceTrends
 {
@@ -70,7 +75,6 @@ class ForecastBalanceTrends
     private function recentlyMoved(array $accountIds, string $startDate): array
     {
         return Transaction::query()
-            ->withoutEstimates()
             ->whereIn('account_id', $accountIds)
             ->where('transaction_date', '>=', Carbon::parse($startDate)->subDays(self::QUIET_DAYS)->toDateString())
             ->distinct()
