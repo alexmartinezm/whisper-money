@@ -22,7 +22,7 @@ class LabelWriter
 {
     use DerivesUpdateRules;
 
-    public const string NameTakenMessage = 'A label with that name already exists.';
+    private const string NameTakenMessage = 'A label with that name already exists.';
 
     public function __construct(private SetLabelArchived $setLabelArchived) {}
 
