@@ -729,3 +729,59 @@ describe('data encrypted on the device (sync adaptation)', function () {
             ->and(json_encode([$props['forecast'], $props['projectionInput']]))->not->toContain('cipherSavings');
     });
 });
+
+describe('the owner\'s today (sync adaptation)', function () {
+    it('opens the edit window on the owner\'s day and month, on either side of UTC at their midnight', function (string $timezone, string $utcNow, string $today, string $yesterday, string $month, string $closedMonth) {
+        $this->user->update(['timezone' => $timezone]);
+        $this->travelTo($utcNow);
+
+        $this->actingAs($this->user)->post(route('forecast.items.store'), newExpense($this->checking, ['name' => 'Yesterday', 'date' => $yesterday]))->assertSessionHasErrors('date');
+        $this->actingAs($this->user)->post(route('forecast.items.store'), newExpense($this->checking, ['name' => 'Today', 'date' => $today]))->assertSessionHasNoErrors();
+
+        $estimate = ['account_id' => $this->checking->id, 'amount' => 100, 'scope' => 'month'];
+        $this->actingAs($this->user)->post(route('forecast.estimates.store'), [...$estimate, 'month' => $closedMonth])->assertSessionHasErrors('month');
+        $this->actingAs($this->user)->post(route('forecast.estimates.store'), [...$estimate, 'month' => $month])->assertSessionHasNoErrors();
+
+        // The rent of the closed month can no longer change; the next one can.
+        $this->actingAs($this->user)->patch(route('forecast.items.update', $this->rent), ['scope' => 'occurrence', 'occurrence_date' => $closedMonth.'-05', 'amount' => 1])
+            ->assertSessionHasErrors('occurrence_date');
+        $this->actingAs($this->user)->patch(route('forecast.items.update', $this->rent), ['scope' => 'occurrence', 'occurrence_date' => $month.'-05', 'amount' => 1])
+            ->assertSessionHasNoErrors();
+
+        expect(ForecastItem::query()->where('name', 'Today')->sole()->anchor_date->toDateString())->toBe($today)
+            ->and(ForecastItem::query()->where('name', 'Yesterday')->exists())->toBeFalse()
+            ->and(ForecastEstimateAdjustment::query()->sole()->starts_on->toDateString())->toBe($month.'-01')
+            ->and($this->rent->overrides()->sole()->occurrence_date->toDateString())->toBe($month.'-05');
+    })->with([
+        'east of UTC, just past its midnight' => ['Pacific/Auckland', '2026-11-30 11:30:00', '2026-12-01', '2026-11-30', '2026-12', '2026-11'],
+        'east of UTC, just before its midnight' => ['Pacific/Auckland', '2026-11-30 10:30:00', '2026-11-30', '2026-11-29', '2026-11', '2026-10'],
+        'west of UTC, just before its midnight' => ['America/Los_Angeles', '2026-12-01 07:30:00', '2026-11-30', '2026-11-29', '2026-11', '2026-10'],
+        'west of UTC, just past its midnight' => ['America/Los_Angeles', '2026-12-01 08:30:00', '2026-12-01', '2026-11-30', '2026-12', '2026-11'],
+    ]);
+
+    it('starts an accepted drift from the owner\'s today, not the server\'s', function (string $timezone, string $utcNow, string $from) {
+        $this->user->update(['timezone' => $timezone]);
+        $this->travelTo($utcNow);
+        // Due on the 30th: the server's date and the owner's pick different occurrences.
+        $this->rent->forceFill(['anchor_date' => '2026-01-30'])->save();
+        $this->rent->versions()->update(['effective_from' => '2026-01-30']);
+
+        foreach (['2026-09-30' => -200000, '2026-10-30' => -201000] as $date => $paid) {
+            ForecastMatch::factory()->create([
+                'forecast_item_id' => $this->rent->id,
+                'occurrence_date' => $date,
+                'transaction_id' => forecastCharge($this->checking, $date, $paid, 'RENT')->id,
+                'deviation' => $paid + 190000,
+            ]);
+        }
+
+        $this->actingAs($this->user)->post(route('forecast.items.drift', $this->rent))->assertSessionHasNoErrors();
+
+        expect(editingVersions($this->rent))->toBe(['2026-01-30' => -190000, $from => -201000]);
+    })->with([
+        'east of UTC, just past its midnight: the 30th of November is gone' => ['Pacific/Auckland', '2026-11-30 11:30:00', '2026-12-30'],
+        'east of UTC, before its midnight: the 30th of November is today' => ['Pacific/Auckland', '2026-11-30 10:30:00', '2026-11-30'],
+        'west of UTC, before its midnight: the 30th of November is today' => ['America/Los_Angeles', '2026-12-01 07:30:00', '2026-11-30'],
+        'west of UTC, past its midnight: the 30th of November is gone' => ['America/Los_Angeles', '2026-12-01 08:30:00', '2026-12-30'],
+    ]);
+});
