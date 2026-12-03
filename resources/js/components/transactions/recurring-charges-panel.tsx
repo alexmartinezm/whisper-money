@@ -295,6 +295,8 @@ function useOpenedCharge(
     recurringCharges: ForecastRecurringCharges | undefined,
 ): {
     charge: ForecastRecurringCharge | null;
+    /** The owner's day the charges were detected on (sync adaptation). */
+    today: string | null;
     openCharge: (charge: ForecastRecurringCharge) => void;
     back: () => void;
 } {
@@ -314,6 +316,7 @@ function useOpenedCharge(
                 : (latest?.charges.find(
                       (charge) => charge.key === opened.key,
                   ) ?? opened),
+        today: latest?.today ?? null,
         openCharge: setOpened,
         back: () => setOpened(null),
     };
@@ -340,7 +343,7 @@ export function RecurringChargesPanel({
     newKeys,
 }: RecurringChargesPanelProps) {
     const isMobile = useIsMobile();
-    const { charge, openCharge, back } = useOpenedCharge(
+    const { charge, today, openCharge, back } = useOpenedCharge(
         open,
         recurringCharges,
     );
@@ -392,6 +395,7 @@ export function RecurringChargesPanel({
                             <RecurringChargeBack onBack={back} />
                             <RecurringChargeHeading
                                 charge={charge}
+                                today={today}
                                 title={(name) => (
                                     <DrawerTitle className="text-[19px] leading-snug font-semibold">
                                         {name}
@@ -426,6 +430,7 @@ export function RecurringChargesPanel({
                         <RecurringChargeBack onBack={back} />
                         <RecurringChargeHeading
                             charge={charge}
+                            today={today}
                             title={(name) => (
                                 <SheetTitle className="text-xl leading-snug">
                                     {name}

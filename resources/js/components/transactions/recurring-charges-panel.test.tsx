@@ -645,4 +645,53 @@ describe('RecurringChargesPanel', () => {
             within(rowOf('Netflix')).getByRole('img', { name: 'New' }),
         ).toBeTruthy();
     });
+
+    it('labels what an opened charge cannot read: its name, its account and its transactions’ descriptions (sync adaptation)', async () => {
+        answerHistory({
+            ...gymHistory,
+            transactions: gymHistory.transactions.map((transaction) => ({
+                ...transaction,
+                description: null,
+                accountName: '',
+            })),
+        });
+        renderPanel(data([charge({ key: 'gym', name: '', accountName: '' })]));
+
+        openRow('Unnamed line');
+
+        expect(
+            screen.getByRole('heading', { name: 'Unnamed line' }),
+        ).toBeTruthy();
+        expect(
+            screen.getByText('Monthly · Encrypted account · next on Dec 24'),
+        ).toBeTruthy();
+
+        await screen.findAllByText('••••••••••');
+        const transactions = document.querySelectorAll<HTMLElement>(
+            '[data-test="recurring-detail-transaction"]',
+        );
+
+        expect(transactions).toHaveLength(3);
+        expect(transactions[0].textContent).toContain(
+            'Encrypted account · Leisure',
+        );
+        expect(document.body.textContent).not.toContain('null');
+    });
+
+    it('tells an opened charge is late by the owner’s day the server sent, not the browser’s clock (sync adaptation)', () => {
+        answerHistory(gymHistory);
+        // The browser is already past the due date; the owner is not.
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2026-12-10T12:00:00Z'));
+
+        renderPanel({
+            ...data([charge({ key: 'Gym', nextChargeOn: '2026-12-05' })]),
+            today: '2026-12-04',
+        });
+        openRow('Gym');
+
+        expect(
+            screen.getByText('Monthly · Checking · next on Dec 5'),
+        ).toBeTruthy();
+    });
 });

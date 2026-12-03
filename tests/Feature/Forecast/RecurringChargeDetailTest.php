@@ -16,7 +16,7 @@ use Laravel\Pennant\Feature;
 beforeEach(function () {
     $this->travelTo('2026-11-26 12:00:00');
 
-    $this->user = User::factory()->onboarded()->paywallSeen()->subscribed()->create(['currency_code' => 'EUR']);
+    $this->user = User::factory()->onboarded()->subscribed()->create(['currency_code' => 'EUR', 'paywall_seen_at' => now()]);
     recurringChargesHistory($this->user);
     Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
 });
@@ -82,7 +82,7 @@ it('leaves out what the charge took before the window', function () {
 
 it('answers 404 for a charge the user does not pay, another user\'s included', function () {
     $netflix = detailChargeNamed($this->user, 'Netflix');
-    $other = User::factory()->onboarded()->paywallSeen()->subscribed()->create(['currency_code' => 'EUR']);
+    $other = User::factory()->onboarded()->subscribed()->create(['currency_code' => 'EUR', 'paywall_seen_at' => now()]);
     Feature::for($other)->activate(RecurringChargesInTransactions::class);
 
     $this->actingAs($this->user)->getJson(route('forecast.recurring-charges.show', str_repeat('a', 40)))->assertNotFound();

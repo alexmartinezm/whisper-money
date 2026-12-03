@@ -6,6 +6,7 @@ import {
     kindLabels,
     type RunRecurringAction,
 } from '@/components/transactions/recurring-charge-row';
+import { ENCRYPTED_PLACEHOLDER } from '@/components/transactions/transaction-description';
 import { AmountDisplay } from '@/components/ui/amount-display';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -23,6 +24,7 @@ import {
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useLocale } from '@/hooks/use-locale';
 import { useRecurringChargeHistory } from '@/hooks/use-recurring-charge-history';
+import { accountLabel, lineLabel } from '@/lib/forecast/format';
 import { nextChargeLabel } from '@/lib/recurring-charges';
 import {
     type ForecastRecurringCharge,
@@ -82,12 +84,19 @@ function KindBadge({ charge }: { charge: ForecastRecurringCharge }) {
     );
 }
 
-/** "Monthly · Checking · next on 24 Dec". */
-function chargeMeta(charge: ForecastRecurringCharge, locale: string): string {
+/**
+ * "Monthly · Checking · next on 24 Dec". `today` is the owner's day the
+ * server sent with the charges (sync adaptation: never the browser's clock).
+ */
+function chargeMeta(
+    charge: ForecastRecurringCharge,
+    locale: string,
+    today: string | null,
+): string {
     return [
         frequencyLabel(charge.frequency),
-        charge.accountName,
-        nextChargeLabel(charge, locale),
+        charge.accountName === null ? null : accountLabel(charge.accountName),
+        today === null ? null : nextChargeLabel(charge, locale, today),
     ]
         .filter(Boolean)
         .join(' · ');
@@ -96,9 +105,12 @@ function chargeMeta(charge: ForecastRecurringCharge, locale: string): string {
 /** The charge's name, its kind and when it comes next. */
 export function RecurringChargeHeading({
     charge,
+    today,
     title,
 }: {
     charge: ForecastRecurringCharge;
+    /** `YYYY-MM-DD`: the owner's day the charges were detected on. */
+    today: string | null;
     /** The sheet's or drawer's title element, around the name. */
     title: (name: string) => ReactNode;
 }) {
@@ -106,10 +118,10 @@ export function RecurringChargeHeading({
 
     return (
         <div className="flex flex-col gap-1.5">
-            {title(charge.name)}
+            {title(lineLabel(charge.name))}
             <div className="flex flex-wrap items-center gap-1.5 text-[13px] text-muted-foreground">
                 <KindBadge charge={charge} />
-                <span>{chargeMeta(charge, locale)}</span>
+                <span>{chargeMeta(charge, locale, today)}</span>
             </div>
         </div>
     );
@@ -294,7 +306,12 @@ function TransactionRow({
 }) {
     const locale = useLocale();
     const date = formatDate(transaction.date, 'd MMM yyyy', locale);
-    const where = [transaction.accountName, transaction.categoryName]
+    const where = [
+        transaction.accountName === null
+            ? null
+            : accountLabel(transaction.accountName),
+        transaction.categoryName,
+    ]
         .filter(Boolean)
         .join(' · ');
 
@@ -308,7 +325,7 @@ function TransactionRow({
             </span>
             <span className="flex min-w-0 flex-1 flex-col gap-px">
                 <span className="truncate text-sm">
-                    {transaction.description}
+                    {transaction.description ?? ENCRYPTED_PLACEHOLDER}
                 </span>
                 <span className="truncate text-xs text-muted-foreground">
                     <span className="md:hidden">

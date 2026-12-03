@@ -480,7 +480,9 @@ export interface RecurringChargeTransaction {
     id: string;
     /** `YYYY-MM-DD`. */
     date: string;
-    description: string;
+    /** Null while it is still encrypted on the owner's device (sync adaptation). */
+    description: string | null;
+    /** Empty while it is still encrypted on the owner's device: see `accountLabel()`. */
     accountName: string | null;
     categoryName: string | null;
     /** Signed, in minor units. */

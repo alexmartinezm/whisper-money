@@ -17,13 +17,17 @@ use App\Services\Forecast\Data\RecurringCharge;
  * The average is over the months since the charge first shows up in the
  * window, the month in progress included, so a charge that started three
  * months ago is not diluted by the nine empty months before it.
+ *
+ * Sync adaptation: a description or an account name still encrypted on the
+ * owner's device goes out empty (`description` null, `accountName` an
+ * empty string), never as ciphertext: the client labels both.
  */
 class RecurringChargeHistory
 {
     private const MONTHS = 12;
 
     /**
-     * @return array{months: list<array{month: string, amount: int, count: int}>, transactions: list<array{id: string, date: string, description: string, accountName: string|null, categoryName: string|null, amount: int, currencyCode: string}>, lastCharge: int|null, total: int, average: int}
+     * @return array{months: list<array{month: string, amount: int, count: int}>, transactions: list<array{id: string, date: string, description: string|null, accountName: string|null, categoryName: string|null, amount: int, currencyCode: string}>, lastCharge: int|null, total: int, average: int}
      */
     public function of(User $user, RecurringCharge $charge): array
     {
@@ -34,7 +38,7 @@ class RecurringChargeHistory
             ->where('user_id', $user->id)
             ->whereKey($charge->transactionIds)
             ->whereBetween('transaction_date', [$from, $today])
-            ->with(['account:id,name', 'category:id,name'])
+            ->with(['account:id,name,name_iv', 'category:id,name'])
             ->orderByDesc('transaction_date')
             ->orderByDesc('id')
             ->get();
@@ -54,15 +58,15 @@ class RecurringChargeHistory
     }
 
     /**
-     * @return array{id: string, date: string, description: string, accountName: string|null, categoryName: string|null, amount: int, currencyCode: string}
+     * @return array{id: string, date: string, description: string|null, accountName: string|null, categoryName: string|null, amount: int, currencyCode: string}
      */
     private function transactionOf(Transaction $transaction): array
     {
         return [
             'id' => $transaction->id,
             'date' => $transaction->transaction_date->toDateString(),
-            'description' => (string) $transaction->description,
-            'accountName' => $transaction->account?->name,
+            'description' => DescriptionFingerprint::readableDescription($transaction),
+            'accountName' => $transaction->account?->readableName(),
             'categoryName' => $transaction->category?->name,
             'amount' => $transaction->amount,
             'currencyCode' => $transaction->currency_code,

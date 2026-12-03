@@ -6,10 +6,13 @@ use App\Features\RecurringChargesInTransactions;
 use App\Models\Account;
 use App\Models\AccountBalance;
 use App\Models\ForecastRecurringKind;
+use App\Models\Space;
+use App\Models\Transaction;
 use App\Models\User;
 use App\Services\Ai\AiCategorizationGate;
 use App\Services\Forecast\Data\RecurringCharge;
 use App\Services\Forecast\RecurringCharges;
+use App\Services\TransactionSplitter;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
 use Inertia\Testing\AssertableInertia;
@@ -127,4 +130,131 @@ it('classifies no charge on its own: the panel queues no job and sends no reques
         ->and(class_exists('App\\Jobs\\ClassifyRecurringChargesJob'))->toBeFalse()
         ->and(class_exists('App\\Services\\Ai\\RecurringChargeKindClassifier'))->toBeFalse()
         ->and(config('ai_categorization.recurring_kind_confidence'))->toBeNull();
+});
+
+/*
+ * One charge opened from the panel (upstream #1459): its last 12 months and
+ * the transactions it was detected from. On this fork a description or an
+ * account name may still be encrypted on the owner's device, the window is
+ * the owner's, and the transactions are the ones the detector found in the
+ * user's active space, worked out again on each request.
+ */
+
+/**
+ * The detail of `$user`'s only charge, or of the one named `$name`.
+ *
+ * @return array<string, mixed>
+ */
+function recurringAdaptationDetail(User $user, ?string $name = null): array
+{
+    $charges = collect(app(RecurringCharges::class)->for($user, $user->activeSpace()->id));
+    $charge = $name === null ? $charges->sole() : $charges->firstOrFail(fn (RecurringCharge $charge): bool => $charge->name === $name);
+
+    return test()->actingAs($user)->getJson(route('forecast.recurring-charges.show', $charge->key))->assertOk()->json();
+}
+
+it('sends a charge\'s detail no ciphertext: an encrypted description goes out null and an encrypted account name empty', function () {
+    $this->travelTo('2026-11-26 12:00:00');
+    $user = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
+    Feature::for($user)->activate(RecurringChargesInTransactions::class);
+    recurringAdaptationGym(
+        $user,
+        ['name' => 'U2FsdGVkX1+cipherAccount==', 'name_iv' => 'iv-account'],
+        ['description' => 'U2FsdGVkX1+cipherGym==', 'description_iv' => 'iv-gym', 'creditor_name' => null],
+    );
+
+    $detail = recurringAdaptationDetail($user);
+
+    expect($detail['transactions'])->toHaveCount(7)
+        ->and(array_unique(array_column($detail['transactions'], 'description'), SORT_REGULAR))->toBe([null])
+        ->and(array_unique(array_column($detail['transactions'], 'accountName')))->toBe([''])
+        ->and($detail['transactions'][0]['categoryName'])->toBe('Sport')
+        ->and(json_encode($detail))->not->toContain('cipher');
+});
+
+it('sends a charge\'s detail its description and account name as they are when nothing is encrypted', function () {
+    $this->travelTo('2026-11-26 12:00:00');
+    $user = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
+    Feature::for($user)->activate(RecurringChargesInTransactions::class);
+    recurringAdaptationGym($user);
+
+    expect(recurringAdaptationDetail($user)['transactions'][0])->toMatchArray(['description' => 'GYM', 'accountName' => 'Checking']);
+});
+
+it('reads a charge\'s 12 months up to the owner\'s today, at a moment when UTC is on another day', function (string $timezone, string $now, string $first, string $last) {
+    $this->travelTo($now);
+    $user = User::factory()->onboarded()->create(['currency_code' => 'EUR', 'timezone' => $timezone]);
+    Feature::for($user)->activate(RecurringChargesInTransactions::class);
+    recurringAdaptationGym($user);
+
+    $months = array_column(recurringAdaptationDetail($user)['months'], 'month');
+
+    expect($months)->toHaveCount(12)
+        ->and($months[0])->toBe($first)
+        ->and($months[11])->toBe($last);
+})->with([
+    // Already December for the owner, still November in UTC.
+    'Auckland, just past midnight on 1 December there' => ['Pacific/Auckland', '2026-11-30 11:30:00', '2026-01', '2026-12'],
+    // Still November for the owner, already December in UTC.
+    'Los Angeles, just before midnight on 30 November there' => ['America/Los_Angeles', '2026-12-01 07:30:00', '2025-12', '2026-11'],
+]);
+
+it('never lists a transaction of the user\'s in another space, even on the charge\'s account', function () {
+    $this->travelTo('2026-11-26 12:00:00');
+    $user = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
+    Feature::for($user)->activate(RecurringChargesInTransactions::class);
+    $checking = recurringAdaptationGym($user);
+    $elsewhere = Space::factory()->create(['owner_id' => $user->id]);
+    $stray = forecastCharge($checking, '2026-11-02', -4500, 'GYM', null, ['creditor_name' => 'Basic Fit', 'space_id' => $elsewhere->id]);
+
+    expect($stray->fresh()->space_id)->toBe($elsewhere->id);
+
+    $detail = recurringAdaptationDetail($user);
+
+    expect($detail['transactions'])->toHaveCount(7)
+        ->and(array_column($detail['transactions'], 'id'))->not->toContain($stray->id);
+});
+
+it('leaves out a transaction deleted since the panel loaded: the detail works the charge out again', function () {
+    $this->travelTo('2026-11-26 12:00:00');
+    $user = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
+    Feature::for($user)->activate(RecurringChargesInTransactions::class);
+    $checking = recurringAdaptationGym($user);
+    $key = collect(app(RecurringCharges::class)->for($user, $user->activeSpace()->id))->sole()->key;
+    $deleted = Transaction::query()->where('account_id', $checking->id)->where('transaction_date', '2026-08-02')->sole();
+    $deleted->delete();
+
+    $detail = $this->actingAs($user)->getJson(route('forecast.recurring-charges.show', $key))->assertOk()->json();
+
+    expect($detail['transactions'])->toHaveCount(6)
+        ->and(array_column($detail['transactions'], 'id'))->not->toContain($deleted->id)
+        ->and($detail['months'][8])->toBe(['month' => '2026-08', 'amount' => 0, 'count' => 0]);
+});
+
+/*
+ * Forecast's detection reads a split's parts as ordinary rows (owner
+ * decision, as upstream): the detail lists each part, not the original in
+ * the trash. The month the split happened in counts what the parts add up
+ * to, as two charges, and "last charge" is one part, not the whole payment.
+ */
+it('lists a split charge by its parts, never the original in the trash', function () {
+    $this->travelTo('2026-11-26 12:00:00');
+    $user = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
+    Feature::for($user)->activate(RecurringChargesInTransactions::class);
+    $checking = recurringAdaptationGym($user);
+    $original = Transaction::query()->where('account_id', $checking->id)->where('transaction_date', '2026-11-02')->sole();
+    $parts = app(TransactionSplitter::class)->split($original, [
+        ['amount' => -3000, 'category_id' => $original->category_id],
+        ['amount' => -1500, 'category_id' => null],
+    ]);
+
+    $detail = recurringAdaptationDetail($user);
+    $ids = array_column($detail['transactions'], 'id');
+
+    expect($ids)->toHaveCount(8)
+        ->and($ids)->not->toContain($original->id)
+        ->and(array_slice($ids, 0, 2))->toEqualCanonicalizing($parts->pluck('id')->all())
+        ->and($detail['months'][11])->toBe(['month' => '2026-11', 'amount' => 4500, 'count' => 2])
+        ->and($detail['total'])->toBe(7 * 4500)
+        ->and($detail['lastCharge'])->toBeIn([3000, 1500]);
 });
