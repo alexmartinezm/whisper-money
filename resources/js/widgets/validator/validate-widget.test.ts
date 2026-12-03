@@ -672,8 +672,11 @@ describe('validateWidget evasion battery', () => {
         expect(
             validateWidget(widget('<Bar dataKey="width" />'))[0].message,
         ).toMatch(
-            /"width" is a name charts keep for themselves.*Give it another name in the rows/,
+            /"width" is a name charts keep for themselves.*Give it another name in the rows, e\.g\. .*rowWidth: row\.width.*dataKey="rowWidth"/,
         );
+        expect(
+            validateWidget(widget('<XAxis dataKey="id" />'))[0].message,
+        ).toContain('rowId: row.id })) and dataKey="rowId"');
         expect(
             validateWidget(widget('<Bar fill="RGB(0, 0, 0)" />'))[0].message,
         ).toContain('is a color: a name');

@@ -403,6 +403,17 @@ function checkText(
     }
 }
 
+/** How to carry a row field under another name: `width` as `rowWidth`. */
+function renameHint(prop: string, field: string): string {
+    if (!/^[A-Za-z]\w*$/.test(field)) {
+        return `Give it another name in the rows and write that name in ${prop}.`;
+    }
+
+    const renamed = `row${field[0].toUpperCase()}${field.slice(1)}`;
+
+    return `Give it another name in the rows, e.g. rows.map((row) => ({ ...row, ${renamed}: row.${field} })) and ${prop}="${renamed}".`;
+}
+
 /**
  * A chart key or id written as text is a plain name (isPlainChartKey), and a
  * chart key names a field rows keep (isFieldLeftOutOfCharts). Only literals
@@ -435,7 +446,7 @@ function checkChartKeyLiterals(
             context.report(
                 node,
                 'component-prop',
-                `\`${label}\` names a field charts never receive: "${node.text}" is a name charts keep for themselves, and a row field named like an element attribute (width, height, id, className, d, values…) is not passed to the chart, at any depth. Give it another name in the rows, e.g. rows.map((row) => ({ ...row, rowWidth: row.width })) and ${prop}="rowWidth".`,
+                `\`${label}\` names a field charts never receive: "${node.text}" is a name charts keep for themselves, and a row field named like an element attribute (width, height, id, className, d, values…) is not passed to the chart, at any depth. ${renameHint(prop, node.text)}`,
             );
         }
 
