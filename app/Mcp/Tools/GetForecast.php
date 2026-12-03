@@ -2,7 +2,7 @@
 
 namespace App\Mcp\Tools;
 
-use App\Features\Forecast;
+use App\Mcp\Tools\Concerns\GuardsForecast;
 use App\Mcp\Tools\Concerns\PresentsForecast;
 use App\Models\User;
 use App\Services\Forecast\ForecastPresenter;
@@ -13,32 +13,25 @@ use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
-use Laravel\Pennant\Feature;
 
 /**
  * The cash-flow forecast ("Previsión") the forecast page shows, for every
  * account it includes in a space together with their total (the page's
  * "All accounts" view), or for one of them. Served only to users with
  * the Forecast flag on: for anyone else the tool is neither listed nor
- * callable. It returns the months the page shows: the month in progress
+ * callable (GuardsForecast, sync adaptation). It returns the months the page shows: the month in progress
  * and the horizon, the same for every user (this fork has no plans).
  */
 #[IsReadOnly]
 #[Description('Cash-flow forecast per account: each month\'s income, expenses, lowest balance and date, close and probable range, plus strong/soft low-balance alerts and their causes.')]
 class GetForecast extends McpTool
 {
+    use GuardsForecast;
     use PresentsForecast;
 
     private const HORIZONS = [3, 6, 12];
 
     private const DEFAULT_HORIZON = 12;
-
-    public function shouldRegister(): bool
-    {
-        $user = auth()->user();
-
-        return $user instanceof User && Feature::for($user)->active(Forecast::class);
-    }
 
     /**
      * @return array<string, mixed>

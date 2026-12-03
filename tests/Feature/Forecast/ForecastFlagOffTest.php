@@ -4,6 +4,10 @@ use App\Enums\AccountType;
 use App\Features\Forecast;
 use App\Jobs\MatchTransactionsToForecast;
 use App\Listeners\MatchTransactionToForecast;
+use App\Mcp\Servers\WhisperMoneyServer;
+use App\Mcp\Tools\Concerns\GuardsForecast;
+use App\Mcp\Tools\Concerns\PresentsForecast;
+use App\Mcp\Tools\GetForecast;
 use App\Models\Account;
 use App\Models\ForecastAccountSetting;
 use App\Models\ForecastAlert;
@@ -27,9 +31,12 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
 use Inertia\Testing\AssertableInertia as Assert;
+use Laravel\Mcp\Request as McpRequest;
 use Laravel\Pennant\Feature;
 use Laravel\Pennant\Middleware\EnsureFeaturesAreActive;
 use Tests\Support\FullImportFixtures as Fixtures;
+
+use function Pest\Laravel\withHeaders;
 
 /*
  * The forecast ships dark: with the `Forecast` flag off, none of its
@@ -487,5 +494,62 @@ describe('the audience', function () {
         $this->artisan('feature:disable', ['feature' => 'Forecast', 'target' => $user->email])->assertSuccessful();
 
         expect(app(ForecastAudience::class)->users()->all())->toBe([]);
+    });
+});
+
+/**
+ * The names tools/list serves $user over the real endpoint.
+ *
+ * @return list<string>
+ */
+function forecastFlagOffListedTools(User $user): array
+{
+    $plain = $user->createToken('mcp', ['mcp:read'])->plainTextToken;
+    app('auth')->forgetGuards();
+
+    return array_column(withHeaders(['Authorization' => "Bearer {$plain}"])
+        ->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])
+        ->assertOk()
+        ->json('result.tools'), 'name');
+}
+
+describe('the MCP tool', function () {
+    it('is the only forecast tool, and it is behind the flag, so a new one without it fails here', function () {
+        $forecastTools = collect((new ReflectionClass(WhisperMoneyServer::class))->getDefaultProperties()['tools'])
+            ->filter(fn (string $tool): bool => str_contains(class_basename($tool), 'Forecast')
+                || in_array(PresentsForecast::class, class_uses_recursive($tool), true))
+            ->values();
+
+        expect($forecastTools->all())->toBe([GetForecast::class]);
+        $forecastTools->each(fn (string $tool) => expect(class_uses_recursive($tool))->toContain(GuardsForecast::class));
+    });
+
+    it('is neither listed nor run, and reads no forecast table, without the flag', function () {
+        [$user] = forecastFlagOffOwner();
+        // In the account's currency, so the all-accounts total needs no exchange rate.
+        $user->forceFill(['currency_code' => 'EUR'])->save();
+
+        $queries = forecastFlagOffQueriesOf(function () use ($user): void {
+            expect(forecastFlagOffListedTools($user))->not->toContain('get_forecast')->toContain('get_runway');
+
+            WhisperMoneyServer::actingAs($user)->tool(GetForecast::class)
+                ->assertHasErrors(['Tool [get_forecast] not found.']);
+
+            // Reached anyway, the tool refuses before reading anything.
+            $this->actingAs($user);
+            $response = app(GetForecast::class)->handle(new McpRequest);
+
+            expect($response->isError())->toBeTrue()
+                ->and((string) $response->content())->toBe('The forecast is not enabled for this account.');
+        });
+
+        expect(array_values(array_filter($queries, fn (string $sql): bool => str_contains($sql, 'forecast_'))))->toBe([])
+            ->and(DB::table('features')->where('name', Forecast::class)->where('value', '!=', 'false')->count())->toBe(0);
+
+        // With the flag the same user gets it: the gate is the flag's.
+        Feature::for($user)->activate(Forecast::class);
+
+        expect(forecastFlagOffListedTools($user))->toContain('get_forecast');
+        WhisperMoneyServer::actingAs($user)->tool(GetForecast::class)->assertOk()->assertHasNoErrors();
     });
 });
