@@ -11,8 +11,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * The kind a recurring charge was given, named by its charge key (see
- * RecurringCharge::$key), and by whom: the user, or the AI. The AI leaves
- * `kind` empty when it could not tell; the user's choice always wins.
+ * RecurringCharge::$key), and by whom (`source`). Sync adaptation: the fork
+ * does not take upstream's AI classification, so the user is the only one
+ * who sets it; the `ai` source stays in the enum, with no writer, to keep the
+ * schema upstream's.
  *
  * @property string $id
  * @property string $user_id
