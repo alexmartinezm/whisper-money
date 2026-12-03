@@ -34,7 +34,7 @@ export default function ConnectionComplete({
                         )}
 
                         <div className="flex flex-col gap-3">
-                            <h1 className="font-heading text-3xl font-semibold sm:text-4xl">
+                            <h1 className="text-3xl font-semibold sm:text-4xl">
                                 {title}
                             </h1>
                             <p className="text-lg text-[#706f6c] dark:text-[#A1A09A]">
