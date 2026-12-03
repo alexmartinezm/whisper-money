@@ -75,7 +75,7 @@
         "@types/react": "^19.2.14",
         "@types/react-dom": "^19.2.3",
         "@vitejs/plugin-react": "^5.1.4",
-        "axios": "^1.19.0",
+        "axios": "^1.22.0",
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
         "cmdk": "^1.1.1",
@@ -103,7 +103,7 @@
         "typescript": "^5.9.3",
         "uuidv7": "^1.1.0",
         "vaul": "^1.1.2",
-        "vite": "^7.3.1",
+        "vite": "^7.3.8",
         "web-haptics": "^0.0.6",
         "xlsx": "^0.18.5"
     },

@@ -121,6 +121,55 @@ describe('TransactionListRow', () => {
         expect(labelLine.nextElementSibling).toHaveTextContent('Weekly shop');
     });
 
+    it("draws each label chip in the label's own colour", () => {
+        renderRow({
+            transaction: buildTransaction({
+                label_ids: ['label-trip', 'label-home'],
+            }),
+        });
+
+        const classesOf = (name: string) => [
+            ...screen.getByText(name).classList,
+        ];
+
+        expect(classesOf('Trip')).toEqual(
+            expect.arrayContaining([
+                'bg-blue-100',
+                'text-blue-700',
+                'dark:bg-blue-900/30',
+                'dark:text-blue-300',
+            ]),
+        );
+        expect(classesOf('Home')).toEqual(
+            expect.arrayContaining(['bg-green-100', 'text-green-700']),
+        );
+        expect(classesOf('Trip')).not.toContain('bg-neutral-100');
+    });
+
+    it('marks a savings goal label with a piggy bank, any other with a tag', () => {
+        renderRow({
+            labels: [
+                ...labels,
+                {
+                    id: 'label-goal',
+                    name: 'Holidays',
+                    color: 'amber',
+                    source: 'saving_goal',
+                },
+            ] as Label[],
+            transaction: buildTransaction({
+                label_ids: ['label-trip', 'label-goal'],
+            }),
+        });
+
+        expect(
+            screen.getByText('Holidays').querySelector('.lucide-piggy-bank'),
+        ).not.toBeNull();
+        expect(
+            screen.getByText('Trip').querySelector('.lucide-tag'),
+        ).not.toBeNull();
+    });
+
     it('draws no label line when there is nothing to show', () => {
         renderRow({
             transaction: buildTransaction({ label_ids: ['label-trip'] }),

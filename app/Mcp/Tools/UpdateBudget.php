@@ -26,7 +26,7 @@ class UpdateBudget extends WriteTool
             'name' => $schema->string()->description('New budget name.'),
             'allocated_amount' => $schema->integer()->min(0)->description('New allocation in minor units.'),
             'category_ids' => $schema->array()->items($schema->string())->description('Replacement set of tracked category ids.'),
-            'label_ids' => $schema->array()->items($schema->string())->description('Replacement set of tracked label ids.'),
+            'label_ids' => $schema->array()->items($schema->string())->description('Replacement set of tracked label ids. A label the budget already tracks can stay once archived; adding another archived label (see list_labels) is refused.'),
             'expense_type' => $this->expenseTypeSchema($schema),
             'space' => $schema->string()->description('Space id. Defaults to the personal space.'),
         ];

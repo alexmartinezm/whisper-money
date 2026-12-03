@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { EmptyState, EmptyStateDescription } from '@/components/ui/empty-state';
 import type { AutomationRule } from '@/types/automation-rule';
+import { assignableLabels } from '@/types/label';
 import type { ServerTransaction } from '@/types/transaction';
 import { __ } from '@/utils/i18n';
 import { format, parseISO } from 'date-fns';
@@ -435,7 +436,8 @@ function PreviewRow({
         : '';
     const currentCategory = transaction.category?.name ?? __('Uncategorized');
     const newCategory = rule.category?.name ?? null;
-    const newLabels = rule.labels ?? [];
+    // The server skips archived labels when it runs the rule.
+    const newLabels = assignableLabels(rule.labels ?? []);
     const existingLabelIds = new Set(
         transaction.labels?.map((l) => l.id) ?? [],
     );

@@ -23,22 +23,31 @@ vi.mock('@/components/ui/amount-input', () => ({
 vi.mock('@/components/ui/multi-select', () => ({
     MultiSelect: ({
         id,
+        options,
         selected,
         onChange,
     }: {
         id: string;
+        options: { value: string; label: string }[];
         selected: string[];
         onChange: (value: string[]) => void;
     }) => (
-        <button
-            type="button"
-            aria-label={id}
-            onClick={() =>
-                onChange(id === 'categories' ? ['category-2'] : ['label-1'])
-            }
-        >
-            {selected.join(',')}
-        </button>
+        <>
+            <button
+                type="button"
+                aria-label={id}
+                onClick={() =>
+                    onChange(id === 'categories' ? ['category-2'] : ['label-1'])
+                }
+            >
+                {selected.join(',')}
+            </button>
+            {options.map((option) => (
+                <span key={option.value} data-testid={`${id}-option`}>
+                    {option.label}
+                </span>
+            ))}
+        </>
     ),
 }));
 
@@ -115,6 +124,39 @@ describe('EditBudgetDialog', () => {
             },
             expect.any(Object),
         );
+    });
+
+    it('offers no archived label, except one the budget already tracks', () => {
+        const archivedAt = '2026-02-01T00:00:00Z';
+        const oldFlat = {
+            id: 'label-old',
+            name: 'Old flat',
+            color: 'red',
+            archived_at: archivedAt,
+        } as Label;
+        const gone = {
+            id: 'label-gone',
+            name: 'Gone',
+            color: 'gray',
+            archived_at: archivedAt,
+        } as Label;
+
+        render(
+            <EditBudgetDialog
+                budget={makeBudget({ labels: [oldFlat] })}
+                categories={categories}
+                labels={[...labels, oldFlat, gone]}
+                open={true}
+                onOpenChange={vi.fn()}
+            />,
+        );
+
+        expect(
+            screen
+                .getAllByTestId('labels-option')
+                .map((option) => option.textContent),
+        ).toEqual(['Holiday', 'Old flat']);
+        expect(screen.getByLabelText('labels').textContent).toBe('label-old');
     });
 
     it('shows the budget expense type', () => {

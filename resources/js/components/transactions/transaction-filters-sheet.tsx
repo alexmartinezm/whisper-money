@@ -59,7 +59,11 @@ import {
     getCategoryColorClasses,
     getCategoryTypeLabel,
 } from '@/types/category';
-import { getLabelColorClasses, type Label } from '@/types/label';
+import {
+    getLabelColorClasses,
+    isArchivedLabel,
+    type Label,
+} from '@/types/label';
 import { type TransactionFilters } from '@/types/transaction';
 import { __ } from '@/utils/i18n';
 import {
@@ -391,6 +395,11 @@ function FiltersDraft({
                                     id: label.id,
                                     label: label.name,
                                     checked: draft.labelIds.includes(label.id),
+                                    // Archived labels still filter, as on the
+                                    // desktop's label facet.
+                                    hint: isArchivedLabel(label)
+                                        ? __('Archived')
+                                        : undefined,
                                     leading: (
                                         <OptionCircle className={colors.bg}>
                                             <LabelIcon
@@ -715,6 +724,8 @@ interface CheckOption<Id extends string = string> {
     leading?: ReactNode;
     /** Nesting, for subcategories. */
     depth?: number;
+    /** A note after the name, such as "Archived"; the option shows dimmed. */
+    hint?: string;
 }
 
 /**
@@ -754,8 +765,20 @@ function CheckOptions<Id extends string>({
                         checked={option.checked}
                         onCheckedChange={() => onToggle(option.id)}
                     />
-                    {option.leading}
-                    <span className="min-w-0 truncate">{option.label}</span>
+                    <span
+                        className={cn(
+                            'flex min-w-0 items-center gap-3',
+                            option.hint && 'opacity-60',
+                        )}
+                    >
+                        {option.leading}
+                        <span className="min-w-0 truncate">{option.label}</span>
+                        {option.hint && (
+                            <span className="shrink-0 text-xs text-muted-foreground">
+                                {option.hint}
+                            </span>
+                        )}
+                    </span>
                 </label>
             ))}
             {options.length > OPTIONS_SHOWN && (

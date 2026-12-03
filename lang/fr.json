@@ -2871,5 +2871,11 @@
     "Split into parts": "Répartir en parties",
     "Divide :amount across categories": "Répartir :amount entre catégories",
     "Part of a split transaction": "Partie d'une transaction répartie",
-    "Update the description, category and notes for this part of the split.": "Mettez à jour la description, la catégorie et les notes de cette partie de la répartition."
+    "Update the description, category and notes for this part of the split.": "Mettez à jour la description, la catégorie et les notes de cette partie de la répartition.",
+    "The label “:name” is archived, so it cannot be added. Unarchive it first to use it again.": "L’étiquette « :name » est archivée et ne peut pas être ajoutée. Désarchivez-la pour l’utiliser à nouveau.",
+    "There is an archived label called “:name”. Unarchive it instead of reusing its name.": "Vous avez déjà une étiquette archivée nommée « :name ». Désarchivez-la au lieu de réutiliser son nom.",
+    "Archive": "Archiver",
+    "Unarchive": "Désarchiver",
+    "The label “:name” is archived. Unarchive it in Settings → Labels to use it.": "L’étiquette « :name » est archivée. Désarchivez-la dans Configuration → Balises pour l’utiliser.",
+    "Archived: once removed, it cannot be added again.": "Archivée : une fois retirée, elle ne peut plus être ajoutée."
 }

@@ -3,6 +3,7 @@ import { evaluateRulesForNewTransaction } from '@/lib/rule-engine';
 import { transactionSyncService } from '@/services/transaction-sync';
 import type { AutomationRule } from '@/types/automation-rule';
 import type { Category } from '@/types/category';
+import type { Label } from '@/types/label';
 import type { DecryptedTransaction } from '@/types/transaction';
 import { todayDateString } from '@/utils/date';
 import {
@@ -994,6 +995,49 @@ describe('EditTransactionDialog', () => {
         expect(payload).not.toHaveProperty('amount');
     });
 
+    it('keeps an archived label the transaction already carries when editing', async () => {
+        const transaction = {
+            ...manualTransaction,
+            id: 'tx-labelled',
+            label_ids: ['label-1', 'label-2'],
+        } as DecryptedTransaction;
+
+        render(
+            <EditTransactionDialog
+                transaction={transaction}
+                categories={[]}
+                accounts={[checkingAccount]}
+                banks={[]}
+                labels={
+                    [
+                        { id: 'label-1', name: 'Home', archived_at: null },
+                        {
+                            id: 'label-2',
+                            name: 'Old flat',
+                            archived_at: '2026-02-01T00:00:00Z',
+                        },
+                    ] as Label[]
+                }
+                open
+                onOpenChange={vi.fn()}
+                onSuccess={vi.fn()}
+                mode="edit"
+            />,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+        await waitFor(() =>
+            expect(transactionSyncService.update).toHaveBeenCalledOnce(),
+        );
+
+        // Only a copy leaves archived labels behind: an edit that dropped
+        // them would take the label off for good.
+        expect(
+            vi.mocked(transactionSyncService.update).mock.calls[0][1],
+        ).toMatchObject({ label_ids: ['label-1', 'label-2'] });
+    });
+
     it('uses the authoritative update response for the visible transaction state', async () => {
         const onSuccess = vi.fn();
         vi.mocked(transactionSyncService.update).mockResolvedValueOnce({
@@ -1909,6 +1953,33 @@ describe('EditTransactionDialog', () => {
                     category_chip_changed: false,
                 }),
             );
+        });
+
+        it('leaves archived labels behind on a duplicate', async () => {
+            renderCreateDialog({
+                accounts: [checkingAccount, savingsAccount],
+                labels: [
+                    { id: 'label-1', name: 'Home', archived_at: null },
+                    {
+                        id: 'label-2',
+                        name: 'Old flat',
+                        archived_at: '2026-02-01T00:00:00Z',
+                    },
+                ] as Label[],
+                duplicateFrom: {
+                    ...monthlyRent,
+                    label_ids: ['label-1', 'label-2'],
+                },
+            });
+
+            fireEvent.click(screen.getByTestId('submit-transaction'));
+
+            await waitFor(() => {
+                expect(transactionSyncService.create).toHaveBeenCalledWith(
+                    expect.objectContaining({ label_ids: ['label-1'] }),
+                    { updateBalance: true },
+                );
+            });
         });
 
         it('falls back to the usual account when the original one is gone', () => {
