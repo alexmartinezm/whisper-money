@@ -264,7 +264,7 @@ function askHost(
 /**
  * `useLazyWidgetData(name)`: a data call the manifest marks `lazy`, which
  * the dashboard does not read with the rest. Nothing is read until the
- * widget calls `load()`, from a click (a detail Dialog that opens) or an
+ * widget calls `load()`, from a click (a detail section that opens) or an
  * effect; the host reads it through the server, the widget never touches
  * the network. The same name and params as the load already on its way or
  * answered are not asked for again, so a `load()` from every render reads

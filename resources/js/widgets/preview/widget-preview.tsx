@@ -191,7 +191,7 @@ function useWidgetComponent(
  * `useLazyWidgetData()` in the preview, which reads nothing on demand: every
  * load() answers what the payload was handed, the call read with the
  * manifest's own params, whatever params it gets, frozen like the rest of the
- * widget's data. So the agent can check what its Dialog will show.
+ * widget's data. So the agent can check what its detail view will show.
  */
 export function previewLazyData(
     payload: Pick<
@@ -243,8 +243,8 @@ export function WidgetPreview({
     onError: (error: WidgetRuntimeError) => void;
 }) {
     const state = useWidgetComponent(payload.js, onError);
-    // A click lets the widget open its own Dialog or menu here, and nothing
-    // more: the preview opens no gesture (null options), so wm.open,
+    // A click lets the widget's own controls work here (a Select opens), and
+    // nothing more: the preview opens no gesture (null options), so wm.open,
     // wm.download and state writes stay refused.
     const gestures = useWidgetFrameGestures(null);
     // Privacy mode lives in the user's browser, not on the server: let them

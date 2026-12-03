@@ -785,6 +785,23 @@ const INTERACTIVE_REFUSED: [name: string, source: string, code: string][] = [
         'component-prop',
     ],
     ['Select name', interactive('<Select name="x" />'), 'component-prop'],
+    // Select is the one control with a portaled panel: only the user opens it
+    ['Select open', interactive('<Select open />'), 'component-prop'],
+    [
+        'Select defaultOpen',
+        interactive('<Select defaultOpen />'),
+        'component-prop',
+    ],
+    [
+        'Select onOpenChange',
+        interactive('<Select onOpenChange={setOpen} />'),
+        'component-prop',
+    ],
+    [
+        'SelectItem onSelect',
+        interactive('<SelectItem value="a" onSelect={() => setOpen(true)} />'),
+        'component-prop',
+    ],
     // Native form tags stay out
     ['native input', interactive('<input />'), 'jsx-tag'],
     ['native select', interactive('<select />'), 'jsx-tag'],

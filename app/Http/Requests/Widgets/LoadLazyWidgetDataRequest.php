@@ -18,13 +18,21 @@ use Closure;
  */
 class LoadLazyWidgetDataRequest extends WidgetDataRequest
 {
-    /** A query string is no place for more; no endpoint takes that much. */
+    /**
+     * A query string is no place for more; no endpoint takes that much.
+     *
+     * @api The tests ask at this limit.
+     */
     public const int MaxParamsLength = 4_000;
 
     /** No endpoint takes more parameters than this. */
     public const int MaxParams = 20;
 
-    /** The longest parameter name, and the longest text a value may hold. */
+    /**
+     * The longest parameter name, and the longest text a value may hold.
+     *
+     * @api The tests ask at this limit.
+     */
     public const int MaxNameLength = 64;
 
     public const int MaxValueLength = 255;

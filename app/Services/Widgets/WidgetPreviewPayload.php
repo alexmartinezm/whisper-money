@@ -39,6 +39,8 @@ class WidgetPreviewPayload
     /**
      * Past this much data the preview says so instead of carrying it: chat
      * clients cap what a tool result may hold.
+     *
+     * @api The tests weigh payloads at this limit.
      */
     public const int MaxDataBytes = 1_000_000;
 
@@ -98,6 +100,8 @@ class WidgetPreviewPayload
      * together stay under MaxDataBytes: the lazy data first, so a large lazy
      * call never keeps the rest of the widget from drawing, then the data
      * when it does not fit even alone.
+     *
+     * @api The tests call it at the limit, without building a payload.
      *
      * @param  array<string, mixed>  $data
      * @param  array<string, mixed>  $lazyData
