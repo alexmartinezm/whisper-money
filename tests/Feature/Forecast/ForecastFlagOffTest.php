@@ -15,15 +15,18 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Events\CallQueuedListener;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Pennant\Feature;
 use Tests\Support\FullImportFixtures as Fixtures;
 
 /*
  * The forecast ships dark: with the `Forecast` flag off, none of its
  * listeners, jobs or the hourly command does anything or stores anything,
- * and Pennant resolves the flag only for a user who has a forecast line
- * (nobody can create one yet). Each case is set up so that, with the flag
- * on, something would happen: a rent line the payment would pay.
+ * and they resolve the flag only for a user who has a forecast line (nobody
+ * can create one yet). The shared `features.forecast` prop is the exception:
+ * like every flag the frontend reads, it resolves the flag (stored off) on a
+ * signed-in page load. Each case is set up so that, with the flag on,
+ * something would happen: a rent line the payment would pay.
  */
 
 /**
@@ -122,7 +125,7 @@ describe('the unmatching listener, which runs for everyone', function () {
 });
 
 describe('the import', function () {
-    it('dispatches no forecast job and stores no flag value for an owner without a line', function () {
+    it('dispatches no forecast job and turns nothing on for an owner without a line', function () {
         [$user, $account] = forecastFlagOffOwner(withLine: false);
         Queue::fake([MatchTransactionsToForecast::class, CallQueuedListener::class]);
 
@@ -130,8 +133,11 @@ describe('the import', function () {
             Fixtures::row('a0', '2026-11-01', -90000, 'ALQUILER NOVIEMBRE'),
         ]);
 
+        // The import's requests go through the shared props, which store the
+        // flag off; the import itself stores nothing on top of that.
         Queue::assertNotPushed(MatchTransactionsToForecast::class);
-        expect(forecastFlagRowsFor($user))->toBe(0);
+        expect(DB::table('features')->where('name', Forecast::class)->where('value', '!=', 'false')->count())->toBe(0)
+            ->and(Feature::for($user)->active(Forecast::class))->toBeFalse();
     });
 
     it('dispatches the forecast job once the owner has the flag (the case above is not vacuous)', function () {
@@ -208,6 +214,28 @@ describe('forecast:refresh', function () {
         expect(ForecastSnapshot::query()->pluck('user_id')->all())->toBe([$flagged->id])
             ->and(ForecastMatch::query()->pluck('transaction_id')->all())->toBe([$flaggedPayment->id])
             ->and(forecastFlagRowsFor($other))->toBe(0);
+    });
+});
+
+describe('the shared props', function () {
+    it('share the flag as off and keep the import entry to Settings pages', function () {
+        $user = User::factory()->create(['onboarded_at' => now()->subDays(3), 'locale' => 'en']);
+
+        $this->actingAs($user)->get(route('dashboard'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('features.forecast', false)
+                ->where('features.fullImportSettings', false));
+
+        $this->get(route('accounts.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('features.fullImportSettings', true));
+
+        Feature::for($user)->activate(Forecast::class);
+
+        $this->get(route('dashboard'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('features.forecast', true)
+                ->where('features.fullImportSettings', true));
     });
 });
 
