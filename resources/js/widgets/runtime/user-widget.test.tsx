@@ -21,6 +21,27 @@ vi.mock('@inertiajs/react', () => ({
     router: { visit: vi.fn(), replace: vi.fn() },
 }));
 
+// jsdom only dispatches untrusted clicks, which the real gate refuses: let them
+// through, keeping what the frame says about navigation, unless a test wants
+// the real gate.
+const gesture = vi.hoisted(() => ({ trustUntrustedClicks: true }));
+
+vi.mock('../sdk/gesture', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../sdk/gesture')>();
+
+    return {
+        ...actual,
+        beginWidgetGesture: (
+            event: { nativeEvent?: { isTrusted?: boolean } } | undefined,
+            options?: { canNavigate?: boolean },
+        ) =>
+            actual.beginWidgetGesture(
+                gesture.trustUntrustedClicks ? undefined : event,
+                options,
+            ),
+    };
+});
+
 // The stylesheet is Vite's business; the registry is the real one.
 vi.mock('../../../css/widgets.css', () => ({}));
 
@@ -380,6 +401,77 @@ describe('useUserWidgetsGate', () => {
             expect.objectContaining({ phase: 'render', message: 'boom' }),
         );
         vi.unstubAllGlobals();
+    });
+
+    it.each([
+        [true, 1],
+        [false, 0],
+    ])(
+        'opens a page from a click when canNavigate is %s',
+        async (canNavigate, visits) => {
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
+            vi.stubGlobal('matchMedia', () => ({
+                matches: false,
+                addEventListener: () => {},
+                removeEventListener: () => {},
+            }));
+            const { router } = await import('@inertiajs/react');
+            vi.mocked(router.visit).mockClear();
+            const OPENS = `import{jsx as j}from"react/jsx-runtime";import{Button as B,wm}from"@whisper-money/widget-sdk";export default function W(){return j(B,{onClick:()=>wm.open({budget:"0198f0a1-7c3e-7a10-9b2c-1d2e3f4a5b6c"}),children:"Open"})}`;
+
+            inApp(
+                <UserWidget
+                    js={OPENS}
+                    data={{}}
+                    size={{ width: '1/2', height: 'm' }}
+                    canNavigate={canNavigate}
+                />,
+            );
+
+            (await screen.findByRole('button', { name: 'Open' })).click();
+
+            expect(router.visit).toHaveBeenCalledTimes(visits);
+            vi.unstubAllGlobals();
+        },
+    );
+
+    it('opens nothing a widget asks for from render, an effect or a click the page faked', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        vi.stubGlobal('matchMedia', () => ({
+            matches: false,
+            addEventListener: () => {},
+            removeEventListener: () => {},
+        }));
+        const { router } = await import('@inertiajs/react');
+        vi.mocked(router.visit).mockClear();
+        gesture.trustUntrustedClicks = false;
+        const BUDGET = '"0198f0a1-7c3e-7a10-9b2c-1d2e3f4a5b6c"';
+        const SYNTHESISES = `import{jsx as j}from"react/jsx-runtime";import{useEffect as u}from"react";import{Button as B,wm}from"@whisper-money/widget-sdk";export default function W(){wm.open({budget:${BUDGET}});u(()=>{wm.open({account:${BUDGET}});const t=setTimeout(()=>wm.open({budget:${BUDGET}}),0);return()=>clearTimeout(t)},[]);return j(B,{onClick:()=>wm.open({budget:${BUDGET}}),children:"Open"})}`;
+
+        try {
+            inApp(
+                <UserWidget
+                    js={SYNTHESISES}
+                    data={{}}
+                    size={{ width: '1/2', height: 'm' }}
+                    canNavigate
+                />,
+            );
+
+            // jsdom's click() is untrusted, as a click a script dispatched.
+            (await screen.findByRole('button', { name: 'Open' })).click();
+            await act(async () => {
+                await new Promise((resolve) => setTimeout(resolve, 5));
+            });
+
+            expect(router.visit).not.toHaveBeenCalled();
+            expect(warn).toHaveBeenCalledWith(
+                expect.stringContaining('only works inside a click'),
+            );
+        } finally {
+            gesture.trustUntrustedClicks = true;
+            vi.unstubAllGlobals();
+        }
     });
 
     it('does not count leaving the page as a hang', () => {
