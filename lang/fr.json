@@ -3313,5 +3313,7 @@
     "Projection only": "Projection seule",
     "Alert": "Alerte",
     "Choose which accounts go into the forecast": "Choisir les comptes inclus dans la prévision",
-    "Your accounts": "Vos comptes"
+    "Your accounts": "Vos comptes",
+    "1 account": "1 compte",
+    ":count accounts": ":count comptes"
 }
