@@ -102,7 +102,8 @@ class ForecastAccounts
     /**
      * Every live account of the user in the space, whether the forecast
      * covers it and whether as projection only: what the page lets the user
-     * switch on and off.
+     * switch on and off. A name still encrypted on the owner's device goes
+     * out empty, never as ciphertext (sync adaptation: Account::readableName()).
      *
      * @return list<array{id: string, name: string, type: AccountType, included: bool, projectionOnly: bool}>
      */
@@ -113,7 +114,7 @@ class ForecastAccounts
         return $this->live($user, $spaceId)
             ->map(fn (Account $account): array => [
                 'id' => $account->id,
-                'name' => $account->name,
+                'name' => $account->readableName(),
                 'type' => $account->type,
                 'included' => $this->isIncluded($account, $settings),
                 'projectionOnly' => self::isProjectionOnly($account->type),

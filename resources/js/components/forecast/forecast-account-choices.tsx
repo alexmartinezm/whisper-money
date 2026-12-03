@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { useForecastSave } from '@/hooks/use-forecast-save';
+import { accountLabel } from '@/lib/forecast/format';
 import { cn } from '@/lib/utils';
 import { type ForecastAccountChoice } from '@/types/forecast';
 import { __ } from '@/utils/i18n';
@@ -74,7 +75,7 @@ export function ForecastAccountChoices({
                         className="flex flex-col items-start gap-0.5 font-normal"
                     >
                         <span className="text-sm font-medium">
-                            {choice.name}
+                            {accountLabel(choice.name)}
                         </span>
                         <span className="text-xs text-muted-foreground">
                             {choiceDescription(choice)}

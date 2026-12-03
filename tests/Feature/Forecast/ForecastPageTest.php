@@ -295,6 +295,7 @@ describe('an account name still encrypted on the device (sync adaptation)', func
         $fromSavings = forecastPageProps($this->actingAs($this->user)->get(route('forecast.index', ['account' => $this->savings->id])));
 
         expect(collect($fromChecking['forecast']['accounts'])->pluck('name', 'id')->all())->toBe([$this->checking->id => 'Checking', $this->savings->id => ''])
+            ->and(collect($fromChecking['forecast']['accountChoices'])->pluck('name', 'id')->all())->toEqual([$this->checking->id => 'Checking', $this->savings->id => ''])
             ->and($fromChecking['forecast']['plan']['transfers'][0]['counterpartyName'])->toBeNull()
             ->and($fromChecking['forecast']['plan']['transfers'][0]['name'])->toBe('To savings')
             ->and($fromSavings['forecast']['account']['name'])->toBe('')

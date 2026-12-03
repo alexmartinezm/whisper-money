@@ -102,7 +102,6 @@ describe('the forecast page with no account in it', () => {
                     scope: 'account',
                     today: '2026-11-26',
                     horizon: 6,
-                    isPro: true,
                     account: null,
                     accounts: [],
                     accountChoices: [
@@ -723,6 +722,32 @@ describe('editing the forecast', () => {
         expect(url).toBe('/forecast/accounts/house');
         expect(options.method).toBe('patch');
         expect(options.data).toEqual({ included: true });
+    });
+
+    it('labels an account still encrypted on the device in the accounts sheet (sync adaptation)', () => {
+        const data = editable({
+            accountChoices: [
+                ...forecast().accountChoices,
+                {
+                    id: 'house',
+                    name: '',
+                    type: 'real_estate',
+                    included: false,
+                    projectionOnly: true,
+                },
+            ],
+        });
+        renderPage(data, editingInput());
+
+        fireEvent.click(
+            document.querySelector('[data-test="forecast-choose-accounts"]')!,
+        );
+
+        expect(
+            sheet('forecast-accounts-sheet').querySelector(
+                '[data-test="forecast-account-choice-house"]',
+            ),
+        ).toHaveTextContent('Encrypted accountNot in the forecast');
     });
 
     it('says a projection-only account never warns instead of asking for its minimum', () => {

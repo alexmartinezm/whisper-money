@@ -63,13 +63,13 @@ export function ForecastMobileAddButton() {
 
 /** An account as the phone's picker names it: a warning or "projection only" after it. */
 function mobileAccountLabel(account: ForecastAccountTab): string {
+    const name = accountLabel(account.name);
+
     if (account.hasAlert) {
-        return `${account.name} · ⚠`;
+        return `${name} · ⚠`;
     }
 
-    return account.projectionOnly
-        ? `${account.name} · ${__('projection only')}`
-        : account.name;
+    return account.projectionOnly ? `${name} · ${__('projection only')}` : name;
 }
 
 /** The phone's account and horizon pickers, as the system's own selects, and the way to choose the accounts. */
