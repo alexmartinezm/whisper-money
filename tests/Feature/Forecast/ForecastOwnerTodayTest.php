@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\AccountType;
+use App\Enums\ForecastFrequency;
 use App\Features\Forecast;
 use App\Models\Account;
 use App\Models\ForecastItem;
@@ -8,6 +9,7 @@ use App\Models\ForecastMatch;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\Forecast\Data\MonthlyEstimate;
+use App\Services\Forecast\Data\Occurrence;
 use App\Services\Forecast\ForecastPlanBuilder;
 use App\Services\Forecast\ForecastSnapshotService;
 use App\Services\Forecast\Refresh\RematchRecentTransactions;
@@ -103,4 +105,32 @@ it('estimates income from the three complete months before the owner\'s today (s
     'still October west of UTC' => ['America/Argentina/Buenos_Aires', '2026-11-01 00:30:00', 0],
     // Already 1 November for the owner: August, September and October count.
     'already November east of UTC' => ['Asia/Tokyo', '2026-10-31 16:00:00', 300000],
+]);
+
+it('lands a weekly line on the owner\'s calendar: every 7 days from its date, the first ones from the owner\'s today (sync adaptation)', function (string $timezone, string $now, string $today, array $dates) {
+    $user = User::factory()->create(['currency_code' => 'EUR', 'timezone' => $timezone]);
+    $account = Account::factory()->create(['user_id' => $user->id, 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
+    // A Monday cleaner, paid out of the app every week since 23 November.
+    ForecastItem::factory()->frequency(ForecastFrequency::Weekly)->amount(-5000)->create([
+        'user_id' => $user->id,
+        'account_id' => $account->id,
+        'destination_external' => true,
+        'anchor_date' => '2026-11-23',
+    ]);
+
+    $this->travelTo(Carbon::parse($now, 'UTC'));
+
+    $input = app(ForecastPlanBuilder::class)->build($user, $user->current_space_id)->input;
+
+    expect($input->startDate)->toBe($today)
+        ->and(array_slice(array_map(fn (Occurrence $occurrence): string => $occurrence->date, $input->occurrences), 0, 2))->toBe($dates);
+})->with([
+    // Already Tuesday 1 December in Auckland, still Monday 30 November on the
+    // server: Monday's occurrence is gone.
+    'east of UTC, just past its midnight' => ['Pacific/Auckland', '2026-11-30 11:30:00', '2026-12-01', ['2026-12-07', '2026-12-14']],
+    // Still Monday 30 November in Auckland: it is today's.
+    'east of UTC, just before its midnight' => ['Pacific/Auckland', '2026-11-30 10:30:00', '2026-11-30', ['2026-11-30', '2026-12-07']],
+    // Still Monday 30 November in Los Angeles, already Tuesday on the server.
+    'west of UTC, just before its midnight' => ['America/Los_Angeles', '2026-12-01 07:30:00', '2026-11-30', ['2026-11-30', '2026-12-07']],
+    'west of UTC, just past its midnight' => ['America/Los_Angeles', '2026-12-01 08:30:00', '2026-12-01', ['2026-12-07', '2026-12-14']],
 ]);
