@@ -9,6 +9,7 @@ import { AmountDisplay } from '@/components/ui/amount-display';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { useFormatAmount } from '@/hooks/use-format-amount';
 import AppSidebarLayout from '@/layouts/app/app-sidebar-layout';
 import { type BreadcrumbItem } from '@/types';
 import { __ } from '@/utils/i18n';
@@ -176,6 +177,7 @@ function MonthReport({
 }) {
     const { payload } = summary;
     const currency = payload.currency;
+    const { formatAmount } = useFormatAmount();
 
     return (
         <div className="flex flex-col gap-4">
@@ -315,11 +317,9 @@ function MonthReport({
                                 count: String(
                                     payload.todos.uncategorised.count,
                                 ),
-                                amount: new Intl.NumberFormat(undefined, {
-                                    style: 'currency',
+                                amount: formatAmount(
+                                    payload.todos.uncategorised.amount,
                                     currency,
-                                }).format(
-                                    payload.todos.uncategorised.amount / 100,
                                 ),
                             },
                         )}

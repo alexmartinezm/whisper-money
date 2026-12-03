@@ -36,6 +36,9 @@ const ALLOWED: readonly string[] = [
     'utils/format-locale.ts',
     // Whisper Money's own prices: not the user's money, privacy mode keeps
     // them readable.
+    // This fork's own onboarding steps quote the Standard plan's price.
+    'components/onboarding/step-ai-suggestions.tsx',
+    'components/onboarding/step-create-account.tsx',
     'components/subscription/plan-picker.tsx',
     'pages/settings/billing.tsx',
     // The widget SDK's money formatter; the SDK masks it its own way

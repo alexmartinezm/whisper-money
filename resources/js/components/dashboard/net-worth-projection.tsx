@@ -12,7 +12,7 @@ import {
     ChartTooltip,
     type ChartConfig,
 } from '@/components/ui/chart';
-import { usePrivacyMode } from '@/contexts/privacy-mode-context';
+import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
 import { cn } from '@/lib/utils';
 import { type NetWorthProjection } from '@/types/net-worth';
@@ -91,30 +91,21 @@ export function NetWorthProjectionCard({ projection }: Props) {
         (point) => point.actual !== null && point.committed !== null,
     );
 
-    const { isPrivacyModeEnabled } = usePrivacyMode();
     // Masked the way AmountDisplay masks: the figures this card formats itself
     // (change, axis, tooltip, drivers) must hide along with the headline ones.
-    const masked = (formatted: string) =>
-        isPrivacyModeEnabled ? formatted.replace(/\d/g, '*') : formatted;
+    const { formatAmount, formatCompactAmount } = useFormatAmount();
 
     const money = (cents: number, round = true) =>
-        masked(
-            new Intl.NumberFormat(locale, {
-                style: 'currency',
-                currency: projection.currency_code,
-                ...(round ? { maximumFractionDigits: 0 } : {}),
-            }).format(cents / 100),
+        formatAmount(
+            cents,
+            projection.currency_code,
+            round ? { fractionDigits: 0 } : {},
         );
 
     const compact = (cents: number) =>
-        masked(
-            new Intl.NumberFormat(locale, {
-                style: 'currency',
-                currency: projection.currency_code,
-                notation: 'compact',
-                maximumFractionDigits: 0,
-            }).format(cents / 100),
-        );
+        formatCompactAmount(cents, projection.currency_code, {
+            withSymbol: true,
+        });
 
     // The axis spans two calendar years, so every tick carries one. Marking
     // only January does not survive tick thinning: the axis is free to drop it.

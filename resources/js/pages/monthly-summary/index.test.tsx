@@ -14,6 +14,12 @@ vi.mock('@/actions/App/Http/Controllers/MonthlySummaryController', () => ({
     analyse: (id: string) => ({ url: `/monthly-summary/${id}/analysis` }),
 }));
 
+vi.mock('@/hooks/use-locale', () => ({ useLocale: () => 'en-US' }));
+
+vi.mock('@/contexts/privacy-mode-context', () => ({
+    usePrivacyMode: () => ({ isPrivacyModeEnabled: false }),
+}));
+
 vi.mock('@/layouts/app/app-sidebar-layout', () => ({
     default: ({ children }: { children: React.ReactNode }) => (
         <div>{children}</div>

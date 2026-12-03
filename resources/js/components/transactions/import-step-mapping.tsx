@@ -9,6 +9,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
 import {
     collectTypeValues,
@@ -25,6 +26,7 @@ import {
     type ParsedRow,
     type TypeValueCount,
 } from '@/types/import';
+import { toMinorUnits } from '@/utils/currency';
 import { __ } from '@/utils/i18n';
 import { useMemo, type ReactNode } from 'react';
 
@@ -228,6 +230,7 @@ export function ImportStepMapping({
           ? [columnMapping.description]
           : [];
     const locale = useLocale();
+    const { formatAmount } = useFormatAmount();
 
     const baseMappingValid =
         !!columnMapping.transaction_date &&
@@ -318,12 +321,10 @@ export function ImportStepMapping({
             description: description || 'No description',
             amount:
                 amount !== null
-                    ? new Intl.NumberFormat(locale, {
-                          style: 'currency',
-                          currency: currencyCode,
-                      })
-                          .format(signAmount(amount, row))
-                          .replace(/\s/g, '\u202F')
+                    ? formatAmount(
+                          toMinorUnits(signAmount(amount, row), currencyCode),
+                          currencyCode,
+                      )
                     : 'Invalid amount',
         };
     });

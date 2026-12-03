@@ -249,9 +249,10 @@ renders; don't add it again).
 ### Amounts
 
 - Render a user's money with `components/ui/amount-display.tsx`
-  (`<AmountDisplay amountInCents currencyCode />`). Amounts are integers in the
-  currency's **minor units**, which are not always cents (1 for JPY/COP, 1000
-  for KWD, 10⁸ for BTC): `formatCurrency` resolves the scale from the code.
+  (`<AmountDisplay amountInCents currencyCode />`). Amounts are integers in
+  **hundredths** of their currency's unit, whatever the currency: this app
+  stores every currency at that one scale, and `formatCurrency` divides by 100
+  and shows two decimals unless asked for fewer.
 - `AmountDisplay` masks digits when privacy mode is on (`usePrivacyMode`), so
   you get masking for free. Anything that renders a node (a list row, a
   tooltip row, a `StepFilled` value) uses it.

@@ -1,5 +1,6 @@
 import { AmountDisplay } from '@/components/ui/amount-display';
 import { Card, CardContent } from '@/components/ui/card';
+import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
 import { daysUntil } from '@/lib/recurring';
 import { cn } from '@/lib/utils';
@@ -74,6 +75,7 @@ export function dipWorthWarningAbout(
 
 export function CashflowForecastCard({ forecast }: Props) {
     const locale = useLocale();
+    const { formatAmount } = useFormatAmount();
 
     if (forecast.occurrences.length === 0) {
         return null;
@@ -81,11 +83,11 @@ export function CashflowForecastCard({ forecast }: Props) {
 
     const dip = dipWorthWarningAbout(forecast);
     const money = (cents: number, round = false) =>
-        new Intl.NumberFormat(locale, {
-            style: 'currency',
-            currency: forecast.currency_code,
-            ...(round ? { maximumFractionDigits: 0 } : {}),
-        }).format(cents / 100);
+        formatAmount(
+            cents,
+            forecast.currency_code,
+            round ? { fractionDigits: 0 } : {},
+        );
 
     return (
         <section className="space-y-3" aria-labelledby="cashflow-forecast">
@@ -239,15 +241,17 @@ export function CashflowForecastCard({ forecast }: Props) {
                                         weight="medium"
                                     />
                                 </div>
-                                <span
+                                <AmountDisplay
+                                    amountInCents={charge.balance_after}
+                                    currencyCode={forecast.currency_code}
+                                    minimumFractionDigits={0}
+                                    maximumFractionDigits={0}
                                     className={cn(
                                         'text-xs text-muted-foreground',
                                         charge.balance_after < 0 &&
                                             'text-destructive',
                                     )}
-                                >
-                                    {money(charge.balance_after, true)}
-                                </span>
+                                />
                             </div>
                         </div>
                     ))}
