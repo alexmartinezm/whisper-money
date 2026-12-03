@@ -5,8 +5,13 @@ use App\Features\Forecast;
 use App\Jobs\MatchTransactionsToForecast;
 use App\Listeners\MatchTransactionToForecast;
 use App\Models\Account;
+use App\Models\ForecastAccountSetting;
 use App\Models\ForecastAlert;
+use App\Models\ForecastEstimateAdjustment;
+use App\Models\ForecastExcludedTransaction;
 use App\Models\ForecastItem;
+use App\Models\ForecastItemOverride;
+use App\Models\ForecastItemVersion;
 use App\Models\ForecastMatch;
 use App\Models\ForecastSnapshot;
 use App\Models\Transaction;
@@ -14,17 +19,21 @@ use App\Models\User;
 use App\Services\Forecast\ForecastAudience;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Events\CallQueuedListener;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Route;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Pennant\Feature;
+use Laravel\Pennant\Middleware\EnsureFeaturesAreActive;
 use Tests\Support\FullImportFixtures as Fixtures;
 
 /*
  * The forecast ships dark: with the `Forecast` flag off, none of its
  * listeners, jobs or the hourly command does anything or stores anything,
- * and they resolve the flag only for a user who has a forecast line (nobody
- * can create one yet). The shared `features.forecast` prop is the exception:
+ * and they resolve the flag only for a user who has a forecast line (only
+ * the forecast's own routes create one, and they answer 404 without the
+ * flag). The shared `features.forecast` prop is the exception:
  * like every flag the frontend reads, it resolves the flag (stored off) on a
  * signed-in page load. Each case is set up so that, with the flag on,
  * something would happen: a rent line the payment would pay.
@@ -267,6 +276,95 @@ describe('the forecast page', function () {
         // With the flag the same request opens the page: the 404 is the flag's.
         Feature::for($user)->activate(Forecast::class);
         $this->actingAs($user)->get(route('forecast.index'))->assertOk();
+    });
+});
+
+describe('every forecast route', function () {
+    /**
+     * @return Collection<int, Illuminate\Routing\Route>
+     */
+    function forecastFlagOffRoutes(): Collection
+    {
+        return collect(Route::getRoutes()->getRoutes())
+            ->filter(fn (Illuminate\Routing\Route $route): bool => str_starts_with((string) $route->getName(), 'forecast.'))
+            ->values();
+    }
+
+    /**
+     * Every forecast row a write could leave behind.
+     *
+     * @return array<string, mixed>
+     */
+    function forecastFlagOffWrites(): array
+    {
+        return [
+            'items' => ForecastItem::query()->orderBy('id')->get(['id', 'anchor_date', 'frequency', 'ends_on', 'archived_at'])->toArray(),
+            'versions' => ForecastItemVersion::query()->count(),
+            'overrides' => ForecastItemOverride::query()->count(),
+            'adjustments' => ForecastEstimateAdjustment::query()->count(),
+            'settings' => ForecastAccountSetting::query()->count(),
+            'exclusions' => ForecastExcludedTransaction::query()->count(),
+            'snapshots' => ForecastSnapshot::query()->count(),
+            'matches' => ForecastMatch::query()->count(),
+            'alerts' => ForecastAlert::query()->count(),
+        ];
+    }
+
+    it('is behind the flag, so a new one without it fails here', function () {
+        expect(forecastFlagOffRoutes()->map->getName()->sort()->values()->all())->toBe([
+            'forecast.accounts.update',
+            'forecast.estimates.store',
+            'forecast.index',
+            'forecast.items.destroy',
+            'forecast.items.drift',
+            'forecast.items.store',
+            'forecast.items.update',
+            'forecast.spikes.store',
+        ]);
+
+        forecastFlagOffRoutes()->each(fn (Illuminate\Routing\Route $route) => expect($route->gatherMiddleware())
+            ->toContain(EnsureFeaturesAreActive::using(Forecast::class)));
+    });
+
+    it('answers 404 and writes nothing for a user with a line but no flag, with a body that would write', function () {
+        [$user, $account] = forecastFlagOffOwner();
+        $user->forceFill(['onboarded_at' => now()->subDays(3)])->save();
+        $charge = Transaction::withoutEvents(fn () => forecastCharge($account, '2026-11-01', -90000, 'ALQUILER', attributes: ['space_id' => $account->space_id]));
+        $bindings = ['item' => ForecastItem::query()->sole(), 'transaction' => $charge, 'account' => $account];
+        // One body every write takes: each would store something with the flag on.
+        $body = [
+            'type' => 'expense', 'name' => 'Gifts', 'account_id' => $account->id, 'amount' => 100, 'date' => '2026-12-15',
+            'frequency' => 'once', 'month' => '2026-12', 'scope' => 'from_here', 'occurrence_date' => '2026-12-01',
+            'answer' => 'one_off', 'minimum_balance' => 1,
+        ];
+        $send = function (bool $flagOn) use ($user, $bindings, $body): void {
+            // Stopping the line goes last, so the other writes still find it.
+            foreach (forecastFlagOffRoutes()->sortBy(fn (Illuminate\Routing\Route $route): bool => in_array('DELETE', $route->methods(), true)) as $route) {
+                $parameters = collect($route->parameterNames())->mapWithKeys(function (string $name) use ($bindings, $route): array {
+                    expect(array_key_exists($name, $bindings))->toBeTrue("No fixture for {{$name}} of {$route->getName()}: add one.");
+
+                    return [$name => $bindings[$name]];
+                })->all();
+
+                foreach (array_diff($route->methods(), ['HEAD']) as $method) {
+                    $status = $this->actingAs($user)->json($method, route($route->getName(), $parameters), $body)->status();
+
+                    expect($status === 404)->toBe(! $flagOn, "{$method} {$route->uri()} answered {$status}");
+                }
+            }
+        };
+        $before = forecastFlagOffWrites();
+
+        $send(false);
+
+        expect(forecastFlagOffWrites())->toBe($before)
+            ->and(DB::table('features')->where('name', Forecast::class)->where('value', '!=', 'false')->count())->toBe(0);
+
+        // With the flag the same requests reach the endpoints and write: the 404s are the flag's.
+        Feature::for($user)->activate(Forecast::class);
+        $send(true);
+
+        expect(forecastFlagOffWrites())->not->toBe($before);
     });
 });
 
