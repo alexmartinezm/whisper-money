@@ -72,9 +72,9 @@ class BudgetTransactionService
      * transaction was newly added to, so each reads the budget's spending
      * with the whole batch in it: a batch that takes a period first close to
      * and then over its limit sends the over-limit notice and never the
-     * close-to-limit one. One that fails
-     * is reported and the rest still go out: the rows are committed, so a
-     * retry would see nothing new to announce.
+     * close-to-limit one. One that fails is reported and the rest still go
+     * out: the rows are committed, so a retry would see nothing new to
+     * announce.
      *
      * @param  iterable<int, Transaction>  $transactions
      * @param  bool  $notify  set to false for bulk backfills, where the emails

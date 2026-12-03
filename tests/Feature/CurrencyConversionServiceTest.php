@@ -436,6 +436,48 @@ test('a bounded lookup keeps the note of a historical date every source 404s for
         ->and($calls->count)->toBe(16);
 });
 
+test('a bounded lookup notes a recent date every source 404s for only a few minutes', function () {
+    $calls = fakeRateSources([]);
+    $date = now()->subDays(2)->toDateString();
+
+    expect((new CurrencyConversionService)->ratesOrNullOnFailure('EUR', $date))->toBe([])
+        ->and(Cache::has("currency-rates-no-release:eur:{$date}"))->toBeTrue()
+        ->and($calls->count)->toBe(16);
+
+    $this->travel(11)->minutes();
+
+    expect(Cache::has("currency-rates-no-release:eur:{$date}"))->toBeFalse()
+        ->and((new CurrencyConversionService)->ratesOrNullOnFailure('EUR', $date))->toBe([])
+        ->and($calls->count)->toBe(32);
+});
+
+test('a bounded lookup that fails on a settled date notes nothing and asks again next time', function (Closure $answer) {
+    $calls = new stdClass;
+    $calls->count = 0;
+    Http::fake(function () use ($answer, $calls) {
+        $calls->count++;
+
+        return $answer();
+    });
+
+    expect((new CurrencyConversionService)->ratesOrNullOnFailure('EUR', '2025-06-10'))->toBeNull()
+        ->and(Cache::has('currency-rates:eur:2025-06-10'))->toBeFalse()
+        ->and(Cache::has('currency-rates-no-release:eur:2025-06-10'))->toBeFalse()
+        ->and($calls->count)->toBe(2);
+
+    expect((new CurrencyConversionService)->ratesOrNullOnFailure('EUR', '2025-06-10'))->toBeNull()
+        ->and($calls->count)->toBe(4);
+})->with([
+    'server error' => [
+        fn () => fn () => Http::response('Error', 500),
+    ],
+    'source unreachable' => [
+        fn () => function () {
+            throw new ConnectionException('cURL error 28: Operation timed out');
+        },
+    ],
+]);
+
 test('a bounded lookup answers a date before the first release without any request', function () {
     Http::fake();
 

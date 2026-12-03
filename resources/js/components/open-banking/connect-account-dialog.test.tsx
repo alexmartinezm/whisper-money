@@ -155,14 +155,14 @@ async function reachBankStep(
     );
 }
 
-describe('ConnectAccountDialog', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-        pageProps.openBankingEnabled = true;
-        pageProps.betaProviders = [];
-        pwa.installed = false;
-    });
+beforeEach(() => {
+    vi.clearAllMocks();
+    pageProps.openBankingEnabled = true;
+    pageProps.betaProviders = [];
+    pwa.installed = false;
+});
 
+describe('ConnectAccountDialog', () => {
     it('names the countries in the active locale', () => {
         render(<ConnectAccountDialog open onOpenChange={vi.fn()} />);
 
@@ -427,13 +427,6 @@ describe('ConnectAccountDialog', () => {
 });
 
 describe('ConnectAccountInline', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-        pageProps.openBankingEnabled = true;
-        pageProps.betaProviders = [];
-        pwa.installed = false;
-    });
-
     // Onboarding's confirm step has to tell a new native integration from a
     // bank that fails more often, as the dialog does.
     it('flags a native integration in beta with its own caveat', async () => {
@@ -451,11 +444,16 @@ describe('ConnectAccountInline', () => {
             screen.queryByText('This bank is still in beta'),
         ).not.toBeInTheDocument();
     });
+});
 
-    describe('in the installed app', () => {
+// The dialog (settings, accounts page) and the inline flow (onboarding) share
+// the connect flow, and both warn before a bank redirect in the installed app.
+describe.each(['dialog', 'inline'] as const)(
+    'the %s in the installed app',
+    (surface) => {
         it('suggests the browser before the bank redirect, without blocking it', async () => {
             pwa.installed = true;
-            await reachBankStep([], [institution('BBVA')], 'inline');
+            await reachBankStep([], [institution('BBVA')], surface);
             global.fetch = vi.fn().mockResolvedValue({
                 ok: true,
                 json: async () => ({ redirect_url: 'https://bank.test/auth' }),
@@ -483,7 +481,7 @@ describe('ConnectAccountInline', () => {
         });
 
         it('stays out of a browser tab', async () => {
-            await reachBankStep([], [institution('BBVA')], 'inline');
+            await reachBankStep([], [institution('BBVA')], surface);
 
             fireEvent.click(screen.getByRole('button', { name: /BBVA/ }));
             fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
@@ -499,7 +497,7 @@ describe('ConnectAccountInline', () => {
         // An API-key provider connects in place, with no bank redirect to lose.
         it('says nothing for an API-key provider', async () => {
             pwa.installed = true;
-            await reachBankStep([], [institution('BBVA')], 'inline');
+            await reachBankStep([], [institution('BBVA')], surface);
 
             fireEvent.click(screen.getByRole('button', { name: /Kraken/ }));
             fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
@@ -511,5 +509,5 @@ describe('ConnectAccountInline', () => {
                 screen.getByRole('button', { name: 'Connect' }),
             ).toBeInTheDocument();
         });
-    });
-});
+    },
+);

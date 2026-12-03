@@ -5,8 +5,9 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 
 /**
- * On SIGTERM supervisord stops its programs one priority at a time, highest
- * first. The web stack has to go last, or Traefik keeps sending requests to a
+ * On SIGTERM supervisord stops its programs one group (one [program:x]) at a
+ * time, highest priority first, waiting for each group to stop before the next.
+ * The web stack has to go last, or Traefik keeps sending requests to a
  * container whose php-fpm is already gone and every deploy serves 502s.
  *
  * @return Collection<string, array<string, string>>
