@@ -2,12 +2,10 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ImportStepPreview } from './import-step-preview';
 
+vi.mock('@/hooks/use-locale', () => ({ useLocale: () => 'en' }));
+
 vi.mock('@/contexts/privacy-mode-context', () => ({
     usePrivacyMode: () => ({ isPrivacyModeEnabled: false }),
-}));
-
-vi.mock('@inertiajs/react', () => ({
-    usePage: () => ({ props: { locale: 'en' } }),
 }));
 
 function renderPreview(currencyCode: string, rowCurrency?: string | null) {

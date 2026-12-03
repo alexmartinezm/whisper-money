@@ -40,7 +40,11 @@ const portfolio = {
     banking_connection_id: null,
 } as Account;
 
-function uploadOrdersList() {
+const balancesFile = () =>
+    new File(['Date,Balance\n2026-01-01,10\n'], 'balances.csv');
+
+/** Opens the drawer on the portfolio account and picks `file` in it. */
+function upload(file: File) {
     render(
         <ImportBalancesDrawer
             open
@@ -52,7 +56,7 @@ function uploadOrdersList() {
 
     fireEvent.change(
         document.querySelector('input[type="file"]') as HTMLInputElement,
-        { target: { files: [fixtureFile('myinvestor-orders.xlsx')] } },
+        { target: { files: [file] } },
     );
 }
 
@@ -63,7 +67,7 @@ describe("ImportBalancesDrawer with MyInvestor's orders list", () => {
     });
 
     it('says which file to download instead of mapping balance columns', async () => {
-        uploadOrdersList();
+        upload(fixtureFile('myinvestor-orders.xlsx'));
 
         expect(
             await screen.findByText(/This is MyInvestor's orders list/),
@@ -77,27 +81,7 @@ describe("ImportBalancesDrawer with MyInvestor's orders list", () => {
     });
 
     it('drops the file picked before it, so it is not imported instead', async () => {
-        render(
-            <ImportBalancesDrawer
-                open
-                onOpenChange={vi.fn()}
-                account={portfolio}
-                accountId={portfolio.id}
-            />,
-        );
-        fireEvent.change(
-            document.querySelector('input[type="file"]') as HTMLInputElement,
-            {
-                target: {
-                    files: [
-                        new File(
-                            ['Date,Balance\n2026-01-01,10\n'],
-                            'balances.csv',
-                        ),
-                    ],
-                },
-            },
-        );
+        upload(balancesFile());
         const dropzone = (await screen.findByText('balances.csv')).closest(
             '.border-dashed',
         ) as HTMLElement;
@@ -117,27 +101,7 @@ describe("ImportBalancesDrawer with MyInvestor's orders list", () => {
     });
 
     it('leaves a regular balances file to the balance mapping', async () => {
-        render(
-            <ImportBalancesDrawer
-                open
-                onOpenChange={vi.fn()}
-                account={portfolio}
-                accountId={portfolio.id}
-            />,
-        );
-        fireEvent.change(
-            document.querySelector('input[type="file"]') as HTMLInputElement,
-            {
-                target: {
-                    files: [
-                        new File(
-                            ['Date,Balance\n2026-01-01,10\n'],
-                            'balances.csv',
-                        ),
-                    ],
-                },
-            },
-        );
+        upload(balancesFile());
 
         expect(await screen.findByText('balances.csv')).not.toBeNull();
         expect(

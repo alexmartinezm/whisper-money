@@ -15,13 +15,10 @@ const { post, captureException } = vi.hoisted(() => ({
     captureException: vi.fn(),
 }));
 
-vi.mock('axios', () => ({
-    default: { post },
-    isAxiosError: (error: unknown) =>
-        Boolean((error as { isAxiosError?: boolean } | null)?.isAxiosError),
-}));
+vi.mock('axios', () => ({ default: { post } }));
+// A refused balance series is reported whatever its status, so nothing here
+// asks whether the error came from axios.
 vi.mock('@sentry/react', () => ({ captureException }));
-vi.mock('@/lib/leave-page', () => ({ isLeavingPage: () => false }));
 
 const tradeRepublicBank = {
     id: 'bank-tr',

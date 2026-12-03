@@ -121,6 +121,17 @@ async function reachTradeRepublicStep(accounts: Account[]) {
     await screen.findByText('Trade Republic accounts');
 }
 
+/** Picks the only account on the first step, then the Trade Republic file, and goes on. */
+async function pickAccountAndTradeRepublicFile(accounts: Account[]) {
+    renderDrawer(accounts);
+
+    fireEvent.click(await screen.findByRole('radio'));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    upload('trade-republic-sample.csv');
+    await screen.findByText('This is a Trade Republic export');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+}
+
 describe('ImportTransactionsDrawer with broker imports on', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -249,13 +260,7 @@ describe('ImportTransactionsDrawer with broker imports on', () => {
     });
 
     it('warns when the cash goes to an account at another bank', async () => {
-        renderDrawer([checking]);
-
-        fireEvent.click(await screen.findByRole('radio'));
-        fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-        upload('trade-republic-sample.csv');
-        await screen.findByText('This is a Trade Republic export');
-        fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+        await pickAccountAndTradeRepublicFile([checking]);
 
         expect(await screen.findByText(/which is at BBVA/)).not.toBeNull();
     });
@@ -420,13 +425,9 @@ describe('ImportTransactionsDrawer with broker imports on', () => {
     });
 
     it('does not send the cash to a dollar account picked on the first step', async () => {
-        renderDrawer([testAccount({ id: 'usd', currency_code: 'USD' })]);
-
-        fireEvent.click(await screen.findByRole('radio'));
-        fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-        upload('trade-republic-sample.csv');
-        await screen.findByText('This is a Trade Republic export');
-        fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+        await pickAccountAndTradeRepublicFile([
+            testAccount({ id: 'usd', currency_code: 'USD' }),
+        ]);
         await screen.findByText('Trade Republic accounts');
 
         expect(screen.getAllByRole('combobox')[0].textContent).toBe(
