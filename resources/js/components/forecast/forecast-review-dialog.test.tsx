@@ -135,7 +135,6 @@ function renderDialog(
             open
             onOpenChange={onOpenChange}
             onSaved={onSaved}
-            isPro
             review={review}
             defaultAccountId="checking"
             {...props}
@@ -436,13 +435,14 @@ describe('step 2 of the review', () => {
         );
     });
 
-    it('tells a user without Pro where the later payments show', () => {
-        renderDialog({ isPro: false });
+    it('has no free-plan note: nothing depends on the plan (sync adaptation)', () => {
+        renderDialog();
         goToStep2();
 
         expect(
             document.querySelector('[data-test="forecast-review-free-note"]'),
-        ).not.toBeNull();
+        ).toBeNull();
+        expect(document.body).not.toHaveTextContent('free plan');
     });
 
     it('closes once the answers are stored', () => {

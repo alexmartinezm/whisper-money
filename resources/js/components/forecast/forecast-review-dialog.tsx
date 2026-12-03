@@ -25,7 +25,6 @@ interface ForecastReviewDialogProps {
     onOpenChange: (open: boolean) => void;
     /** The answers were stored: the page reloads with the new lines. */
     onSaved: () => void;
-    isPro: boolean;
     /** Undefined until the page loads it: opening the dialog asks for it. */
     review: ForecastReview | undefined;
     initialStep?: ForecastReviewStep;
@@ -43,7 +42,6 @@ export function ForecastReviewDialog({
     open,
     onOpenChange,
     onSaved,
-    isPro,
     review,
     initialStep = 1,
     defaultAccountId,
@@ -65,7 +63,6 @@ export function ForecastReviewDialog({
             review={review}
             initialStep={initialStep}
             defaultAccountId={defaultAccountId}
-            isPro={isPro}
             onSkip={() => onOpenChange(false)}
             onSaved={onSaved}
         />
@@ -119,14 +116,12 @@ function ReviewFlow({
     review,
     initialStep,
     defaultAccountId,
-    isPro,
     onSkip,
     onSaved,
 }: {
     review: ForecastReview;
     initialStep: ForecastReviewStep;
     defaultAccountId: string | null;
-    isPro: boolean;
     onSkip: () => void;
     onSaved: () => void;
 }) {
@@ -208,7 +203,6 @@ function ReviewFlow({
             }
             processing={processing}
             error={error}
-            isPro={isPro}
             onReload={() => router.reload({ only: ['review'] })}
             onBack={() => {
                 setSawRecurring(true);

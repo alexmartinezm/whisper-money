@@ -10,8 +10,8 @@ use Illuminate\Http\RedirectResponse;
 /**
  * The forecast's review, behind the Forecast flag: the user keeps the
  * suggested lines they want, dismisses the rest and adds their yearly
- * payments. Users without Pro answer it too; what they see of the result is
- * the forecast page's business.
+ * payments. Nothing depends on the plan: every user with the flag answers it
+ * and sees what it stores.
  */
 class ForecastReviewController extends Controller
 {

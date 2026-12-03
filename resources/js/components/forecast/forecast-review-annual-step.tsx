@@ -42,7 +42,6 @@ interface AnnualStepProps {
     defaultAccountId: string | null;
     processing: boolean;
     error: ReviewError | null;
-    isPro: boolean;
     onReload: () => void;
     onBack: () => void;
     onFinish: () => void;
@@ -71,7 +70,6 @@ export function ForecastReviewAnnualStep({
     defaultAccountId,
     processing,
     error,
-    isPro,
     onReload,
     onBack,
     onFinish,
@@ -246,16 +244,6 @@ export function ForecastReviewAnnualStep({
                             'If a big expense we did not expect comes in some month, we will ask you whether it repeats every year.',
                         )}
                     </span>
-                    {!isPro && (
-                        <span
-                            className="text-xs text-muted-foreground"
-                            data-test="forecast-review-free-note"
-                        >
-                            {__(
-                                'With the free plan you see next month: the payments that fall later are kept and show in the months Pro unlocks.',
-                            )}
-                        </span>
-                    )}
                 </section>
             </div>
         </ReviewStepLayout>

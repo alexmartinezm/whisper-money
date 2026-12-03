@@ -342,7 +342,6 @@ export default function ForecastPage({
                             open={reviewState.open}
                             onOpenChange={reviewState.onOpenChange}
                             onSaved={reviewState.onSaved}
-                            isPro={forecast.isPro}
                             review={review}
                             initialStep={reviewState.step}
                             defaultAccountId={forecast.account.id}

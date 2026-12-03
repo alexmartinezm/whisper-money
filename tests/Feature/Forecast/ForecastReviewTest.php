@@ -34,7 +34,7 @@ beforeEach(function () {
     $this->travelTo('2026-11-26 12:00:00');
     config(['subscriptions.enabled' => true]);
 
-    $this->user = User::factory()->onboarded()->paywallSeen()->subscribed()->create(['currency_code' => 'EUR']);
+    $this->user = User::factory()->onboarded()->subscribed()->create(['currency_code' => 'EUR', 'paywall_seen_at' => now()]);
     Feature::for($this->user)->activate(Forecast::class);
     $this->spaceId = $this->user->activeSpace()->id;
 
@@ -386,8 +386,8 @@ describe('confirming', function () {
         expect(ForecastItem::query()->count())->toBe(0);
     });
 
-    it('lets a user without Pro answer it', function () {
-        $free = User::factory()->onboarded()->paywallSeen()->create(['currency_code' => 'EUR']);
+    it('lets a user without a subscription answer it (sync adaptation)', function () {
+        $free = User::factory()->onboarded()->create(['currency_code' => 'EUR', 'paywall_seen_at' => now()]);
         Feature::for($free)->activate(Forecast::class);
         $account = Account::factory()->create(['user_id' => $free->id, 'currency_code' => 'EUR']);
         forecastMonthlyCharges($account, '2025-12-01', 12, -85000, 'ALQUILER PISO CENTRO');
@@ -401,7 +401,7 @@ describe('confirming', function () {
     });
 
     it('does not touch another user\'s suggestions', function () {
-        $other = User::factory()->onboarded()->paywallSeen()->create();
+        $other = User::factory()->onboarded()->create(['paywall_seen_at' => now()]);
         Feature::for($other)->activate(Forecast::class);
 
         postReview($other, ['lines' => [['keys' => [reviewKey(reviewData($this->user), 'alquiler')]]]])
