@@ -227,7 +227,12 @@ describe('useRecurringChargesPanel', () => {
         function charges(
             list: ForecastRecurringCharge[],
         ): ForecastRecurringCharges {
-            return { charges: list, totals: [], unreviewedCount: 0 };
+            return {
+                charges: list,
+                totals: [],
+                unreviewedCount: 0,
+                today: '2026-11-26',
+            };
         }
 
         function Probe({
