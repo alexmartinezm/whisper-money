@@ -3,6 +3,7 @@
 use App\Enums\AccountType;
 use App\Enums\ForecastSuggestionKind;
 use App\Features\Forecast;
+use App\Features\RecurringChargesInTransactions;
 use App\Models\Account;
 use App\Models\AccountBalance;
 use App\Models\Category;
@@ -16,6 +17,7 @@ use App\Models\ForecastItemOverride;
 use App\Models\ForecastItemVersion;
 use App\Models\ForecastMatch;
 use App\Models\ForecastRecurringDrop;
+use App\Models\ForecastRecurringKind;
 use App\Models\ForecastReviewCompletion;
 use App\Models\ForecastSnapshot;
 use App\Models\Space;
@@ -99,6 +101,7 @@ function forecastAuthzWrites(): array
         'alerts' => ForecastAlert::query()->orderBy('id')->get(['id', 'snoozed_until', 'resolved_at'])->toArray(),
         'drops' => ForecastRecurringDrop::query()->orderBy('id')->get(['id', 'reduction'])->toArray(),
         'kept' => ForecastDismissal::query()->where('kind', ForecastSuggestionKind::Kept)->orderBy('id')->pluck('id')->all(),
+        'kinds' => ForecastRecurringKind::query()->orderBy('id')->get(['id', 'kind'])->toArray(),
     ];
 }
 
@@ -497,3 +500,45 @@ it('lets go of the user\'s own kept charge only, never another\'s under the same
     expect(ForecastDismissal::query()->pluck('id')->all())->toBe([$theirs->id])
         ->and($mine->fresh())->toBeNull();
 })->with('foreign rows');
+
+/*
+ * The Transactions page's panel moves a charge between Subscriptions and
+ * Fixed by its key in the body (upstream #1451). The key is looked up among
+ * the charges the user pays in their active space (RecurringChargeRequest),
+ * so one of someone else's, of another space, or one nobody pays reads as
+ * missing, and nothing is stored under it (sync adaptation). The panel's own
+ * flag is on, as its route needs.
+ */
+it('refuses to move a charge of someone else, or of another space, between kinds, and writes nothing', function (string $whose) {
+    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
+    $key = forecastAuthzCharge($this->rows[$whose]);
+    $before = forecastAuthzWrites();
+
+    $this->actingAs($this->user)->put(route('forecast.recurring-charges.kinds.update'), ['key' => $key, 'kind' => 'fixed'])->assertNotFound();
+
+    expect(forecastAuthzWrites())->toBe($before)
+        ->and(ForecastRecurringKind::query()->count())->toBe(0);
+})->with('foreign rows');
+
+it('refuses to move a charge under a key nobody pays, and writes nothing', function () {
+    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
+    forecastAuthzCharge($this->rows['mine']);
+    $before = forecastAuthzWrites();
+
+    $this->actingAs($this->user)->put(route('forecast.recurring-charges.kinds.update'), ['key' => sha1('nobody pays this'), 'kind' => 'fixed'])->assertNotFound();
+
+    expect(forecastAuthzWrites())->toBe($before)
+        ->and(ForecastRecurringKind::query()->count())->toBe(0);
+});
+
+it('moves a charge of the user\'s own between kinds with the same request', function () {
+    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
+    $key = forecastAuthzCharge($this->rows['mine']);
+
+    $this->actingAs($this->user)->put(route('forecast.recurring-charges.kinds.update'), ['key' => $key, 'kind' => 'fixed'])->assertRedirect()->assertSessionHasNoErrors();
+
+    expect(ForecastRecurringKind::query()->sole())
+        ->user_id->toBe($this->user->id)
+        ->space_id->toBe($this->user->activeSpace()->id)
+        ->charge_key->toBe($key);
+});
