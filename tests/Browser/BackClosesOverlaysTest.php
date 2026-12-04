@@ -227,3 +227,21 @@ it('closes the account edit drawer before leaving the page', function () {
 
     goBack($page)->assertPathIs('/accounts')->assertNoJavascriptErrors();
 });
+
+it('closes the integration requests onto the dashboard, and back then leaves it', function () {
+    // /integration-requests is the dashboard with the drawer open on top.
+    // Closing it visits the dashboard in that URL's place, so the next back
+    // leaves for the page before instead of opening the drawer again.
+    $page = visit('/accounts')->resize(390, 844)
+        ->navigate('/integration-requests')
+        ->assertVisible('[data-vaul-drawer]');
+
+    goBack($page)
+        ->assertPathIs('/dashboard')
+        ->assertMissing('[data-vaul-drawer]');
+
+    goBack($page)
+        ->assertPathIs('/accounts')
+        ->assertMissing('[data-vaul-drawer]')
+        ->assertNoJavascriptErrors();
+});

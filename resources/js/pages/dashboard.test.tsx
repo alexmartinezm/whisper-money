@@ -1,5 +1,7 @@
+import { dashboard } from '@/routes';
 import { type ForecastDashboardAlertData } from '@/types/forecast-entry';
-import { render, screen } from '@testing-library/react';
+import { router } from '@inertiajs/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Dashboard from './dashboard';
@@ -31,10 +33,23 @@ vi.mock('@/contexts/encryption-key-context', () => ({
     }),
 }));
 
+// Stands in for the drawer: open, it offers the close its own UI and the
+// browser's back both end in.
 vi.mock(
     '@/components/integration-requests/integration-requests-drawer',
     () => ({
-        IntegrationRequestsDrawer: () => null,
+        IntegrationRequestsDrawer: ({
+            open,
+            onOpenChange,
+        }: {
+            open: boolean;
+            onOpenChange: (open: boolean) => void;
+        }) =>
+            open ? (
+                <button type="button" onClick={() => onOpenChange(false)}>
+                    Close integration requests
+                </button>
+            ) : null,
     }),
 );
 
@@ -96,6 +111,7 @@ function warningBeforeWidgets(): boolean {
 describe('Dashboard', () => {
     beforeEach(() => {
         pageProps.current = {};
+        vi.mocked(router.visit).mockClear();
     });
 
     it.each([
@@ -135,5 +151,36 @@ describe('Dashboard', () => {
             expect(screen.queryByTestId('forecast-alert')).toBeNull();
             unmount();
         }
+    });
+
+    it('closes the integration requests opened from their URL onto the dashboard, in their place', () => {
+        pageProps.current = { openIntegrationRequests: true };
+        render(<Dashboard />);
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Close integration requests' }),
+        );
+
+        expect(router.visit).toHaveBeenCalledOnce();
+        expect(router.visit).toHaveBeenCalledWith(dashboard().url, {
+            preserveScroll: true,
+            replace: true,
+        });
+        expect(
+            screen.queryByRole('button', {
+                name: 'Close integration requests',
+            }),
+        ).toBeNull();
+    });
+
+    it('keeps the integration requests closed on the dashboard itself', () => {
+        render(<Dashboard />);
+
+        expect(
+            screen.queryByRole('button', {
+                name: 'Close integration requests',
+            }),
+        ).toBeNull();
+        expect(router.visit).not.toHaveBeenCalled();
     });
 });

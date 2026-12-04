@@ -69,7 +69,12 @@ export default function Dashboard() {
                 onOpenChange={(open) => {
                     setIntegrationDrawerOpen(open);
                     if (!open) {
-                        router.visit(dashboard().url, { preserveScroll: true });
+                        // In /integration-requests' place: back from the
+                        // dashboard must not land on the URL that reopens it.
+                        router.visit(dashboard().url, {
+                            preserveScroll: true,
+                            replace: true,
+                        });
                     }
                 }}
             />
