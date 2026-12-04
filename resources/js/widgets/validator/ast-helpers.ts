@@ -139,12 +139,61 @@ export function isNamedDeclaration(node: ts.Node): node is ts.NamedDeclaration {
     );
 }
 
+/**
+ * The kinds of node the compiler erases whole: types, and nothing that holds
+ * an expression. A closed list, so a kind a newer TypeScript adds is walked
+ * like code until it is listed here.
+ */
+export const ERASABLE_TYPE_KINDS: ReadonlySet<ts.SyntaxKind> = new Set([
+    ts.SyntaxKind.AnyKeyword,
+    ts.SyntaxKind.UnknownKeyword,
+    ts.SyntaxKind.NumberKeyword,
+    ts.SyntaxKind.BigIntKeyword,
+    ts.SyntaxKind.ObjectKeyword,
+    ts.SyntaxKind.BooleanKeyword,
+    ts.SyntaxKind.StringKeyword,
+    ts.SyntaxKind.SymbolKeyword,
+    ts.SyntaxKind.VoidKeyword,
+    ts.SyntaxKind.UndefinedKeyword,
+    ts.SyntaxKind.NeverKeyword,
+    ts.SyntaxKind.IntrinsicKeyword,
+    ts.SyntaxKind.TypePredicate,
+    ts.SyntaxKind.TypeReference,
+    ts.SyntaxKind.FunctionType,
+    ts.SyntaxKind.ConstructorType,
+    ts.SyntaxKind.TypeQuery,
+    ts.SyntaxKind.TypeLiteral,
+    ts.SyntaxKind.ArrayType,
+    ts.SyntaxKind.TupleType,
+    ts.SyntaxKind.OptionalType,
+    ts.SyntaxKind.RestType,
+    ts.SyntaxKind.UnionType,
+    ts.SyntaxKind.IntersectionType,
+    ts.SyntaxKind.ConditionalType,
+    ts.SyntaxKind.InferType,
+    ts.SyntaxKind.ParenthesizedType,
+    ts.SyntaxKind.ThisType,
+    ts.SyntaxKind.TypeOperator,
+    ts.SyntaxKind.IndexedAccessType,
+    ts.SyntaxKind.MappedType,
+    ts.SyntaxKind.LiteralType,
+    ts.SyntaxKind.NamedTupleMember,
+    ts.SyntaxKind.TemplateLiteralType,
+    ts.SyntaxKind.TemplateLiteralTypeSpan,
+    ts.SyntaxKind.ImportType,
+    ts.SyntaxKind.JSDocAllType,
+    ts.SyntaxKind.JSDocUnknownType,
+    ts.SyntaxKind.JSDocNullableType,
+    ts.SyntaxKind.JSDocNonNullableType,
+    ts.SyntaxKind.JSDocOptionalType,
+    ts.SyntaxKind.JSDocFunctionType,
+    ts.SyntaxKind.JSDocVariadicType,
+    ts.SyntaxKind.TypeAliasDeclaration,
+    ts.SyntaxKind.InterfaceDeclaration,
+    ts.SyntaxKind.TypeParameter,
+]);
+
 /** Types are erased on compile, so nothing in them reaches runtime. */
 export function isTypeOnlyNode(node: ts.Node): boolean {
-    return (
-        ts.isTypeNode(node) ||
-        ts.isTypeAliasDeclaration(node) ||
-        ts.isInterfaceDeclaration(node) ||
-        ts.isTypeParameterDeclaration(node)
-    );
+    return ERASABLE_TYPE_KINDS.has(node.kind);
 }

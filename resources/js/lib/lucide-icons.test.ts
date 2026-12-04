@@ -65,7 +65,20 @@ describe('lucide-icons', () => {
         expect(isLucideIconName(name)).toBe(true);
 
         const registry = await createWidgetModuleRegistry({});
+        const handedOut = registry['lucide-react'][name];
 
-        expect(registry['lucide-react'][name]).toBe(iconByName(name));
+        expect(handedOut).toBeDefined();
+
+        const drawn = render(
+            createElement(handedOut as ComponentType<{ className?: string }>, {
+                className: 'size-4',
+            }),
+        ).container.innerHTML;
+        const own = render(
+            createElement(iconByName(name), { className: 'size-4' }),
+        ).container.innerHTML;
+
+        expect(drawn).toContain('<svg');
+        expect(drawn).toBe(own);
     });
 });

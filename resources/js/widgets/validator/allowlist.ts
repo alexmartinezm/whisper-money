@@ -126,10 +126,11 @@ export const CONSTRUCTOR_ONLY_GLOBALS: ReadonlySet<string> = new Set([
 
 /**
  * Property names that can never be read, written, destructured or used as a
- * literal key: they lead to prototypes, `Function` or the DOM. `$$typeof`,
- * `_owner` and `_store` are React element internals: with them a widget could
- * forge an element (`{ $$typeof, type: 'iframe', props }`) that JSX checks
- * never saw. `call`, `apply` and `bind` would let a widget give a method
+ * literal key (except `render`, which an object literal may still set as a
+ * key: see NAMES_A_KEY_MAY_TAKE): they lead to prototypes, `Function` or the
+ * DOM. `$$typeof`, `_owner` and `_store` are React element internals: with
+ * them a widget could forge an element (`{ $$typeof, type: 'iframe', props }`)
+ * that JSX checks never saw. `call`, `apply` and `bind` would let a widget give a method
  * every value shares (`({}).hasOwnProperty`, `[].slice`) an own property
  * the app then calls. The DOM members after them lead from a node or an event that
  * reached a widget to HTML parsing, script execution, attribute writes, the
@@ -159,6 +160,7 @@ export const FORBIDDEN_PROPERTY_NAMES: ReadonlySet<string> = new Set([
     '$$typeof',
     '_owner',
     '_store',
+    'render',
     'call',
     'apply',
     'bind',
@@ -235,6 +237,17 @@ export function isForbiddenPropertyName(name: string): boolean {
     return (
         FORBIDDEN_PROPERTY_NAMES.has(name) || REACT_INTERNAL_PREFIX.test(name)
     );
+}
+
+/**
+ * Forbidden names an object literal may still use as a key: writing one is
+ * harmless, only reading it is refused.
+ */
+const NAMES_A_KEY_MAY_TAKE: ReadonlySet<string> = new Set(['render']);
+
+/** Whether `name` may never be a key of an object literal a widget writes. */
+export function isForbiddenObjectKey(name: string): boolean {
+    return isForbiddenPropertyName(name) && !NAMES_A_KEY_MAY_TAKE.has(name);
 }
 
 export const HTML_TAGS: ReadonlySet<string> = new Set([

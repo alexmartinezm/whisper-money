@@ -8,6 +8,7 @@ import { ownDataValue, REFUSED } from './widget-input';
  * the forbidden names (and React's `__react…` keys) outright, even as own
  * properties of a data row. An own getter reads as `undefined` too: only a
  * stored value is answered.
+ * An element answers nothing either: it is used, never inspected.
  * Anything it will not read comes back `undefined`, never an error, so a
  * widget that probes a missing field keeps rendering.
  */
@@ -17,6 +18,10 @@ export function get(object: unknown, key: unknown): unknown {
     }
 
     if (typeof key !== 'string' && typeof key !== 'number') {
+        return undefined;
+    }
+
+    if (ownDataValue(object, '$$typeof') !== REFUSED) {
         return undefined;
     }
 

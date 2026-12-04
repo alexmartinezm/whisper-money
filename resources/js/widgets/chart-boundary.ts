@@ -4,6 +4,7 @@ import {
     Fragment,
     type ReactNode,
 } from 'react';
+import { sealComponent } from './runtime/seal-component';
 import {
     cleanCopy,
     MAX_CHART_DEPTH,
@@ -185,17 +186,30 @@ export function createChartBoundary(
         return null;
     }
 
-    boundaries.add(ChartCell);
-
+    const SealedCell = sealComponent(ChartCell, 'Cell');
     const components: Record<string, ComponentType<object>> = {};
 
     for (const name of ownKeys(RECHARTS_COMPONENTS)) {
-        components[name] =
+        const boundary =
             name === 'Cell'
-                ? ChartCell
-                : boundaryOf(name, componentOf(recharts, name), (children) =>
-                      rebuildCells(children, ChartCell, RechartsCell, cellPlan),
+                ? SealedCell
+                : sealComponent(
+                      boundaryOf(
+                          name,
+                          componentOf(recharts, name),
+                          (children) =>
+                              rebuildCells(
+                                  children,
+                                  SealedCell,
+                                  RechartsCell,
+                                  cellPlan,
+                              ),
+                      ),
+                      name,
                   );
+
+        boundaries.add(boundary);
+        components[name] = boundary as ComponentType<object>;
     }
 
     return components;
@@ -203,7 +217,11 @@ export function createChartBoundary(
 
 /** Whether a component is one of the boundaries createChartBoundary made. */
 export function isChartBoundary(component: unknown): boolean {
-    return typeof component === 'function' && boundaries.has(component);
+    return (
+        typeof component === 'object' &&
+        component !== null &&
+        boundaries.has(component)
+    );
 }
 
 /**
@@ -303,7 +321,6 @@ function boundaryOf(
     }
 
     ChartBoundary.displayName = name;
-    boundaries.add(ChartBoundary);
 
     return ChartBoundary;
 }

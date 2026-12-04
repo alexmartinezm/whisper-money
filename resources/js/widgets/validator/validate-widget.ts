@@ -117,6 +117,10 @@ const FORBIDDEN_SYNTAX: Partial<
     ],
     [ts.SyntaxKind.WithStatement]: ['syntax', '`with` is not allowed.'],
     [ts.SyntaxKind.Decorator]: ['syntax', 'Decorators are not allowed.'],
+    [ts.SyntaxKind.ExpressionWithTypeArguments]: [
+        'syntax',
+        'Type arguments go on a call or a JSX tag, as in `useState<number>(0)`. Use the name without them.',
+    ],
 };
 
 /**
@@ -354,6 +358,14 @@ class WidgetValidator {
                 ? [
                       'declare',
                       'Function declarations need a body; overload signatures are not allowed.',
+                  ]
+                : null) ??
+            (ts.isFunctionDeclaration(node) &&
+            !ts.isSourceFile(node.parent) &&
+            !ts.isBlock(node.parent)
+                ? [
+                      'syntax',
+                      'Declare a function at the top of the file or inside braces `{ … }`, or use `const f = () => …`.',
                   ]
                 : null);
 
