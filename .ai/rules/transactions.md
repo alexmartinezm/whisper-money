@@ -1,6 +1,6 @@
 ---
 paths:
-  - 'resources/js/{app.tsx,hooks/use-back-closes.ts,hooks/back-closes-test-history.ts,components/transactions/edit-transaction-dialog.tsx,components/transactions/split-transaction-dialog.tsx,components/transactions/recurring-charges-panel.tsx}'
+  - 'resources/js/{app.tsx,hooks/use-back-closes.ts,hooks/back-closes-test-page.ts,components/shortcuts/shortcut-layer.tsx,components/transactions/edit-transaction-dialog.tsx,components/transactions/split-transaction-dialog.tsx,components/transactions/recurring-charges-panel.tsx}'
 ---
 
 # Transactions
