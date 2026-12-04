@@ -38,7 +38,7 @@
         "eslint-plugin-react-hooks": "^7.1.1",
         "jscpd": "5.4.3",
         "jsdom": "^31.0.1",
-        "playwright": "^1.65.2",
+        "playwright": "^1.58.2",
         "portless": "^0.18.1",
         "prettier": "^3.10.1",
         "prettier-plugin-organize-imports": "^4.3.0",
