@@ -72,7 +72,10 @@ interface CategoryComboboxProps {
     disabled?: boolean;
     placeholder?: string;
     triggerClassName?: string;
-    /** Classes for the open dropdown, which renders in a portal under <body>. */
+    /**
+     * Classes for the open popover, which renders in a portal under <body>.
+     * The phone's picker drawer (`drawer`) keeps its own layout.
+     */
     contentClassName?: string;
     showUncategorized?: boolean;
     withoutChevronIcon?: boolean;

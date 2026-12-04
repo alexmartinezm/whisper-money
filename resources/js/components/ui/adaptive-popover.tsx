@@ -73,8 +73,8 @@ const PICKER_DRAWER_BODY_CLASS = cn(
 
 /**
  * How a drawer opened by {@link PopoverOrDrawer} is laid out: `panel` is a
- * plain sheet that grows with its content (the bell, the streak); `picker` is
- * the near-full-screen search-and-list shell of the phone's pickers.
+ * plain sheet that grows with its content; `picker` is the near-full-screen
+ * search-and-list shell of the phone's pickers.
  */
 export type DrawerLayout = 'panel' | 'picker';
 
