@@ -8,6 +8,7 @@ use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Routing\Route as RoutingRoute;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Laravel\Mcp\Server\Attributes\Instructions;
 use Laravel\Pennant\Feature;
@@ -116,4 +117,14 @@ it('registers and schedules no recurring:* command', function () {
     expect($registered)->toBe([])
         ->and($scheduled)->toBe([])
         ->and(Artisan::all())->toHaveKey('forecast:refresh');
+});
+
+it('no longer knows the RecurringTransactions flag', function () {
+    $user = User::factory()->onboarded()->create();
+
+    $this->artisan('feature:enable', ['feature' => 'RecurringTransactions', 'target' => $user->email])
+        ->expectsOutput("Feature 'RecurringTransactions' not found.")
+        ->assertFailed();
+
+    expect(DB::table('features')->where('name', 'App\Features\RecurringTransactions')->exists())->toBeFalse();
 });
