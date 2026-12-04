@@ -143,8 +143,8 @@ test('user can navigate back to budgets list from budget detail', function () {
     $page = $this->actingAs($user)->visit("/budgets/{$budget->id}");
 
     $page->assertSee($budget->name)
-        ->waitForText('Planning', 10)
-        ->click('nav[aria-label="breadcrumb"] a:has-text("Planning")')
+        ->waitForText('Budgets', 10)
+        ->click('nav[aria-label="breadcrumb"] a:has-text("Budgets")')
         ->assertPathIs('/budgets')
         ->assertNoJavascriptErrors();
 });

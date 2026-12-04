@@ -84,6 +84,9 @@ describe('useAiCategorizationConsent', () => {
 
         expect(result.current.showBanner).toBe(false);
         expect(post).toHaveBeenCalledWith('/ai/consent/dismiss');
+        expect(toastMock).toHaveBeenCalledWith(
+            'AI not enabled. You can turn it on anytime in Settings > Plan and billing.',
+        );
     });
 
     it('spins the uncategorized rows while the backfill it starts runs', async () => {

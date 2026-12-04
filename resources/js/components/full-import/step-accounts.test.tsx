@@ -96,6 +96,9 @@ describe('StepAccounts', () => {
                 '1 account looks inactive — archive it after import',
             ),
         ).toBeInTheDocument();
+        expect(
+            screen.getByText(/no transactions for over a year/).textContent,
+        ).toContain('from the bottom of the Accounts page');
 
         const toggles = screen.getAllByRole('checkbox', {
             name: 'Archive after import',

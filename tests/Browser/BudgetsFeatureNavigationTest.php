@@ -9,7 +9,7 @@ test('budgets menu item visible when feature enabled', function () {
 
     $page = $this->actingAs($user)->visit('/dashboard');
 
-    $page->assertSee('Planning')
+    $page->assertSee('Budgets')
         ->assertNoJavascriptErrors();
 });
 
@@ -19,7 +19,7 @@ test('user can navigate to budgets index page', function () {
     $page = $this->actingAs($user)->visit('/budgets');
 
     $page->assertPathIs('/budgets')
-        ->assertSee('Planning')
+        ->assertSee('Budgets')
         ->assertNoJavascriptErrors();
 });
 
@@ -28,7 +28,7 @@ test('user can view empty budgets list', function () {
 
     $page = $this->actingAs($user)->visit('/budgets');
 
-    $page->assertSee('Planning')
+    $page->assertSee('Budgets')
         ->assertNoJavascriptErrors();
 });
 
@@ -43,7 +43,7 @@ test('user can view budgets list with existing budgets', function () {
 
     $page = $this->actingAs($user)->visit('/budgets');
 
-    $page->waitForText('Planning', 10)
+    $page->waitForText('Budgets', 10)
         ->assertSee('Test Budget')
         ->assertNoJavascriptErrors();
 });
@@ -55,7 +55,7 @@ test('user can open create budget dialog', function () {
 
     $page = $this->actingAs($user)->visit('/budgets');
 
-    $page->waitForText('Planning', 10)
+    $page->waitForText('Budgets', 10)
         ->click('Create')
         ->click('[role="menuitem"]:has-text("Budget")')
         ->assertSee('Create Budget')
@@ -134,7 +134,7 @@ test('budgets navigation works from sidebar', function () {
 
     $page = $this->actingAs($user)->visit('/dashboard');
 
-    $page->assertSee('Planning')
+    $page->assertSee('Budgets')
         ->assertNoJavascriptErrors();
 });
 
@@ -143,7 +143,7 @@ test('budgets page shows correct feature flag state', function () {
 
     $page = $this->actingAs($user)->visit('/budgets');
 
-    $page->assertSee('Planning')
+    $page->assertSee('Budgets')
         ->assertNoJavascriptErrors()
         ->assertNoConsoleLogs();
 });

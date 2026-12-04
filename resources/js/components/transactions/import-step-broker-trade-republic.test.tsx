@@ -179,8 +179,9 @@ describe('ImportStepBrokerTradeRepublic with a connected cash account', () => {
         );
 
         expect(
-            screen.getByText(/so only the portfolio will be imported/),
-        ).not.toBeNull();
+            screen.getByText(/so only the portfolio will be imported/)
+                .textContent,
+        ).toContain('its transactions and balance come from the sync');
         expect(screen.queryByLabelText('Cash balance today')).toBeNull();
         // Nor are its daily balances replaced.
         expect(screen.queryByText(/Its daily balances from/)).toBeNull();

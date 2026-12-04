@@ -559,6 +559,11 @@ describe('ImportTransactionsDrawer with broker imports on', () => {
                 screen.getByText('This is a MyInvestor current-account export'),
             ).not.toBeNull();
             expect(
+                screen.getByText(
+                    /^\d+ transactions, .+ you'll choose the account next\.$/,
+                ),
+            ).not.toBeNull();
+            expect(
                 screen.queryByText(/can be imported without an account/),
             ).toBeNull();
         });
@@ -606,7 +611,14 @@ describe('ImportTransactionsDrawer with broker imports on', () => {
             upload('trade-republic-sample.csv');
             await screen.findByText('This is a Trade Republic export');
 
-            expect(screen.getByText(notice)).not.toBeNull();
+            expect(screen.getByText(notice).textContent).toContain(
+                'so its transactions go to another account',
+            );
+            expect(
+                screen.getByText(
+                    /^\d+ transactions, .+ you'll choose the accounts next\.$/,
+                ),
+            ).not.toBeNull();
         });
 
         it('says nothing when the account is in the file’s currency', async () => {

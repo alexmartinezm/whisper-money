@@ -114,7 +114,7 @@ export function BrokerCurrencyNotice({
     return (
         <BrokerWarning>
             {__(
-                'The account you picked is kept in :account and this file is in :file, so its movements go to another account. You choose which on the next step.',
+                'The account you picked is kept in :account and this file is in :file, so its transactions go to another account. You choose which on the next step.',
                 { account: pickedAccount.currency_code, file: fileCurrency },
             )}
         </BrokerWarning>
