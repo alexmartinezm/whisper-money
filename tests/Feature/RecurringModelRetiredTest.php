@@ -178,12 +178,9 @@ it('keeps none of the projection services, their settings or the spendable-cash 
 ]);
 
 it('keeps neither the recurring models, their factory nor their enums', function (string $path) {
-    // By file, as above. Their tables stay until a later PR drops them:
-    // RecurringModelGuardTest keeps the application from naming them again.
+    // By file, as above.
     expect(file_exists(base_path($path)))->toBeFalse()
-        ->and(file_exists(app_path('Models/Transaction.php')))->toBeTrue()
-        ->and(Schema::hasTable('recurring_series'))->toBeTrue()
-        ->and(Schema::hasTable('recurring_series_transaction'))->toBeTrue();
+        ->and(file_exists(app_path('Models/Transaction.php')))->toBeTrue();
 })->with([
     'app/Models/RecurringSeries.php',
     'app/Models/RecurringSeriesTransaction.php',
@@ -193,9 +190,22 @@ it('keeps neither the recurring models, their factory nor their enums', function
     'app/Enums/RecurringSeriesUserState.php',
 ]);
 
-it('no longer saves the bank spellings sent with the profile form', function () {
+it('keeps neither the tables nor the columns of the retired model', function (string $table, ?string $column, string $kept) {
+    // The same lookup finds what is still there.
+    expect($column === null ? Schema::hasTable($kept) : Schema::hasColumn($table, $kept))->toBeTrue()
+        ->and($column === null ? Schema::hasTable($table) : Schema::hasColumn($table, $column))->toBeFalse();
+})->with([
+    'the series table' => ['recurring_series', null, 'forecast_items'],
+    'the table linking series and transactions' => ['recurring_series_transaction', null, 'transactions'],
+    'the upcoming charges email switch' => ['user_settings', 'notify_upcoming_recurring', 'forecast_notify_email'],
+    'the shortfall email switch' => ['user_settings', 'notify_runway_shortfall', 'forecast_notify_email'],
+    'the day the last shortfall email named' => ['user_settings', 'runway_alerted_low_on', 'forecast_notify_email'],
+    'the price changes email switch' => ['user_settings', 'notify_price_changes', 'forecast_notify_email'],
+    'the bank spellings' => ['users', 'bank_aliases', 'name'],
+]);
+
+it('ignores the bank spellings an old profile form still sends', function () {
     $user = User::factory()->onboarded()->create();
-    DB::table('users')->where('id', $user->id)->update(['bank_aliases' => json_encode(['OLD SPELLING'])]);
 
     $this->actingAs($user)
         ->patch(route('profile.update'), [
@@ -208,19 +218,12 @@ it('no longer saves the bank spellings sent with the profile form', function () 
         ->assertRedirect(route('account.edit'));
 
     expect($user->refresh()->name)->toBe('Test User')
-        ->and(json_decode((string) DB::table('users')->where('id', $user->id)->value('bank_aliases'), true))->toBe(['OLD SPELLING']);
+        ->and($user->getAttributes())->not->toHaveKey('bank_aliases');
 });
 
 it('sends neither the bank spellings nor the retired email switches to the browser', function () {
     $user = User::factory()->onboarded()->create();
     UserSetting::factory()->create(['user_id' => $user->id]);
-    DB::table('users')->where('id', $user->id)->update(['bank_aliases' => json_encode(['A SPELLING'])]);
-    DB::table('user_settings')->where('user_id', $user->id)->update([
-        'notify_upcoming_recurring' => true,
-        'notify_runway_shortfall' => true,
-        'runway_alerted_low_on' => '2026-12-01',
-        'notify_price_changes' => true,
-    ]);
 
     $this->actingAs($user)->get(route('profile.edit'))
         ->assertOk()
