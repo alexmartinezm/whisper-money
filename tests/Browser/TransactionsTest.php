@@ -133,8 +133,9 @@ it('can create a transaction', function () {
         ->click('Groceries')
         ->fill('#amount', '50.00')
         ->click('[data-testid="submit-transaction"]')
-        // The button reads "Saving..." at once; the dialog title only goes
-        // once the save has answered, which the database check needs.
+        // The toast waits for the server's answer. The button's own label is
+        // gone as soon as it reads "Saving...", before the request is served.
+        ->assertSee('Transaction created successfully')
         ->assertDontSee('Add Transaction')
         ->assertNoJavascriptErrors();
 

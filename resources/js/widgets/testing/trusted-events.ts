@@ -1,4 +1,5 @@
 import { act } from '@testing-library/react';
+import { createRequire } from 'node:module';
 
 /**
  * Test-only: the user's own events, for the widget gesture gate.
@@ -14,14 +15,20 @@ import { act } from '@testing-library/react';
  * untrusted event.
  */
 
+/**
+ * jsdom's own lookup from a DOM wrapper to its implementation object, the one
+ * `fireAnEvent` uses. jsdom 31 keeps the implementation in a private field,
+ * so only jsdom's module can read it; the environment loaded that same module.
+ */
+const { implForWrapper } = createRequire(import.meta.url)(
+    'jsdom/lib/generated/idl/utils.js',
+) as { implForWrapper: (wrapper: object) => object | null };
+
 /** jsdom's implementation object behind a DOM wrapper. */
 function implOf(wrapper: object): Record<string, unknown> {
-    const impl = Object.getOwnPropertySymbols(wrapper)
-        .filter((symbol) => symbol.description === 'impl')
-        .map((symbol) => (wrapper as Record<symbol, unknown>)[symbol])
-        .find((value) => typeof value === 'object' && value !== null);
+    const impl = implForWrapper(wrapper);
 
-    if (impl === undefined) {
+    if (impl === null) {
         throw new Error('Not a jsdom object: cannot dispatch a trusted event.');
     }
 
@@ -40,11 +47,34 @@ export function fireTrusted(target: EventTarget, event: Event): boolean {
         event: unknown,
     ) => boolean;
     let notCanceled = false;
+    // The first stop of the dispatch (the window, or a detached tree's root)
+    // records what listeners see, so a jsdom that stops honouring the flag
+    // fails here rather than in the tests built on this helper.
+    const root = target instanceof Node ? target.getRootNode() : target;
+    const firstStop =
+        root instanceof Document ? (root.defaultView ?? root) : root;
+    const seen: { isTrusted?: boolean } = {};
+    const watch = (dispatched: Event): void => {
+        if (dispatched === event) {
+            seen.isTrusted = dispatched.isTrusted;
+        }
+    };
 
     eventImpl.isTrusted = true;
-    act(() => {
-        notCanceled = dispatch.call(targetImpl, eventImpl);
-    });
+    firstStop.addEventListener(event.type, watch, true);
+    try {
+        act(() => {
+            notCanceled = dispatch.call(targetImpl, eventImpl);
+        });
+    } finally {
+        firstStop.removeEventListener(event.type, watch, true);
+    }
+
+    if (seen.isTrusted !== true) {
+        throw new Error(
+            `jsdom did not dispatch the ${event.type} event as trusted: the helper no longer works with this jsdom.`,
+        );
+    }
 
     return notCanceled;
 }

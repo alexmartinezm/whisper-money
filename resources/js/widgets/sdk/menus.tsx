@@ -260,7 +260,7 @@ export function DropdownMenuItem({
     children?: ReactNode;
 }) {
     const call = useWidgetCallback();
-    const picked = useContext(MenuPickContext);
+    const pickedRef = useContext(MenuPickContext);
 
     return (
         <AppDropdownMenuItem
@@ -268,8 +268,8 @@ export function DropdownMenuItem({
             disabled={disabled === true}
             className={classNameOf(className)}
             onSelect={() => {
-                if (picked !== null) {
-                    picked.current = true;
+                if (pickedRef !== null) {
+                    pickedRef.current = true;
                 }
 
                 try {

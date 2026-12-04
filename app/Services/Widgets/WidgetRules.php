@@ -22,8 +22,12 @@ final class WidgetRules
      * 4: chart keys and ids are plain names; chart colors follow the paint
      * grammar; rows keep only paint and data names of element attributes.
      * 5: origin is a data name a row keeps.
+     * 6: the JS dependency updates of the sync to upstream #1500 (the rule
+     * sources reformatted; the icon names of the newer lucide are accepted as
+     * well, none removed: lucide names are looked up through the app's icon
+     * module, which keeps the icons lucide 1.0 removed).
      */
-    public const int VERSION = 5;
+    public const int VERSION = 6;
 
     /**
      * What a widget that no longer passes the rules is served instead of its

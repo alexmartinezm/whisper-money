@@ -153,17 +153,19 @@ describe('scopedTransactionTable', () => {
         // Captured at load: even unfrozen, a swap after it changes nothing.
         const isArray = Array.isArray;
         const values = Object.values;
+        let ids: string[] = [];
 
         try {
             Array.isArray = (() => false) as unknown as typeof isArray;
             Object.values = () => [];
 
-            expect([...transactionIdsIn({ tx: [row('tx-1')] })]).toEqual([
-                'tx-1',
-            ]);
+            ids = [...transactionIdsIn({ tx: [row('tx-1')] })];
         } finally {
             Array.isArray = isArray;
             Object.values = values;
         }
+
+        // Read once the statics are back: the matcher relies on them too.
+        expect(ids).toEqual(['tx-1']);
     });
 });

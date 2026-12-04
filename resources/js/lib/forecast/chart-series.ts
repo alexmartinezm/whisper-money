@@ -41,13 +41,11 @@ export function buildChartSeries(
     const today = forecast.past[forecast.past.length - 1];
 
     return [
-        ...forecast.past.slice(0, -1).map(
-            (month): ForecastChartPoint => ({
-                ...month,
-                status: 'past',
-                band: null,
-            }),
-        ),
+        ...forecast.past.slice(0, -1).map((month): ForecastChartPoint => ({
+            ...month,
+            status: 'past',
+            band: null,
+        })),
         ...(current ? [projectedPoint(current, 'current', today)] : []),
         ...future.map((month) => projectedPoint(month, 'future')),
     ];

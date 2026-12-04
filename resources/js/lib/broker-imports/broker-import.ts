@@ -53,9 +53,7 @@ import { todayDateString } from '@/utils/date';
  * on `kind`.
  */
 export type BrokerImport =
-    | TradeRepublicImport
-    | MyInvestorCashImport
-    | MyInvestorSecuritiesImport;
+    TradeRepublicImport | MyInvestorCashImport | MyInvestorSecuritiesImport;
 
 export type { BrokerAccountRole };
 

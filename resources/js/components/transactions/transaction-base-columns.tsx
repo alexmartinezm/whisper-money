@@ -10,6 +10,7 @@ import {
     TransactionDescription,
 } from '@/components/transactions/transaction-description';
 import { AmountDisplay } from '@/components/ui/amount-display';
+import { type AppColumnDef } from '@/lib/table-features';
 import { resolveTransactionLabels } from '@/lib/transaction-labels';
 import { isSplitPart, movementIdOf } from '@/lib/transaction-splits';
 import { cn } from '@/lib/utils';
@@ -18,7 +19,6 @@ import { type Category } from '@/types/category';
 import { type Label } from '@/types/label';
 import { type DecryptedTransaction } from '@/types/transaction';
 import { __ } from '@/utils/i18n';
-import { type ColumnDef } from '@tanstack/react-table';
 import { type ReactNode } from 'react';
 
 /*
@@ -28,7 +28,7 @@ import { type ReactNode } from 'react';
  * in none of the app they need.
  */
 
-export type TransactionColumn = ColumnDef<DecryptedTransaction>;
+export type TransactionColumn = AppColumnDef<DecryptedTransaction>;
 
 /** The Category column, its cell drawn by `renderCell`: a picker or only the value. */
 export function categoryColumn(
@@ -133,7 +133,7 @@ export function descriptionColumn({
         header: () => __('Description'),
         cell: ({ row, table }) => {
             const transaction = displayRow(row.original);
-            const columnVisibility = table.getState().columnVisibility;
+            const columnVisibility = table.store.state.columnVisibility;
 
             const showLabels = columnVisibility.labels !== false;
             const showNotes = columnVisibility.notes !== false;
@@ -300,7 +300,7 @@ export function createReadOnlyTransactionColumns({
     badgeOf,
 }: Pick<DescriptionColumnOptions, 'labels' | 'hiddenLabelId' | 'badgeOf'> & {
     categories: Category[];
-}): ColumnDef<DecryptedTransaction>[] {
+}): TransactionColumn[] {
     return [
         categoryColumn((transaction) => (
             <ReadOnlyCategoryCell

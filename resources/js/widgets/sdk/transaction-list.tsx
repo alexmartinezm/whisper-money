@@ -15,17 +15,14 @@ import {
 } from '@/hooks/use-day-summaries';
 import { compareNewestFirst } from '@/hooks/use-in-memory-transaction-source';
 import { useTransactionLayout } from '@/hooks/use-transaction-layout';
+import { appTableOptions } from '@/lib/table-features';
 import { type DaySummaryOf } from '@/lib/transaction-day-groups';
 import { cn } from '@/lib/utils';
 import { type Category } from '@/types/category';
 import { type Label } from '@/types/label';
 import { type DecryptedTransaction } from '@/types/transaction';
 import { __ } from '@/utils/i18n';
-import {
-    getCoreRowModel,
-    type RowSelectionState,
-    useReactTable,
-} from '@tanstack/react-table';
+import { type RowSelectionState, useTable } from '@tanstack/react-table';
 import { Fragment, useMemo, useState } from 'react';
 import { useWidgetSdk } from './context';
 import { EmptyState } from './primitives';
@@ -225,10 +222,10 @@ function ReadOnlyTransactionTable({
             }),
         [categories, labels, hiddenLabelId, badgeOf],
     );
-    const table = useReactTable({
+    const table = useTable({
+        ...appTableOptions,
         data: transactions,
         columns,
-        getCoreRowModel: getCoreRowModel(),
         getRowId: (transaction) => transaction.id,
         state: {
             rowSelection: NO_SELECTION,

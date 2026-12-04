@@ -1,7 +1,13 @@
 import { type MobileSelectionMode } from '@/hooks/use-mobile-selection-mode';
 import { type Category } from '@/types/category';
 import { type Label } from '@/types/label';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+    act,
+    fireEvent,
+    render,
+    screen,
+    waitFor,
+} from '@testing-library/react';
 import { type ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BulkActionsBar } from './bulk-actions-bar';
@@ -296,7 +302,14 @@ function mobileSelection(
     };
 }
 
-function openMoreActions() {
+/**
+ * Opens the ⋯ menu once the last one has finished closing: Radix hands the
+ * focus back to the trigger in a timeout, and a menu opened before it lands
+ * reads that focus as a move outside and closes again, which no user's tap
+ * can be quick enough for.
+ */
+async function openMoreActions() {
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
     fireEvent.pointerDown(
         screen.getByRole('button', { name: 'More actions' }),
         {
@@ -412,13 +425,13 @@ describe('BulkActionsBar on the phone', () => {
             selectionMode,
         });
 
-        openMoreActions();
+        await openMoreActions();
         fireEvent.click(await screen.findByText('Apply rules'));
-        openMoreActions();
+        await openMoreActions();
         fireEvent.click(await screen.findByText('Delete 3'));
-        openMoreActions();
+        await openMoreActions();
         fireEvent.click(await screen.findByText('Select all matching filters'));
-        openMoreActions();
+        await openMoreActions();
         fireEvent.click(await screen.findByText('Clear selection'));
 
         expect(onReEvaluateRules).toHaveBeenCalledOnce();
@@ -441,14 +454,14 @@ describe('BulkActionsBar on the phone', () => {
             'All matching filters',
         );
 
-        openMoreActions();
+        await openMoreActions();
 
         expect(
             (await screen.findByText('Delete')).closest('[role="menuitem"]'),
         ).toHaveAttribute('data-disabled');
 
         fireEvent.click(screen.getByText('Only visible'));
-        openMoreActions();
+        await openMoreActions();
         fireEvent.click(await screen.findByText('Deselect all'));
 
         expect(onSelectOnlyVisible).toHaveBeenCalledOnce();

@@ -1,17 +1,17 @@
 import { index as categoriesIndex } from '@/actions/App/Http/Controllers/Settings/CategoryController';
+import {
+    type AppCell,
+    type AppColumnDef,
+    type AppRow,
+    appTableOptions,
+} from '@/lib/table-features';
 import { Head, usePage } from '@inertiajs/react';
 import {
-    Cell,
-    ColumnDef,
     ColumnFiltersState,
+    ColumnVisibilityState,
     flexRender,
-    getCoreRowModel,
-    getFilteredRowModel,
-    getSortedRowModel,
-    Row,
     SortingState,
-    useReactTable,
-    VisibilityState,
+    useTable,
 } from '@tanstack/react-table';
 import { ArrowDown, ArrowUp, ArrowUpDown, MoreHorizontal } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -136,7 +136,7 @@ function AutomationRuleRow({
     categories,
     labels,
 }: {
-    row: Row<AutomationRule>;
+    row: AppRow<AutomationRule>;
     categories: Category[];
     labels: Label[];
 }) {
@@ -158,7 +158,7 @@ function AutomationRuleRow({
                     >
                         {row
                             .getVisibleCells()
-                            .map((cell: Cell<AutomationRule, unknown>) => (
+                            .map((cell: AppCell<AutomationRule>) => (
                                 <TableCell
                                     key={cell.id}
                                     className={cn(
@@ -219,9 +219,8 @@ export default function AutomationRules() {
         { id: 'priority', desc: false },
     ]);
     const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
-    const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(
-        {},
-    );
+    const [columnVisibility, setColumnVisibility] =
+        useState<ColumnVisibilityState>({});
 
     const { automationRules: rawRules } = usePage<{
         automationRules: AutomationRule[];
@@ -231,7 +230,7 @@ export default function AutomationRules() {
     const labels = usePage().props.labels as Label[];
     const rules = useMemo(() => rawRules.map(parseStoredRule), [rawRules]);
 
-    const columns: ColumnDef<AutomationRule>[] = [
+    const columns: AppColumnDef<AutomationRule>[] = [
         {
             accessorKey: 'priority',
             header: ({ column }) => {
@@ -256,7 +255,7 @@ export default function AutomationRules() {
             },
             // Most rules sit at the default 0, so the title keeps rows in a
             // stable order instead of leaving them at the data's whim.
-            sortingFn: (a, b) =>
+            sortFn: (a, b) =>
                 a.original.priority - b.original.priority ||
                 a.original.title.localeCompare(b.original.title),
             cell: ({ row }) => (
@@ -294,15 +293,13 @@ export default function AutomationRules() {
         },
     ];
 
-    const table = useReactTable({
+    const table = useTable({
+        ...appTableOptions,
         data: rules,
         columns,
         onSortingChange: setSorting,
         onColumnFiltersChange: setColumnFilters,
         getRowId: (row) => row.id,
-        getCoreRowModel: getCoreRowModel(),
-        getSortedRowModel: getSortedRowModel(),
-        getFilteredRowModel: getFilteredRowModel(),
         onColumnVisibilityChange: setColumnVisibility,
         state: {
             sorting,

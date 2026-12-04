@@ -1,17 +1,17 @@
+import * as Icons from '@/lib/lucide-icons';
+import {
+    type AppColumnDef,
+    type AppRow,
+    appTableOptions,
+} from '@/lib/table-features';
 import { __ } from '@/utils/i18n';
 import { Head, usePage } from '@inertiajs/react';
 import {
-    ColumnDef,
     ColumnFiltersState,
-    getCoreRowModel,
-    getFilteredRowModel,
-    getSortedRowModel,
-    Row,
+    ColumnVisibilityState,
     SortingState,
-    useReactTable,
-    VisibilityState,
+    useTable,
 } from '@tanstack/react-table';
-import * as Icons from 'lucide-react';
 import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
@@ -108,7 +108,7 @@ function CategoryRow({
     row,
     categories,
 }: {
-    row: Row<CategoryNode>;
+    row: AppRow<CategoryNode>;
     categories: Category[];
 }) {
     return (
@@ -122,9 +122,8 @@ function CategoryRow({
 export default function Categories() {
     const [sorting, setSorting] = useState<SortingState>([]);
     const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
-    const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(
-        {},
-    );
+    const [columnVisibility, setColumnVisibility] =
+        useState<ColumnVisibilityState>({});
 
     const { categories } = usePage<{ categories: Category[] }>().props;
 
@@ -174,15 +173,14 @@ export default function Categories() {
         </Button>
     );
 
-    const columns: ColumnDef<CategoryNode>[] = [
+    const columns: AppColumnDef<CategoryNode>[] = [
         {
             accessorKey: 'name',
             header: () => sortHeader('name', __('Name')),
             cell: ({ row }) => {
                 const iconName = row.original.icon;
                 const IconComponent = Icons[iconName as keyof typeof Icons] as
-                    | Icons.LucideIcon
-                    | undefined;
+                    Icons.LucideIcon | undefined;
                 const Icon = IconComponent || Icons.Tag;
 
                 const depth = row.original.depth;
@@ -335,15 +333,13 @@ export default function Categories() {
         },
     ];
 
-    const table = useReactTable({
+    const table = useTable({
+        ...appTableOptions,
         data: orderedCategories,
         columns,
         onSortingChange: setSorting,
         onColumnFiltersChange: setColumnFilters,
         getRowId: (row) => row.id,
-        getCoreRowModel: getCoreRowModel(),
-        getSortedRowModel: getSortedRowModel(),
-        getFilteredRowModel: getFilteredRowModel(),
         onColumnVisibilityChange: setColumnVisibility,
         state: {
             sorting,

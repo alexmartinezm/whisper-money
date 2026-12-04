@@ -1,13 +1,12 @@
 import { PrivacyModeProvider } from '@/contexts/privacy-mode-context';
+import {
+    type AppCellContext,
+    type AppColumnDef,
+    appTableOptions,
+} from '@/lib/table-features';
 import type { CreditCardPayment } from '@/types/account';
 import type { DecryptedTransaction } from '@/types/transaction';
-import {
-    type CellContext,
-    type ColumnDef,
-    flexRender,
-    getCoreRowModel,
-    useReactTable,
-} from '@tanstack/react-table';
+import { flexRender, useTable } from '@tanstack/react-table';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { createTransactionColumns } from './transaction-columns';
@@ -16,7 +15,9 @@ vi.mock('@/hooks/use-locale', () => ({
     useLocale: () => 'en-US',
 }));
 
-function categoryClassName(columns: ColumnDef<DecryptedTransaction>[]): string {
+function categoryClassName(
+    columns: AppColumnDef<DecryptedTransaction>[],
+): string {
     const category = columns.find(
         (column) =>
             'accessorKey' in column && column.accessorKey === 'category_id',
@@ -51,10 +52,10 @@ function buildColumns(statementPayments?: Map<string, CreditCardPayment>) {
 
 describe('createTransactionColumns headings', () => {
     function Headings() {
-        const table = useReactTable({
+        const table = useTable({
+            ...appTableOptions,
             data: [],
             columns: buildColumns(),
-            getCoreRowModel: getCoreRowModel(),
             state: {
                 columnVisibility: { creditor_name: true, debtor_name: true },
             },
@@ -117,14 +118,14 @@ describe('createTransactionColumns amount', () => {
             <PrivacyModeProvider>
                 {(
                     amount?.cell as (
-                        context: CellContext<DecryptedTransaction, unknown>,
+                        context: AppCellContext<DecryptedTransaction, unknown>,
                     ) => React.ReactNode
                 )?.({
                     row: {
                         getValue: () => transaction.amount,
                         original: transaction,
                     },
-                } as unknown as CellContext<DecryptedTransaction, unknown>)}
+                } as unknown as AppCellContext<DecryptedTransaction, unknown>)}
             </PrivacyModeProvider>,
         );
 
@@ -147,14 +148,14 @@ describe('createTransactionColumns amount', () => {
             <PrivacyModeProvider>
                 {(
                     amount?.cell as (
-                        context: CellContext<DecryptedTransaction, unknown>,
+                        context: AppCellContext<DecryptedTransaction, unknown>,
                     ) => React.ReactNode
                 )?.({
                     row: {
                         getValue: () => transaction.amount,
                         original: transaction,
                     },
-                } as unknown as CellContext<DecryptedTransaction, unknown>)}
+                } as unknown as AppCellContext<DecryptedTransaction, unknown>)}
             </PrivacyModeProvider>,
         );
 
@@ -186,12 +187,12 @@ describe('createTransactionColumns statement payments', () => {
             <PrivacyModeProvider>
                 {(
                     description?.cell as (
-                        context: CellContext<DecryptedTransaction, unknown>,
+                        context: AppCellContext<DecryptedTransaction, unknown>,
                     ) => React.ReactNode
                 )?.({
                     row: { original: transaction },
-                    table: { getState: () => ({ columnVisibility: {} }) },
-                } as unknown as CellContext<DecryptedTransaction, unknown>)}
+                    table: { store: { state: { columnVisibility: {} } } },
+                } as unknown as AppCellContext<DecryptedTransaction, unknown>)}
             </PrivacyModeProvider>,
         );
     }
@@ -259,25 +260,43 @@ describe('createTransactionColumns statement payments', () => {
 });
 
 describe('createTransactionColumns select checkboxes', () => {
-    function renderSelectCheckboxes() {
-        const select = buildColumns().find((column) => column.id === 'select');
-        const table = {
-            getIsAllPageRowsSelected: () => false,
-            getIsSomePageRowsSelected: () => false,
-            toggleAllPageRowsSelected: () => {},
-        };
-        const row = { getIsSelected: () => true, toggleSelected: () => {} };
+    const ROWS = [
+        { id: 'tx-1', label_ids: [], notes: null, currency_code: 'EUR' },
+        { id: 'tx-2', label_ids: [], notes: null, currency_code: 'EUR' },
+    ] as unknown as DecryptedTransaction[];
 
-        render(
+    /** The select heading and the first row's checkbox, one row of two ticked. */
+    function SelectCheckboxes() {
+        const table = useTable({
+            ...appTableOptions,
+            data: ROWS,
+            columns: buildColumns(),
+            getRowId: (row) => row.id,
+            state: { rowSelection: { 'tx-1': true } },
+        });
+        const header = table
+            .getFlatHeaders()
+            .find((heading) => heading.id === 'select');
+        const cell = table
+            .getRowModel()
+            .rows[0].getVisibleCells()
+            .find((rowCell) => rowCell.column.id === 'select');
+
+        return (
             <>
-                {(select?.header as (context: unknown) => React.ReactNode)({
-                    table,
-                })}
-                {(select?.cell as (context: unknown) => React.ReactNode)({
-                    row,
-                })}
-            </>,
+                {header &&
+                    flexRender(
+                        header.column.columnDef.header,
+                        header.getContext(),
+                    )}
+                {cell &&
+                    flexRender(cell.column.columnDef.cell, cell.getContext())}
+            </>
         );
+    }
+
+    function renderSelectCheckboxes() {
+        render(<SelectCheckboxes />);
 
         return {
             header: screen.getByRole('checkbox', { name: 'Select all' }),
@@ -293,6 +312,15 @@ describe('createTransactionColumns select checkboxes', () => {
         expect(row.className).not.toContain('max-md:');
         expect(header.className).toBe(row.className);
     });
+
+    // TanStack's "some rows selected" also holds when all are: the heading
+    // reads indeterminate only while some, not all, are ticked.
+    it('reads the heading as indeterminate while one row of two is ticked', () => {
+        const { header, row } = renderSelectCheckboxes();
+
+        expect(row.getAttribute('data-state')).toBe('checked');
+        expect(header.getAttribute('data-state')).toBe('indeterminate');
+    });
 });
 
 describe('createTransactionColumns split parts', () => {
@@ -307,12 +335,12 @@ describe('createTransactionColumns split parts', () => {
             <PrivacyModeProvider>
                 {(
                     description?.cell as (
-                        context: CellContext<DecryptedTransaction, unknown>,
+                        context: AppCellContext<DecryptedTransaction, unknown>,
                     ) => React.ReactNode
                 )?.({
                     row: { original: transaction },
-                    table: { getState: () => ({ columnVisibility: {} }) },
-                } as unknown as CellContext<DecryptedTransaction, unknown>)}
+                    table: { store: { state: { columnVisibility: {} } } },
+                } as unknown as AppCellContext<DecryptedTransaction, unknown>)}
             </PrivacyModeProvider>,
         );
     }
@@ -360,7 +388,7 @@ describe('createTransactionColumns description mark', () => {
             <PrivacyModeProvider>
                 {(
                     description?.cell as (
-                        context: CellContext<DecryptedTransaction, unknown>,
+                        context: AppCellContext<DecryptedTransaction, unknown>,
                     ) => React.ReactNode
                 )?.({
                     row: {
@@ -371,8 +399,8 @@ describe('createTransactionColumns description mark', () => {
                             notes: null,
                         },
                     },
-                    table: { getState: () => ({ columnVisibility: {} }) },
-                } as unknown as CellContext<DecryptedTransaction, unknown>)}
+                    table: { store: { state: { columnVisibility: {} } } },
+                } as unknown as AppCellContext<DecryptedTransaction, unknown>)}
             </PrivacyModeProvider>,
         );
     }

@@ -5,10 +5,7 @@ import { UUID } from './uuid';
 
 // Mirrors App\Enums\TransactionSource (PHP). Keep both in sync.
 export type TransactionSource =
-    | 'manually_created'
-    | 'imported'
-    | 'enablebanking'
-    | 'wise';
+    'manually_created' | 'imported' | 'enablebanking' | 'wise';
 
 export type CategorySource = 'manual' | 'rule' | 'ai' | 'bank';
 
@@ -73,11 +70,7 @@ export interface DecryptedTransaction extends Transaction {
  * Mirrors `App\Enums\CashflowBlock`.
  */
 export type CashflowBlock =
-    | 'fixed'
-    | 'variable'
-    | 'general'
-    | 'saved'
-    | 'invested';
+    'fixed' | 'variable' | 'general' | 'saved' | 'invested';
 
 export interface TransactionFilters {
     dateFrom: Date | null;

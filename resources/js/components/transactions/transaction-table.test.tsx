@@ -1,6 +1,6 @@
+import { type AppTable } from '@/lib/table-features';
 import { type DecryptedTransaction } from '@/types/transaction';
 import { type TransactionTableSource } from '@/types/transaction-table-source';
-import { type Table } from '@tanstack/react-table';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TransactionTable } from './transaction-table';
@@ -22,7 +22,7 @@ vi.mock('@/components/transactions/responsive-transaction-table', () => ({
         table,
         topRow,
     }: {
-        table: Table<DecryptedTransaction>;
+        table: AppTable<DecryptedTransaction>;
         topRow?: React.ReactNode;
     }) => (
         <div data-testid="table">
@@ -152,7 +152,9 @@ describe('TransactionTable', () => {
         observe = vi.fn();
         vi.stubGlobal(
             'IntersectionObserver',
-            vi.fn(() => ({ observe, disconnect: vi.fn() })),
+            vi.fn(function () {
+                return { observe, disconnect: vi.fn() };
+            }),
         );
     });
 

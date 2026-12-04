@@ -17,6 +17,11 @@ import {
 } from '@/hooks/use-mobile-selection-mode';
 import { useTransactionLayout } from '@/hooks/use-transaction-layout';
 import { PHONE_FRAME, PHONE_INSET } from '@/lib/compact-list-style';
+import {
+    type AppColumnDef,
+    type AppRow,
+    type AppTable,
+} from '@/lib/table-features';
 import { type DaySummaryOf } from '@/lib/transaction-day-groups';
 import { type TransactionRowActionHandlers } from '@/lib/transaction-row-actions';
 import { movementIdOf } from '@/lib/transaction-splits';
@@ -25,12 +30,7 @@ import { type CreditCardPayment } from '@/types/account';
 import { type Category } from '@/types/category';
 import { type Label } from '@/types/label';
 import { type DecryptedTransaction } from '@/types/transaction';
-import {
-    type ColumnDef,
-    type Row,
-    type RowSelectionState,
-    type Table,
-} from '@tanstack/react-table';
+import { type RowSelectionState } from '@tanstack/react-table';
 import { VirtualItem, Virtualizer } from '@tanstack/react-virtual';
 import { Fragment, type MouseEvent, useRef } from 'react';
 
@@ -69,11 +69,11 @@ export interface TransactionListRowOptions {
 }
 
 interface ResponsiveTransactionTableProps {
-    table: Table<DecryptedTransaction>;
-    columns: ColumnDef<DecryptedTransaction>[];
+    table: AppTable<DecryptedTransaction>;
+    columns: AppColumnDef<DecryptedTransaction>[];
     emptyMessage: string;
     renderRow: (
-        row: Row<DecryptedTransaction>,
+        row: AppRow<DecryptedTransaction>,
         virtualRow: VirtualItem,
         rowVirtualizer: Virtualizer<HTMLDivElement, Element>,
     ) => React.ReactNode;

@@ -106,10 +106,7 @@ export function useWidgetFrameGestures(options: WidgetGestureOptions | null): {
 
 /** A React event, a DOM event, or the CustomEvent Radix wraps one in. */
 export type UserEvent =
-    | { nativeEvent?: { isTrusted?: boolean } }
-    | Event
-    | null
-    | undefined;
+    { nativeEvent?: { isTrusted?: boolean } } | Event | null | undefined;
 
 /**
  * Opens a widget gesture for a user action that is not a click: a field

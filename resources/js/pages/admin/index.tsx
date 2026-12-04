@@ -18,15 +18,12 @@ import {
 } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import AppLayout from '@/layouts/app-layout';
+import { type AppColumnDef, appTableOptions } from '@/lib/table-features';
 import { type BreadcrumbItem } from '@/types';
 import { formatDateMedium } from '@/utils/date';
 import { __ } from '@/utils/i18n';
 import { Form, Head, Link } from '@inertiajs/react';
-import {
-    ColumnDef,
-    getCoreRowModel,
-    useReactTable,
-} from '@tanstack/react-table';
+import { useTable } from '@tanstack/react-table';
 import { formatDistanceToNowStrict } from 'date-fns';
 import { Check, Copy, Play } from 'lucide-react';
 import { useState } from 'react';
@@ -250,7 +247,7 @@ function CommandRunner({
 /** Hidden on a phone, where only who they are and when they were last here fit. */
 const WIDE_ONLY = 'hidden sm:table-cell';
 
-const userColumns: ColumnDef<AdminUser>[] = [
+const userColumns: AppColumnDef<AdminUser>[] = [
     {
         accessorKey: 'name',
         header: () => __('User'),
@@ -331,11 +328,11 @@ function PageLink({ href, label }: { href: string | null; label: string }) {
 }
 
 function UserList({ users }: { users: Paginated<AdminUser> }) {
-    const table = useReactTable({
+    const table = useTable({
+        ...appTableOptions,
         data: users.data,
         columns: userColumns,
         getRowId: (user) => user.id,
-        getCoreRowModel: getCoreRowModel(),
     });
 
     return (

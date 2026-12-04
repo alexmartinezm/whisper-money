@@ -1,7 +1,62 @@
-import type { Event } from '@sentry/react';
+import type { BrowserOptions, Event } from '@sentry/react';
 import { isChunkLoadError } from './chunk-load-recovery';
 import { isLeavingPage } from './leave-page';
 import { wasUnattended } from './unattended-requests';
+
+/**
+ * What the browser SDK may collect. Every key that decides what is collected is
+ * set, so a default that moves in a later SDK release changes nothing here.
+ * `frameContextLines` is left out: only the `contextLines` integration reads
+ * it, and the app does not install that integration. This is what 10.x
+ * collected with `sendDefaultPii: true`:
+ *
+ * - `userInfo`: Sentry infers the IP of an event or session; the app sets no
+ *   user fields.
+ * - `httpHeaders.request`: the page's Referer and User-Agent.
+ * - `urlQueryParams`: page and breadcrumb URLs keep their query, except values
+ *   under sensitive keys (tokens, sessions…), which the SDK always filters.
+ *
+ * Cookies, response headers, request and response bodies, GraphQL documents
+ * and variables, AI and MCP inputs and outputs, database query data, queue
+ * arguments and stack frame variables are never collected.
+ */
+export const SENTRY_DATA_COLLECTION: NonNullable<
+    BrowserOptions['dataCollection']
+> = {
+    userInfo: true,
+    httpHeaders: { request: true, response: false },
+    urlQueryParams: true,
+    cookies: false,
+    httpBodies: [],
+    graphQL: { document: false, variables: false },
+    genAI: { inputs: false, outputs: false },
+    mcp: { inputs: false, outputs: false },
+    databaseQueryData: false,
+    queues: false,
+    stackFrameVariables: false,
+};
+
+/**
+ * The rest of what decides what leaves the browser, set for the same reason.
+ * No synthetic stack trace on messages or non-Error captures (only a thrown
+ * Error's own stack is sent), and client reports (counts of discarded events)
+ * stay on.
+ */
+export const SENTRY_COLLECTION_OPTIONS = {
+    dataCollection: SENTRY_DATA_COLLECTION,
+    attachStacktrace: false,
+    sendClientReports: true,
+} satisfies Pick<
+    BrowserOptions,
+    'dataCollection' | 'attachStacktrace' | 'sendClientReports'
+>;
+
+/**
+ * Release-health sessions: one when the page loads and one per navigation, as
+ * 10.x sent. Passed to `browserSessionIntegration`, which replaces the default
+ * instance of the same integration.
+ */
+export const SENTRY_SESSION_LIFECYCLE = 'route' as const;
 
 const CLONE_ERROR_MESSAGE_PATTERN =
     /object (can not|could not|couldn't|can't) be cloned/i;
