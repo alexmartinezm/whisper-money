@@ -216,7 +216,7 @@ describe('user menu (desktop)', () => {
         expect(within(menu).getByText('Organize')).toBeInTheDocument();
         expect(menuItemLabels(menu)).toEqual([
             'Categories, labels & rules',
-            'Monthly summaries',
+            'Month in review',
             'Manage accounts',
             'Profile',
             'Plan and billing',
@@ -234,6 +234,10 @@ describe('user menu (desktop)', () => {
         expect(
             within(menu).getByRole('menuitem', { name: /manage accounts/i }),
         ).toHaveAttribute('href', '/settings/accounts');
+        // The fork's on-demand page, not upstream's list (sync adaptation).
+        expect(
+            within(menu).getByRole('menuitem', { name: /month in review/i }),
+        ).toHaveAttribute('href', '/monthly-summary');
         expect(within(menu).getByText('Version 1.2.3')).toBeInTheDocument();
     });
 
@@ -509,7 +513,7 @@ describe('user menu (phone)', () => {
         ).toBeInTheDocument();
         expect(groupLinks(sheet, 'Organize')).toEqual([
             '/settings/categories',
-            '/summaries',
+            '/monthly-summary',
             '/settings/accounts',
         ]);
         expect(groupLinks(sheet, 'Account')).toEqual([
@@ -532,6 +536,43 @@ describe('user menu (phone)', () => {
             '/accounts',
         ]);
     });
+
+    /*
+     * The fork's Recurring never takes a tab of the bar, so More lists it,
+     * last in Money, whenever its flag is on (sync adaptation).
+     */
+    it.each([
+        { forecast: false, recurringTransactions: false, money: ['/budgets'] },
+        {
+            forecast: false,
+            recurringTransactions: true,
+            money: ['/budgets', '/recurring'],
+        },
+        {
+            forecast: true,
+            recurringTransactions: false,
+            money: ['/budgets', '/accounts'],
+        },
+        {
+            forecast: true,
+            recurringTransactions: true,
+            money: ['/budgets', '/accounts', '/recurring'],
+        },
+    ])(
+        'lists Recurring in More whenever its flag is on: %o',
+        ({ forecast, recurringTransactions, money }) => {
+            setPage({ forecast, recurringTransactions });
+            mobile.value = true;
+            render(<NavUser />);
+
+            const sheet = openSheet();
+
+            expect(groupLinks(sheet, 'Money')).toEqual(money);
+            expect(
+                within(sheet).queryAllByRole('link', { name: 'Recurring' }),
+            ).toHaveLength(recurringTransactions ? 1 : 0);
+        },
+    );
 
     it('drills into a level and comes back', async () => {
         setPage({ isAdmin: true });

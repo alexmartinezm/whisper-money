@@ -9,7 +9,7 @@ import { index as labelsIndex } from '@/actions/App/Http/Controllers/Settings/La
 import { index as transactionsIndex } from '@/actions/App/Http/Controllers/TransactionController';
 import { resolveUrl } from '@/lib/utils';
 import { cashflow, dashboard } from '@/routes';
-import { index as monthlySummariesIndex } from '@/routes/monthly-summaries';
+import { index as monthlySummaryIndex } from '@/routes/monthly-summary';
 import { Features, NavItem } from '@/types';
 import {
     ChartSpline,
@@ -138,14 +138,15 @@ export function getMainNavItems(features: Features, locale: string): NavItem[] {
     if (features.recurringTransactions) {
         items.push({
             type: 'nav-item',
+            id: 'recurring',
             title: 'Recurring',
             mobileTitle: getMobileLabel('recurring', locale),
             href: recurringIndex(),
             icon: Repeat,
-            // With Forecast in the bar it would hold six items, too many
-            // for a phone: the page moves to the user menu's Organize list
-            // instead (sync adaptation; see useUserMenuModel).
-            mobile: !features.forecast,
+            // The bar keeps upstream's four tabs and More in every flag
+            // state: Recurring opens from More, after Planning and Accounts
+            // (sync adaptation, until the fork's recurring model retires).
+            mobile: false,
         });
     }
 
@@ -159,7 +160,8 @@ export function getMobileNavItems(items: NavItem[]): NavItem[] {
 
 /**
  * The main items the bottom bar leaves out, which open More instead: Budgets
- * first, then Accounts when Forecast took its tab.
+ * first, then Accounts when Forecast took its tab, then the fork's Recurring
+ * when its flag is on.
  */
 export function getMoreNavItems(items: NavItem[]): NavItem[] {
     const kept = items.filter((item) => item.mobile === false);
@@ -210,8 +212,10 @@ export function getOrganizeNavItems(): NavItem[] {
         {
             type: 'nav-item',
             id: 'monthly-summaries',
-            title: 'Monthly summaries',
-            href: monthlySummariesIndex(),
+            // The fork's on-demand page (sync adaptation): upstream's
+            // "Monthly summaries" list does not exist here.
+            title: 'Month in review',
+            href: monthlySummaryIndex(),
             icon: FileText,
         },
         {

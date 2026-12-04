@@ -121,9 +121,9 @@ describe('menu item provider', () => {
 
     /*
      * The fork's Recurring item (sync adaptation): the four combinations of
-     * the two flags, for the sidebar and for the mobile bar. With both, the
-     * bar keeps upstream's five items and Recurring moves to the user menu's
-     * Organize list (use-user-menu-model.ts).
+     * the two flags, for the sidebar, the mobile bar and More. The bar keeps
+     * upstream's four tabs in every one; Recurring stays in the sidebar and
+     * opens from More, after Planning and Accounts.
      */
     it.each([
         {
@@ -136,6 +136,7 @@ describe('menu item provider', () => {
                 'Planning',
             ],
             bar: ['Accueil', 'Cashflow', 'Comptes', 'Mouv.'],
+            more: ['budgets'],
         },
         {
             flags: { recurringTransactions: true },
@@ -147,7 +148,8 @@ describe('menu item provider', () => {
                 'Planning',
                 'Recurring',
             ],
-            bar: ['Accueil', 'Cashflow', 'Comptes', 'Mouv.', 'Récur.'],
+            bar: ['Accueil', 'Cashflow', 'Comptes', 'Mouv.'],
+            more: ['budgets', 'recurring'],
         },
         {
             flags: { forecast: true },
@@ -160,6 +162,7 @@ describe('menu item provider', () => {
                 'Planning',
             ],
             bar: ['Accueil', 'Cashflow', 'Prévision', 'Mouv.'],
+            more: ['budgets', 'accounts'],
         },
         {
             flags: { forecast: true, recurringTransactions: true },
@@ -173,16 +176,16 @@ describe('menu item provider', () => {
                 'Recurring',
             ],
             bar: ['Accueil', 'Cashflow', 'Prévision', 'Mouv.'],
+            more: ['budgets', 'accounts', 'recurring'],
         },
     ])(
-        'lays out the sidebar and the mobile bar with $flags (sync adaptation)',
-        ({ flags, sidebar, bar }) => {
-            expect(
-                getMainNavItems(features(flags), 'fr').map(
-                    (item) => item.title,
-                ),
-            ).toEqual(sidebar);
+        'lays out the sidebar, the mobile bar and More with $flags (sync adaptation)',
+        ({ flags, sidebar, bar, more }) => {
+            const items = getMainNavItems(features(flags), 'fr');
+
+            expect(items.map((item) => item.title)).toEqual(sidebar);
             expect(mobileBar(flags, 'fr')).toEqual(bar);
+            expect(getMoreNavItems(items).map((item) => item.id)).toEqual(more);
         },
     );
 
@@ -197,7 +200,14 @@ describe('menu item provider', () => {
     });
 
     it('keeps the bar at four tabs plus More in every flag state', () => {
-        for (const flags of [{}, { forecast: true }, { cashflow: false }]) {
+        for (const flags of [
+            {},
+            { forecast: true },
+            { cashflow: false },
+            // The fork's Recurring never takes a tab (sync adaptation).
+            { recurringTransactions: true },
+            { forecast: true, recurringTransactions: true },
+        ]) {
             expect(
                 getMobileNavItems(getMainNavItems(features(flags), 'en'))
                     .length,
@@ -210,7 +220,7 @@ describe('menu item provider', () => {
 
         expect(organize.map((item) => item.title)).toEqual([
             'Categories, labels & rules',
-            'Monthly summaries',
+            'Month in review',
             'Manage accounts',
         ]);
         expect(organize[0].children?.map((item) => item.title)).toEqual([
@@ -228,7 +238,10 @@ describe('menu item provider', () => {
             isNavItemActive('/settings/automation-rules?x=1', categorization),
         ).toBe(true);
         expect(isNavItemActive('/settings/labels', categorization)).toBe(true);
-        expect(isNavItemActive('/summaries/abc', summaries)).toBe(true);
+        expect(isNavItemActive('/monthly-summary', summaries)).toBe(true);
+        expect(
+            isNavItemActive('/monthly-summary?month=2026-11', summaries),
+        ).toBe(true);
         expect(isNavItemActive('/settings/accounts', manageAccounts)).toBe(
             true,
         );
