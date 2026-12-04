@@ -15,3 +15,6 @@ What still reaches Sentry is the intended signal: an attended request that genui
 
 ## Inertia's own 409 hard visits are page departures (PHP-LARAVEL-84)
 A `409` with `X-Inertia-Location` (the asset-version mismatch after every deploy, or an external redirect) makes Inertia assign `window.location` itself, bypassing `leavePage()`/`reloadPage()`. The aborts it causes (requests in flight, clicks during the reload) used to reach Sentry as `HttpNetworkError` and trigger the failed-navigation toast. `trackInertiaLocationDepartures()` (installed in app.tsx) sets the departure flag on Inertia's `location` event, except for a version change answering only async visits (polls), which Inertia does not reload for. Don't widen the Sentry message patterns for this; the flag is the fix.
+
+## Sentry's data collection is pinned key by key
+`lib/sentry.ts` sets every key that decides what the browser SDK collects (`SENTRY_DATA_COLLECTION`, plus `attachStacktrace` and `sendClientReports` in `SENTRY_COLLECTION_OPTIONS`, and the session lifecycle), which `app.tsx` spreads into `Sentry.init`; `sentry.test.ts` pins each value. An SDK upgrade never relies on its defaults, and loosening a key is the owner's call.
