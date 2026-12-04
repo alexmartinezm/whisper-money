@@ -1,3 +1,4 @@
+import { resolveUrl } from '@/lib/utils';
 import { type Features } from '@/types';
 import { describe, expect, it } from 'vitest';
 import {
@@ -125,10 +126,9 @@ describe('menu item provider', () => {
     });
 
     /*
-     * The fork's Recurring item (sync adaptation): the four combinations of
-     * the two flags, for the sidebar, the mobile bar and More. The bar keeps
-     * the same four tabs in every one; Recurring stays in the sidebar and
-     * opens from More, after Accounts and Forecast.
+     * Both states of the Forecast flag, for the sidebar, the mobile bar and
+     * More. The bar keeps the same four tabs in each; Forecast opens from
+     * More, after Accounts.
      */
     it.each([
         {
@@ -144,19 +144,6 @@ describe('menu item provider', () => {
             more: ['accounts'],
         },
         {
-            flags: { recurringTransactions: true },
-            sidebar: [
-                'Dashboard',
-                'Cashflow',
-                'Accounts',
-                'Transactions',
-                'Planning',
-                'Recurring',
-            ],
-            bar: ['Accueil', 'Cashflow', 'Mouv.', 'Plan'],
-            more: ['accounts', 'recurring'],
-        },
-        {
             flags: { forecast: true },
             sidebar: [
                 'Dashboard',
@@ -169,22 +156,8 @@ describe('menu item provider', () => {
             bar: ['Accueil', 'Cashflow', 'Mouv.', 'Plan'],
             more: ['accounts', 'forecast'],
         },
-        {
-            flags: { forecast: true, recurringTransactions: true },
-            sidebar: [
-                'Dashboard',
-                'Cashflow',
-                'Forecast',
-                'Accounts',
-                'Transactions',
-                'Planning',
-                'Recurring',
-            ],
-            bar: ['Accueil', 'Cashflow', 'Mouv.', 'Plan'],
-            more: ['accounts', 'forecast', 'recurring'],
-        },
     ])(
-        'lays out the sidebar, the mobile bar and More with $flags (sync adaptation)',
+        'lays out the sidebar, the mobile bar and More with $flags',
         ({ flags, sidebar, bar, more }) => {
             const items = getMainNavItems(features(flags), 'fr');
 
@@ -199,13 +172,34 @@ describe('menu item provider', () => {
         expect(moreGroup({ forecast: true })).toEqual(['accounts', 'forecast']);
     });
 
-    it('drops only the Cashflow tab without its flag, whatever the other two', () => {
-        for (const flags of [
-            {},
-            { forecast: true },
-            { recurringTransactions: true },
-            { forecast: true, recurringTransactions: true },
-        ]) {
+    /*
+     * The fork's own Recurring page is retired: Forecast and the Transactions
+     * page's "Recurring charges" panel replace it.
+     */
+    it.each([{}, { forecast: true }])(
+        'never lists the retired Recurring page in the sidebar, the bar or More with %o',
+        (flags) => {
+            const items = getMainNavItems(features(flags), 'en');
+            const lists = [
+                items,
+                getMobileNavItems(items),
+                getMoreNavItems(items),
+            ];
+
+            for (const list of lists) {
+                expect(list.map((item) => item.id)).not.toContain('recurring');
+                expect(list.map((item) => item.title)).not.toContain(
+                    'Recurring',
+                );
+                expect(list.map((item) => resolveUrl(item.href))).not.toContain(
+                    '/recurring',
+                );
+            }
+        },
+    );
+
+    it('drops only the Cashflow tab without its flag, with Forecast on or off', () => {
+        for (const flags of [{}, { forecast: true }]) {
             expect(mobileBar({ ...flags, cashflow: false }, 'en')).toEqual([
                 'Home',
                 'Movements',
@@ -218,14 +212,7 @@ describe('menu item provider', () => {
     });
 
     it('keeps the bar at four tabs plus More in every flag state', () => {
-        for (const flags of [
-            {},
-            { forecast: true },
-            { cashflow: false },
-            // The fork's Recurring never takes a tab (sync adaptation).
-            { recurringTransactions: true },
-            { forecast: true, recurringTransactions: true },
-        ]) {
+        for (const flags of [{}, { forecast: true }, { cashflow: false }]) {
             expect(
                 getMobileNavItems(getMainNavItems(features(flags), 'en'))
                     .length,
@@ -274,7 +261,7 @@ describe('menu item provider', () => {
     });
 
     it("lights More on the pages only the sheet leads to and on settings, never on a tab's", () => {
-        const everyFlag = { forecast: true, recurringTransactions: true };
+        const everyFlag = { forecast: true };
         const lit = (url: string, flags: Partial<Features> = everyFlag) =>
             isMorePage(url, getMainNavItems(features(flags), 'en'));
 
@@ -282,7 +269,6 @@ describe('menu item provider', () => {
             '/accounts',
             '/accounts/0194d20b-2b25-7000-8000-000000000001?period=1y',
             '/forecast',
-            '/recurring',
             '/settings/categories',
             '/monthly-summary',
             '/settings/appearance',

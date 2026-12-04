@@ -17,8 +17,6 @@ export function systemWidgetLabel(id: SystemWidgetId): string {
             return __('Net Worth Evolution');
         case 'account-balances':
             return __('Accounts');
-        case 'net-worth-projection':
-            return __('Net worth projection');
         case 'monthly-savings':
             return __('Monthly savings');
         case 'top-categories':

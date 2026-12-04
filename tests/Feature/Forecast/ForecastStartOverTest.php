@@ -21,13 +21,13 @@ use App\Models\ForecastRecurringKind;
 use App\Models\ForecastRecurringView;
 use App\Models\ForecastReviewCompletion;
 use App\Models\ForecastSnapshot;
-use App\Models\RecurringSeries;
 use App\Models\Space;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 use Laravel\Pennant\Feature;
 
@@ -184,12 +184,45 @@ it('changes nothing outside the forecast: transactions, accounts, budgets, categ
     $account = Account::query()->findOrFail($alert->account_id);
     $category = Category::factory()->create(['user_id' => $this->user->id, 'space_id' => $this->spaceId]);
     AccountBalance::factory()->create(['account_id' => $account->id, 'balance_date' => '2026-11-20', 'balance' => 100000]);
-    Transaction::factory()->create(['user_id' => $this->user->id, 'account_id' => $account->id, 'category_id' => $category->id]);
+    $transaction = Transaction::factory()->create(['user_id' => $this->user->id, 'account_id' => $account->id, 'category_id' => $category->id]);
     Budget::factory()->create(['user_id' => $this->user->id, 'space_id' => $this->spaceId]);
-    RecurringSeries::factory()->create(['user_id' => $this->user->id, 'space_id' => $this->spaceId, 'account_id' => $account->id]);
+    // The retired recurring model's tables stay until a later PR drops them, with
+    // no model left to write them: a row each, written by hand.
+    $seriesId = (string) Str::uuid();
+    DB::table('recurring_series')->insert([
+        'id' => $seriesId,
+        'user_id' => $this->user->id,
+        'space_id' => $this->spaceId,
+        'match_field' => 'creditor_name',
+        'merchant_key' => 'acme streaming',
+        'display_name' => 'Acme Streaming',
+        'cadence' => 'monthly',
+        'interval_days' => 30,
+        'expected_amount' => -1299,
+        'amount_is_variable' => false,
+        'currency_code' => 'EUR',
+        'account_id' => $account->id,
+        'category_id' => $category->id,
+        'direction' => 'expense',
+        'first_occurred_on' => '2026-08-21',
+        'last_occurred_on' => '2026-11-21',
+        'next_expected_on' => '2026-12-21',
+        'occurrence_count' => 4,
+        'status' => 'active',
+        'user_state' => 'detected',
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+    DB::table('recurring_series_transaction')->insert([
+        'id' => (string) Str::uuid(),
+        'recurring_series_id' => $seriesId,
+        'transaction_id' => $transaction->id,
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
     $before = startOverOutsideForecast();
 
-    foreach (['transactions', 'accounts', 'account_balances', 'categories', 'budgets', 'recurring_series'] as $table) {
+    foreach (['transactions', 'accounts', 'account_balances', 'categories', 'budgets', 'recurring_series', 'recurring_series_transaction'] as $table) {
         expect(DB::table($table)->count())->toBeGreaterThan(0, "{$table} is empty, so the check below would be vacuous");
     }
 

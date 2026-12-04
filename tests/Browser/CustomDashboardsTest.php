@@ -89,10 +89,11 @@ it('builds two dashboards, edits their widgets and picks the default one', funct
     $monthly = Dashboard::query()->where('name', 'Monthly review')->sole();
     expect($user->dashboards()->count())->toBe(1);
 
-    // The empty state adds the first widget and opens edit mode. The fork's
-    // own cards are system widgets too.
+    // The empty state adds the first widget and opens edit mode. The retired
+    // net worth projection card is no longer offered.
     $page->press('Add widget')
-        ->assertSee('Net worth projection')
+        ->assertSee('Monthly savings')
+        ->assertDontSee('Net worth projection')
         ->click('[role="menuitem"]:has-text("Top labels")')
         ->assertSee('Done')
         ->assertPresent('[aria-label="Resize Top labels"]');

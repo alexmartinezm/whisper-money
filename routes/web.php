@@ -46,8 +46,6 @@ use App\Http\Controllers\OpenBanking\InteractiveBrokersController;
 use App\Http\Controllers\OpenBanking\KrakenController;
 use App\Http\Controllers\OpenBanking\WiseController;
 use App\Http\Controllers\RealEstateDetailController;
-use App\Http\Controllers\RecurringDetectionController;
-use App\Http\Controllers\RecurringSeriesController;
 use App\Http\Controllers\ReEvaluateTransactionRulesController;
 use App\Http\Controllers\RobotsController;
 use App\Http\Controllers\SavingsGoalController;
@@ -374,12 +372,6 @@ Route::middleware(['auth', 'verified', 'onboarded', 'subscribed'])->group(functi
 });
 
 Route::middleware(['auth', 'verified', 'onboarded', 'subscribed'])->group(function () {
-    Route::get('recurring', [RecurringSeriesController::class, 'index'])->name('recurring.index');
-    Route::patch('recurring/{recurringSeries}', [RecurringSeriesController::class, 'update'])->name('recurring.update');
-    Route::delete('recurring/{recurringSeries}', [RecurringSeriesController::class, 'destroy'])->name('recurring.destroy');
-    Route::post('recurring/detect', [RecurringDetectionController::class, 'store'])->name('recurring.detect');
-    Route::get('recurring/detect/status/{jobId}', [RecurringDetectionController::class, 'status'])->name('recurring.detect.status');
-
     Route::get('monthly-summary', [MonthlySummaryController::class, 'index'])->name('monthly-summary.index');
     Route::post('monthly-summary', [MonthlySummaryController::class, 'store'])->name('monthly-summary.store');
     Route::post('monthly-summary/{monthlySummary}/analysis', [MonthlySummaryController::class, 'analyse'])

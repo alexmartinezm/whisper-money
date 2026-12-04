@@ -8,7 +8,7 @@ use App\Models\User;
  * Gates the cash-flow forecast ("Previsión"). It decides:
  *
  * - the shared Inertia prop `features.forecast`, which shows the forecast's
- *   entries in the sidebar and the mobile bar;
+ *   entry in the sidebar and in the phone's More sheet;
  * - the `/forecast` routes, which answer 404 without it;
  * - when `features.fullImportSettings` is shared: on Settings pages for
  *   everyone, and on every page for a user with the flag, since the user

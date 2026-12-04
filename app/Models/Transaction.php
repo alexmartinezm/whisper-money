@@ -278,7 +278,7 @@ class Transaction extends Model
      * row the user deleted, and an original whose parts are all gone, are not.
      *
      * For the readers that reason about what the bank moved rather than how
-     * the user filed it (recurring detection, statements, import dedup). It
+     * the user filed it (card statements, import history). It
      * lifts the soft-delete scope itself, so it works on a plain query.
      *
      * @param  Builder<Transaction>  $query

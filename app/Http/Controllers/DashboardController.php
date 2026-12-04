@@ -17,7 +17,6 @@ use App\Services\CreditCards\CreditCardStatementService;
 use App\Services\Forecast\ForecastAudience;
 use App\Services\Forecast\ForecastDashboardAlert;
 use App\Services\LabelSpendingService;
-use App\Services\NetWorth\ProjectNetWorth;
 use App\Services\PeriodComparator;
 use App\Services\SavingsGoals\CurrentMonthSavings;
 use App\Services\Widgets\WidgetDefinitionService;
@@ -34,7 +33,6 @@ class DashboardController extends Controller
     public function __construct(
         private AccountMetricsService $accountMetricsService,
         private CategorySpendingService $categorySpendingService,
-        private ProjectNetWorth $projectNetWorth,
         private LabelSpendingService $labelSpendingService,
         private CashflowSummaryService $summaries,
         private CreditCardStatementService $creditCardStatementService,
@@ -53,7 +51,6 @@ class DashboardController extends Controller
             // drill-downs ask for the same days the server summed.
             'spendingWindow' => fn (): array => $this->lastThirtyDays($request->user())->toDateStrings(),
             'netWorthEvolution' => Inertia::defer(fn () => $this->getNetWorthEvolution($request), 'dashboard'),
-            'netWorthProjection' => Inertia::defer(fn () => $this->projectNetWorth->forUser($request->user()), 'dashboard'),
             'topCategories' => Inertia::defer(fn () => $this->getTopCategories($request), 'dashboard'),
             'topLabels' => Inertia::defer(fn () => $this->getTopLabels($request), 'dashboard'),
             'cashflowSummary' => Inertia::defer(fn () => $this->getCashflowSummary($request), 'dashboard'),

@@ -24,7 +24,6 @@ use App\Models\User;
 use App\Services\Banking\TransactionDescriptionFormatter;
 use App\Services\Banking\TransactionSyncService;
 use App\Services\BudgetTransactionService;
-use App\Services\Recurring\DetectRecurringSeries;
 use App\Services\TransactionSplitter;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -900,25 +899,6 @@ describe('create', function () {
                 ReassignTransactionsToBudgets::class,
                 fn (ReassignTransactionsToBudgets $job): bool => $job->transactionIds === [$response->json('data.id')] && $job->notify === false,
             );
-        });
-
-        it('feeds recurring detection like any other row', function () {
-            $user = User::factory()->create(['currency_code' => 'EUR']);
-            $account = Account::factory()->create(['user_id' => $user->id, 'currency_code' => 'EUR']);
-
-            foreach (range(4, 1) as $monthsAgo) {
-                withHeaders(transactionsWriter($user))
-                    ->postJson('/api/v1/transactions', [
-                        'account_id' => $account->id,
-                        'description' => 'Netflix',
-                        'creditor_name' => 'Netflix',
-                        'amount' => -1299,
-                        'transaction_date' => now()->subMonthsNoOverflow($monthsAgo)->toDateString(),
-                    ])
-                    ->assertCreated();
-            }
-
-            expect(app(DetectRecurringSeries::class)->forUserEverywhere($user))->toBe(1);
         });
     });
 });

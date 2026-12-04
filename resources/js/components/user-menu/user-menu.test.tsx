@@ -105,7 +105,6 @@ const user: User = {
     locale: 'en',
     format_locale: 'en-US',
     timezone: 'UTC',
-    bank_aliases: null,
     email_verified_at: null,
     created_at: '2026-01-01T00:00:00.000000Z',
     updated_at: '2026-01-01T00:00:00.000000Z',
@@ -113,14 +112,12 @@ const user: User = {
 
 function setPage({
     forecast = false,
-    recurringTransactions = false,
     isAdmin = false,
     hasProPlan = false,
     isDemoAccount = false,
     fullImportSettings = false,
 }: {
     forecast?: boolean;
-    recurringTransactions?: boolean;
     isAdmin?: boolean;
     hasProPlan?: boolean;
     isDemoAccount?: boolean;
@@ -133,7 +130,6 @@ function setPage({
         features: {
             cashflow: true,
             transactionSplitting: true,
-            recurringTransactions,
             fullImport: false,
             fullImportSettings,
             customDashboards: false,
@@ -475,8 +471,8 @@ describe('user menu (desktop)', () => {
         ).toBeNull();
     });
 
-    it('never offers Recurring on desktop, where the sidebar lists it (sync adaptation)', () => {
-        setPage({ forecast: true, recurringTransactions: true });
+    it('never offers the retired Recurring page on desktop', () => {
+        setPage({ forecast: true });
         render(<NavUser />);
 
         expect(
@@ -542,30 +538,16 @@ describe('user menu (phone)', () => {
     });
 
     /*
-     * The fork's Recurring never takes a tab of the bar, so More lists it,
-     * last in Money, whenever its flag is on (sync adaptation).
+     * The fork's own Recurring page is retired: More never lists it, with
+     * Forecast on or off.
      */
     it.each([
-        { forecast: false, recurringTransactions: false, money: ['/accounts'] },
-        {
-            forecast: false,
-            recurringTransactions: true,
-            money: ['/accounts', '/recurring'],
-        },
-        {
-            forecast: true,
-            recurringTransactions: false,
-            money: ['/accounts', '/forecast'],
-        },
-        {
-            forecast: true,
-            recurringTransactions: true,
-            money: ['/accounts', '/forecast', '/recurring'],
-        },
+        { forecast: false, money: ['/accounts'] },
+        { forecast: true, money: ['/accounts', '/forecast'] },
     ])(
-        'lists Recurring in More whenever its flag is on: %o',
-        ({ forecast, recurringTransactions, money }) => {
-            setPage({ forecast, recurringTransactions });
+        'never lists the retired Recurring page in More: %o',
+        ({ forecast, money }) => {
+            setPage({ forecast });
             mobile.value = true;
             render(<NavUser />);
 
@@ -574,7 +556,12 @@ describe('user menu (phone)', () => {
             expect(groupLinks(sheet, 'Money')).toEqual(money);
             expect(
                 within(sheet).queryAllByRole('link', { name: 'Recurring' }),
-            ).toHaveLength(recurringTransactions ? 1 : 0);
+            ).toHaveLength(0);
+            expect(
+                [...sheet.querySelectorAll('a')].map((link) =>
+                    link.getAttribute('href'),
+                ),
+            ).not.toContain('/recurring');
         },
     );
 

@@ -15,8 +15,6 @@ enum SystemWidget: string implements SizedWidget
 {
     case NetWorth = 'net-worth';
     case AccountBalances = 'account-balances';
-    /** The fork's own: the net worth projection card. */
-    case NetWorthProjection = 'net-worth-projection';
     case MonthlySavings = 'monthly-savings';
     case TopCategories = 'top-categories';
     case TopLabels = 'top-labels';
@@ -26,7 +24,7 @@ enum SystemWidget: string implements SizedWidget
     public function defaultSize(): array
     {
         return match ($this) {
-            self::NetWorth, self::AccountBalances, self::NetWorthProjection, self::TopCategories => ['width' => WidgetWidth::Full, 'height' => WidgetHeight::Large],
+            self::NetWorth, self::AccountBalances, self::TopCategories => ['width' => WidgetWidth::Full, 'height' => WidgetHeight::Large],
             self::MonthlySavings, self::TopLabels, self::Cashflow => ['width' => WidgetWidth::Full, 'height' => WidgetHeight::Medium],
         };
     }

@@ -139,6 +139,20 @@ describe('placedWidgets', () => {
         expect(placed.map(({ id }) => id)).toEqual(['kept']);
     });
 
+    it('leaves out a placement of the retired projection card', () => {
+        const placed = placedWidgets([
+            placement({ id: 'first', system_widget: 'net-worth', position: 0 }),
+            placement({
+                id: 'projection',
+                system_widget: 'net-worth-projection',
+                position: 1,
+            }),
+            placement({ id: 'last', system_widget: 'cashflow', position: 2 }),
+        ]);
+
+        expect(placed.map(({ id }) => id)).toEqual(['first', 'last']);
+    });
+
     it('draws user widgets at their saved size until their manifests load', () => {
         const placed = placedWidgets([
             placement({
@@ -216,6 +230,10 @@ describe('missingSystemWidgets', () => {
             SYSTEM_WIDGET_IDS.filter((id) => id !== 'cashflow'),
         );
         expect(missingSystemWidgets([])).toEqual([...SYSTEM_WIDGET_IDS]);
+    });
+
+    it('never offers the retired projection card', () => {
+        expect(missingSystemWidgets([])).not.toContain('net-worth-projection');
     });
 });
 

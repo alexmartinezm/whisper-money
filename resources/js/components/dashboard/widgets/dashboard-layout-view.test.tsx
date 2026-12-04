@@ -15,7 +15,6 @@ function stub(id: string) {
 
 vi.mock('./system-widgets', () => ({
     NetWorthWidget: stub('net-worth'),
-    NetWorthProjectionWidget: stub('net-worth-projection'),
     MonthlySavingsWidget: stub('monthly-savings'),
     TopCategoriesWidget: stub('top-categories'),
     TopLabelsWidget: stub('top-labels'),

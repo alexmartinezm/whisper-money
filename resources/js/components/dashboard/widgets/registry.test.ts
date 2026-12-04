@@ -14,7 +14,6 @@ describe('system widget registry', () => {
         expect(SYSTEM_WIDGET_IDS).toEqual([
             'net-worth',
             'account-balances',
-            'net-worth-projection',
             'monthly-savings',
             'top-categories',
             'top-labels',
@@ -51,7 +50,6 @@ describe('system widget registry', () => {
         expect(SYSTEM_DASHBOARD_LAYOUT.map((item) => item.widget)).toEqual([
             'net-worth',
             'account-balances',
-            'net-worth-projection',
             'monthly-savings',
             'top-categories',
             'top-labels',
@@ -84,6 +82,23 @@ describe('resolveLayout', () => {
         ]);
 
         expect(layout).toEqual([
+            { widget: 'cashflow', size: { width: '1/2', height: 'm' } },
+        ]);
+    });
+
+    it('draws a layout saved with the retired projection card without it', () => {
+        const layout = resolveLayout([
+            { widget: 'net-worth', size: { width: '1/1', height: 'l' } },
+            {
+                widget: 'net-worth-projection',
+                size: { width: '1/1', height: 'l' },
+            },
+            { widget: 'cashflow', size: { width: '1/2', height: 'm' } },
+        ]);
+
+        expect(isSystemWidgetId('net-worth-projection')).toBe(false);
+        expect(layout).toEqual([
+            { widget: 'net-worth', size: { width: '1/1', height: 'l' } },
             { widget: 'cashflow', size: { width: '1/2', height: 'm' } },
         ]);
     });

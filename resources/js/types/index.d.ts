@@ -52,7 +52,6 @@ export interface NavDivider {
 export interface Features {
     cashflow: boolean;
     transactionSplitting: boolean;
-    recurringTransactions: boolean;
     /** May start a full import from another app (switch on, onboarding window). */
     fullImport: boolean;
     /** Settings shows the import page: eligible, or an import can still be undone. */
@@ -137,8 +136,6 @@ export interface SharedData {
 export interface User {
     id: UUID;
     name: string;
-    /** Spellings a bank prints for this person, beyond their profile name. */
-    bank_aliases: string[] | null;
     email: string;
     currency_code: CurrencyCode;
     locale: string | null;

@@ -607,7 +607,7 @@ describe('the MCP tool', function () {
         $user->forceFill(['currency_code' => 'EUR'])->save();
 
         $queries = forecastFlagOffQueriesOf(function () use ($user): void {
-            expect(forecastFlagOffListedTools($user))->not->toContain('get_forecast')->toContain('get_runway');
+            expect(forecastFlagOffListedTools($user))->not->toContain('get_forecast')->toContain('get_cashflow');
 
             WhisperMoneyServer::actingAs($user)->tool(GetForecast::class)
                 ->assertHasErrors(['Tool [get_forecast] not found.']);

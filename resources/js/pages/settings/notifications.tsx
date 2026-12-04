@@ -51,9 +51,6 @@ interface MonthlyGoalRow {
 
 interface Props {
     notifyOnBankTransactionsSynced: boolean;
-    notifyUpcomingRecurring: boolean;
-    notifyRunwayShortfall: boolean;
-    notifyPriceChanges: boolean;
     notifyOnInactiveNoBank: boolean;
     budgetDefaults: Record<BudgetToggleKey, boolean>;
     budgets: BudgetRow[];
@@ -89,9 +86,6 @@ const patchOptions = { preserveScroll: true, preserveState: true } as const;
 
 export default function Notifications({
     notifyOnBankTransactionsSynced,
-    notifyUpcomingRecurring,
-    notifyRunwayShortfall,
-    notifyPriceChanges,
     notifyOnInactiveNoBank,
     budgetDefaults,
     budgets,
@@ -99,33 +93,6 @@ export default function Notifications({
     monthlySavingsGoals,
 }: Props) {
     const emailToggles = [
-        {
-            id: 'notify-upcoming-recurring',
-            preferenceKey: 'upcoming_recurring',
-            checked: notifyUpcomingRecurring,
-            label: __('Upcoming recurring charges'),
-            description: __(
-                'Receive one email listing the subscriptions and bills due in the next few days.',
-            ),
-        },
-        {
-            id: 'notify-runway-shortfall',
-            preferenceKey: 'runway_shortfall',
-            checked: notifyRunwayShortfall,
-            label: __('Running out before payday'),
-            description: __(
-                'Get warned when your projected balance dips below zero, counting your usual spending as well as your recurring charges. Sent once per dip, not every day.',
-            ),
-        },
-        {
-            id: 'notify-price-changes',
-            preferenceKey: 'price_changes',
-            checked: notifyPriceChanges,
-            label: __('Subscriptions going up'),
-            description: __(
-                'Get told when a subscription or bill starts costing more than it used to, with what the rise adds over a year. Bills that simply vary month to month are left out.',
-            ),
-        },
         {
             id: 'notify-on-bank-transactions-synced',
             preferenceKey: 'bank_transactions_synced',

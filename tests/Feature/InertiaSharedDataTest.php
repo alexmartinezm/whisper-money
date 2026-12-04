@@ -106,7 +106,6 @@ test('shared feature flags do not include coinbase flag', function () {
     expect($props['features'])->toBe([
         'cashflow' => true,
         'transactionSplitting' => true,
-        'recurringTransactions' => false,
         'fullImport' => false,
         'fullImportSettings' => false,
         'customDashboards' => false,
@@ -134,6 +133,22 @@ test('authenticated users receive their transaction splitting flag value', funct
     $response->assertInertia(fn (Assert $page) => $page
         ->where('features.transactionSplitting', false)
     );
+});
+
+test('an authenticated user\'s shared flags no longer carry the retired Recurring page', function () {
+    $user = User::factory()->onboarded()->create();
+
+    $props = actingAs($user)->withoutVite()->get(route('dashboard'))->viewData('page')['props'];
+
+    expect(array_keys($props['features']))->toBe([
+        'cashflow',
+        'transactionSplitting',
+        'fullImport',
+        'fullImportSettings',
+        'customDashboards',
+        'forecast',
+        'recurringInTransactions',
+    ]);
 });
 
 test('shared feature flags reflect the custom dashboards flag per user', function (bool $active) {

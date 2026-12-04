@@ -94,7 +94,7 @@ describe('with the flag turned off', function () {
                 ->missing('selectedDashboard')
                 ->loadDeferredProps('dashboard', fn (AssertableInertia $reload) => $reload
                     ->has('netWorthEvolution')
-                    ->has('netWorthProjection')
+                    ->missing('netWorthProjection')
                     ->has('topCategories')
                     ->has('cashflowSummary')
                     ->missing('userWidgets')
