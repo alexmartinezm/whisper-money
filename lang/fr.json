@@ -2379,6 +2379,7 @@
     ":count rows are already in this account": ":count lignes sont déjà sur ce compte",
     "Won't be imported": "Ne seront pas importées",
     "Matched on date, description and amount. Re-upload without them, or carry on — they will be left as they are.": "Elles correspondent par date, description et montant. Téléversez à nouveau le fichier sans elles, ou continuez : elles resteront telles quelles.",
+    "Import 1 transaction": "Importer 1 transaction",
     "Import :count transactions": "Importer :count transactions",
     "Importing...": "Importation...",
     "No valid transactions found": "Aucune transaction valide trouvée",
@@ -3282,5 +3283,8 @@
     "No category matches “:query”": "Aucune catégorie ne correspond à « :query »",
     "Clear search": "Effacer la recherche",
     "AI enabled. You can change this anytime in Settings > Plan and billing.": "IA activée. Vous pouvez modifier ce choix à tout moment dans Configuration > Forfait et facturation.",
-    "AI not enabled. You can turn it on anytime in Settings > Plan and billing.": "IA non activée. Vous pouvez l'activer à tout moment dans Configuration > Forfait et facturation."
+    "AI not enabled. You can turn it on anytime in Settings > Plan and billing.": "IA non activée. Vous pouvez l'activer à tout moment dans Configuration > Forfait et facturation.",
+    "We couldn’t check which transactions match.": "Nous n’avons pas pu vérifier quelles transactions correspondent.",
+    "1 transaction without a category": "1 transaction sans catégorie",
+    ":count transactions without a category": ":count transactions sans catégorie"
 }
