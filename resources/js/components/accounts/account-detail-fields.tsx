@@ -10,6 +10,7 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { readableAccountName } from '@/lib/readable-account-name';
 import { cn } from '@/lib/utils';
 import {
     AREA_UNITS,
@@ -406,7 +407,7 @@ export function LinkedLoanSelect({
                     </SelectItem>
                     {loanAccounts.map((loan) => (
                         <SelectItem key={loan.id} value={loan.id}>
-                            {loan.name}
+                            {readableAccountName(loan)}
                             {loan.bank ? ` (${loan.bank.name})` : ''}
                         </SelectItem>
                     ))}

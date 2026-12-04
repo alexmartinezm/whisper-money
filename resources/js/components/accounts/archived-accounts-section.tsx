@@ -11,6 +11,7 @@ import {
     CollapsibleContent,
     CollapsibleTrigger,
 } from '@/components/ui/collapsible';
+import { readableAccountName } from '@/lib/readable-account-name';
 import { type Account, formatAccountType } from '@/types/account';
 import { __ } from '@/utils/i18n';
 import { Link, router } from '@inertiajs/react';
@@ -28,17 +29,6 @@ export type ArchivedAccount = Pick<
     | 'archived_at'
     | 'bank'
 >;
-
-/**
- * A name still encrypted on the owner's device reaches this list empty (the
- * server sends `Account::readableName()`), so it reads "Encrypted account",
- * never a blank or the ciphertext (sync adaptation).
- */
-function readableName(account: ArchivedAccount): string {
-    return account.encrypted || account.name_iv !== null || account.name === ''
-        ? __('Encrypted account')
-        : account.name;
-}
 
 /**
  * Archived accounts stay out of the accounts list, its order and its totals;
@@ -94,7 +84,8 @@ export function ArchivedAccountsSection({
                             <BankLogo
                                 src={account.bank?.logo}
                                 name={
-                                    account.bank?.name ?? readableName(account)
+                                    account.bank?.name ??
+                                    readableAccountName(account)
                                 }
                                 className="size-8 shrink-0"
                                 fallback="icon"
@@ -107,7 +98,7 @@ export function ArchivedAccountsSection({
                                     <AccountName
                                         account={{
                                             ...account,
-                                            name: readableName(account),
+                                            name: readableAccountName(account),
                                         }}
                                     />
                                 </Link>
@@ -127,7 +118,7 @@ export function ArchivedAccountsSection({
                                 disabled={restoringId === account.id}
                                 onClick={() => unarchive(account)}
                                 aria-label={__('Unarchive :name', {
-                                    name: readableName(account),
+                                    name: readableAccountName(account),
                                 })}
                             >
                                 <ArchiveRestore

@@ -27,13 +27,26 @@ import {
     type SegmentedTab,
 } from '@/components/ui/segmented-tabs';
 import { Separator } from '@/components/ui/separator';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { decrypt, importKey } from '@/lib/crypto';
 import { getCsrfToken } from '@/lib/csrf';
+import { getStoredKey } from '@/lib/key-storage';
+import {
+    hasEncryptedName,
+    readableAccountName,
+} from '@/lib/readable-account-name';
 import { cn } from '@/lib/utils';
 import type { Account, LoanDetail, RealEstateDetail } from '@/types/account';
 import { __ } from '@/utils/i18n';
 import { router } from '@inertiajs/react';
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import {
+    useCallback,
+    useEffect,
+    useMemo,
+    useState,
+    type ReactNode,
+} from 'react';
 import {
     LinkedLoanSelect,
     LoanTermsFields,
@@ -209,10 +222,18 @@ function accountFieldsOf(data: AccountFields): AccountFields {
     };
 }
 
-function baselineFrom(account: EditableAccount): Baseline {
+/**
+ * What is saved now. The name is the one the user reads (`readableName`),
+ * never the ciphertext of a name still encrypted on the device; empty until
+ * it is known (sync adaptation).
+ */
+function baselineFrom(
+    account: EditableAccount,
+    readableName: string | null,
+): Baseline {
     return {
         account: {
-            displayName: account.name,
+            displayName: readableName ?? '',
             bankId: account.bank?.id ?? null,
             customBank: null,
             type: account.type,
@@ -225,6 +246,69 @@ function baselineFrom(account: EditableAccount): Baseline {
         linkedLoanAccountId:
             account.real_estate_detail?.linked_loan_account_id ?? null,
         loanTerms: loanTermsFrom(account.loan_detail),
+    };
+}
+
+function withDisplayName(current: Baseline, displayName: string): Baseline {
+    return { ...current, account: { ...current.account, displayName } };
+}
+
+/**
+ * The account's name as the user reads it: the stored one, or the one this
+ * device's key decrypts. `name` is null while it decrypts and when it cannot
+ * (`failed`: no key, or the wrong one), so neither a placeholder nor the
+ * ciphertext ever reaches the form (sync adaptation).
+ */
+function useReadableName(account: EditableAccount, open: boolean) {
+    const encrypted = hasEncryptedName(account);
+    const [decrypted, setDecrypted] = useState<{
+        source: string;
+        name: string | null;
+    } | null>(null);
+
+    useEffect(() => {
+        if (!open || !encrypted) {
+            return;
+        }
+
+        let cancelled = false;
+        const source = account.name;
+        const iv = account.name_iv;
+
+        async function decryptName(): Promise<string | null> {
+            const keyString = getStoredKey();
+            if (!keyString || !iv) {
+                return null;
+            }
+
+            try {
+                return await decrypt(source, await importKey(keyString), iv);
+            } catch (error) {
+                console.error('Failed to decrypt account name:', error);
+                return null;
+            }
+        }
+
+        void decryptName().then((name) => {
+            if (!cancelled) {
+                setDecrypted({ source, name: name || null });
+            }
+        });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [open, encrypted, account.name, account.name_iv]);
+
+    if (!encrypted) {
+        return { name: account.name, failed: false };
+    }
+
+    const settled = decrypted?.source === account.name ? decrypted : null;
+
+    return {
+        name: settled?.name ?? null,
+        failed: settled !== null && settled.name === null,
     };
 }
 
@@ -300,7 +384,14 @@ export function EditAccountDialog({
     const availableLoans = useMemo(() => loanOptionsOf(account), [account]);
     const openingTab = tabs.includes(initialTab) ? initialTab : 'account';
 
-    const [baseline, setBaseline] = useState(() => baselineFrom(account));
+    const readable = useReadableName(account, open);
+    const [baseline, setBaseline] = useState(() =>
+        baselineFrom(account, readable.name),
+    );
+    // Whether the account part starts from the name the user reads. Until it
+    // does, its tab shows no form and the part is never sent, whatever else
+    // is saved (sync adaptation).
+    const [nameIsSeeded, setNameIsSeeded] = useState(readable.name !== null);
     // What the account form starts from, fixed for the whole opening: the
     // form resets whenever its initial values change, and a part that saves
     // must not wipe what is typed in the others.
@@ -334,7 +425,8 @@ export function EditAccountDialog({
     if (open !== wasOpen) {
         setWasOpen(open);
         if (open) {
-            const fresh = baselineFrom(account);
+            const fresh = baselineFrom(account, readable.name);
+            setNameIsSeeded(readable.name !== null);
             setBaseline(fresh);
             setSeed(fresh);
             setTab(openingTab);
@@ -348,6 +440,16 @@ export function EditAccountDialog({
             setSubmitError(null);
             setDeleteOpen(false);
         }
+    }
+
+    // A name decrypted after the dialog opened becomes what the account part
+    // starts from and is compared against, once per opening: decrypting is
+    // not a change, and a later reload does not wipe what is typed.
+    if (open && !nameIsSeeded && readable.name !== null) {
+        const name = readable.name;
+        setNameIsSeeded(true);
+        setBaseline((current) => withDisplayName(current, name));
+        setSeed((current) => withDisplayName(current, name));
     }
 
     const accountFormInitialValues = useMemo(
@@ -408,11 +510,12 @@ export function EditAccountDialog({
         : Number(ownershipPercentage);
 
     const accountIsDirty =
-        (accountForm !== null &&
+        nameIsSeeded &&
+        ((accountForm !== null &&
             !sameValues(accountFieldsOf(accountForm), baseline.account)) ||
-        (!shareIsBlank &&
-            ownershipPercentage !== baseline.ownershipPercentage) ||
-        ownershipAppliesToBalance !== baseline.ownershipAppliesToBalance;
+            (!shareIsBlank &&
+                ownershipPercentage !== baseline.ownershipPercentage) ||
+            ownershipAppliesToBalance !== baseline.ownershipAppliesToBalance);
     const propertyIsDirty = !sameValues(property, baseline.property);
     const linkIsDirty =
         isRealEstate && linkedLoanAccountId !== baseline.linkedLoanAccountId;
@@ -614,7 +717,21 @@ export function EditAccountDialog({
             ) : undefined,
     }));
 
-    const accountPanel = (
+    const accountPanel = !nameIsSeeded ? (
+        readable.failed ? (
+            <p className="text-sm text-muted-foreground">
+                {__(
+                    'Enter your encryption password to decrypt transactions information and accounts name.',
+                )}
+            </p>
+        ) : (
+            <div className="flex flex-col gap-4" aria-busy="true">
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-10 w-full" />
+            </div>
+        )
+    ) : (
         <div className="space-y-4">
             <AccountForm
                 initialValues={accountFormInitialValues}
@@ -745,7 +862,7 @@ export function EditAccountDialog({
                     {loanTermsFields}
                     <p className="pl-1 text-xs text-muted-foreground">
                         {__('Saved on the “:name” account.', {
-                            name: editedLoan.name,
+                            name: readableAccountName(editedLoan),
                         })}
                     </p>
                 </>
@@ -775,9 +892,10 @@ export function EditAccountDialog({
               ? __('Changes in 1 tab')
               : __('Changes in :count tabs', { count: dirtyTabCount });
 
-    const title = hasTabs
-        ? __('Edit :name', { name: account.name })
-        : __('Edit Account');
+    const title =
+        hasTabs && readable.name !== null
+            ? __('Edit :name', { name: readable.name })
+            : __('Edit Account');
     const description = isRealEstate
         ? __('The account, the property and its mortgage, in one place.')
         : hasTabs
@@ -818,7 +936,11 @@ export function EditAccountDialog({
                 >
                     {__('Cancel')}
                 </Button>
-                <Button type="submit" disabled={isSubmitting}>
+                <Button
+                    type="submit"
+                    // Without tabs the account part is all there is to save.
+                    disabled={isSubmitting || (!hasTabs && !nameIsSeeded)}
+                >
                     {isSubmitting ? __('Saving...') : __('Save')}
                 </Button>
             </div>
