@@ -12,7 +12,7 @@ it('can view categories page', function () {
 
     $page = visit('/settings/categories');
 
-    $page->assertSee('Categories settings')
+    $page->assertSee('Categories, labels & rules')
         ->assertSee('Manage your transaction categories')
         ->assertNoJavascriptErrors();
 });
@@ -30,7 +30,7 @@ it('shows existing categories in list', function () {
 
     $page = visit('/settings/categories');
 
-    $page->assertSee('Categories settings')
+    $page->assertSee('Categories, labels & rules')
         ->waitForText('Groceries')
         ->assertNoJavascriptErrors();
 });
@@ -65,7 +65,7 @@ it('can open create category dialog', function () {
 
     $page = visit('/settings/categories');
 
-    $page->assertSee('Categories settings')
+    $page->assertSee('Categories, labels & rules')
         ->click('Create Category')
         ->assertSee('Add a new category to organize your transactions')
         ->assertNoJavascriptErrors();
