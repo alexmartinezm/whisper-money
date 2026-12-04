@@ -28,7 +28,9 @@ Route::middleware('auth')->group(function () {
     Route::redirect('settings', '/settings/appearance');
 
     Route::get('settings/account', [ProfileController::class, 'account'])->name('account.edit');
-    Route::patch('settings/profile', [ProfileController::class, 'update'])->name('profile.update');
+    Route::patch('settings/profile', [ProfileController::class, 'update'])
+        ->middleware('throttle:password-confirmation')
+        ->name('profile.update');
     Route::patch('settings/timezone', [TimezoneController::class, 'update'])->name('timezone.update');
     Route::delete('settings/profile', [ProfileController::class, 'destroy'])
         ->middleware('block-demo')
@@ -79,10 +81,10 @@ Route::middleware('auth')->group(function () {
         ->middleware('deny-framing')
         ->name('mcp.index');
     Route::post('settings/mcp/tokens', [McpTokenController::class, 'store'])
-        ->middleware('block-demo')
+        ->middleware(['throttle:password-confirmation', 'block-demo'])
         ->name('mcp.tokens.store');
     Route::post('settings/mcp/tokens/{token}/rotate', [McpTokenController::class, 'rotate'])
-        ->middleware('block-demo')
+        ->middleware(['throttle:password-confirmation', 'block-demo'])
         ->name('mcp.tokens.rotate');
     Route::delete('settings/mcp/tokens/{token}', [McpTokenController::class, 'destroy'])
         ->middleware('block-demo')
@@ -97,10 +99,10 @@ Route::middleware('auth')->group(function () {
         ->middleware('deny-framing')
         ->name('api-tokens.index');
     Route::post('settings/api/tokens', [ApiTokenController::class, 'store'])
-        ->middleware('block-demo')
+        ->middleware(['throttle:password-confirmation', 'block-demo'])
         ->name('api-tokens.store');
     Route::post('settings/api/tokens/{token}/rotate', [ApiTokenController::class, 'rotate'])
-        ->middleware('block-demo')
+        ->middleware(['throttle:password-confirmation', 'block-demo'])
         ->name('api-tokens.rotate');
     Route::delete('settings/api/tokens/{token}', [ApiTokenController::class, 'destroy'])
         ->middleware('block-demo')

@@ -4232,5 +4232,7 @@
     "No results": "Sin resultados",
     "No category matches “:query”": "Ninguna categoría coincide con «:query»",
     "Clear search": "Borrar búsqueda",
-    "Please log back in to finish connecting your bank account.": "Vuelve a iniciar sesión para terminar de conectar tu cuenta bancaria."
+    "Please log back in to finish connecting your bank account.": "Vuelve a iniciar sesión para terminar de conectar tu cuenta bancaria.",
+    "Enter your current password to change your email address.": "Introduce tu contraseña actual para cambiar tu dirección de correo electrónico.",
+    "Too many attempts. Try again in :seconds seconds.": "Demasiados intentos. Inténtalo de nuevo en :seconds segundos."
 }
