@@ -1,4 +1,18 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogTitle,
+} from '@/components/ui/dialog';
+import { listenAsThePage } from '@/hooks/back-closes-test-page';
+import { resetBackClosesForTests } from '@/hooks/use-back-closes';
+import {
+    act,
+    fireEvent,
+    render,
+    screen,
+    waitFor,
+} from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import WidgetDialogs, { type WidgetDialogAsk } from './widget-dialogs';
 
@@ -47,13 +61,17 @@ vi.mock('@/components/transactions/edit-transaction-dialog', () => ({
         origin: string;
         onSuccess: (transaction: unknown) => void;
         onOpenChange: (open: boolean) => void;
-    }) =>
-        open ? (
-            <div
+    }) => (
+        // Through the app's Dialog, as the real one: it owns a history entry.
+        <Dialog open={open} onOpenChange={onOpenChange}>
+            <DialogContent
+                showCloseButton={false}
                 data-testid="create-dialog"
                 data-account={initialAccountId ?? 'default'}
                 data-origin={origin}
             >
+                <DialogTitle>New transaction</DialogTitle>
+                <DialogDescription>Asked for by a widget</DialogDescription>
                 <button
                     onClick={() => {
                         onSuccess({ id: 'tx-1' });
@@ -63,8 +81,9 @@ vi.mock('@/components/transactions/edit-transaction-dialog', () => ({
                     Save
                 </button>
                 <button onClick={() => onOpenChange(false)}>Cancel</button>
-            </div>
-        ) : null,
+            </DialogContent>
+        </Dialog>
+    ),
 }));
 
 vi.mock('@/components/transactions/import-transactions-drawer', () => ({
@@ -78,12 +97,17 @@ vi.mock('@/components/transactions/import-transactions-drawer', () => ({
         initialAccountId: string | null;
         onImportComplete: (count: number) => void;
         onOpenChange: (open: boolean) => void;
-    }) =>
-        open ? (
-            <div
+    }) => (
+        // A modal root like the real Drawer's (ShortcutLayerRoot over vaul),
+        // here Radix's, which jsdom unmounts on close.
+        <Dialog open={open} onOpenChange={onOpenChange}>
+            <DialogContent
+                showCloseButton={false}
                 data-testid="import-drawer"
                 data-account={initialAccountId ?? 'default'}
             >
+                <DialogTitle>Import</DialogTitle>
+                <DialogDescription>Asked for by a widget</DialogDescription>
                 <button
                     onClick={() => {
                         // What a clean import does: close, then report.
@@ -95,8 +119,9 @@ vi.mock('@/components/transactions/import-transactions-drawer', () => ({
                 </button>
                 <button onClick={() => onImportComplete(2)}>Import some</button>
                 <button onClick={() => onOpenChange(false)}>Close</button>
-            </div>
-        ) : null,
+            </DialogContent>
+        </Dialog>
+    ),
 }));
 
 function ask(
@@ -228,5 +253,68 @@ describe('<WidgetDialogs>', () => {
             (await screen.findByTestId('create-dialog')).dataset.account,
         ).toBe(CARD);
         expect(load).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe('<WidgetDialogs> and the browser back', () => {
+    const pageListener = listenAsThePage();
+
+    beforeEach(async () => {
+        refreshPageAfterWrite.mockClear();
+        // The dialogs the tests above left open give their entries back as
+        // they unmount: let those pops land before starting afresh.
+        await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+        resetBackClosesForTests();
+        // A page to go back to, and the dashboard on top of it.
+        window.history.replaceState({ page: 'transactions' }, '', '/start');
+        window.history.pushState({ page: 'dashboard' }, '', '/dashboard');
+    });
+
+    function back() {
+        act(() => window.history.back());
+    }
+
+    it('gives the dialog a widget asked for one history entry, which back closes on the dashboard', async () => {
+        const pushes = vi.spyOn(History.prototype, 'pushState');
+        render(<WidgetDialogs ask={ask(1, 'newTransaction', CASH)} />);
+        await screen.findByTestId('create-dialog');
+
+        expect(pushes).toHaveBeenCalledOnce();
+
+        back();
+
+        await waitFor(() =>
+            expect(screen.queryByTestId('create-dialog')).toBeNull(),
+        );
+        expect(pageListener).not.toHaveBeenCalled();
+        expect(window.location.pathname).toBe('/dashboard');
+        expect(refreshPageAfterWrite).not.toHaveBeenCalled();
+    });
+
+    it('gives the importer one entry; back after a partial import closes it, then reloads', async () => {
+        const pushes = vi.spyOn(History.prototype, 'pushState');
+        render(<WidgetDialogs ask={ask(1, 'import', CARD)} />);
+        fireEvent.click(await screen.findByText('Import some'));
+
+        expect(pushes).toHaveBeenCalledOnce();
+
+        back();
+
+        await waitFor(() =>
+            expect(screen.queryByTestId('import-drawer')).toBeNull(),
+        );
+        expect(pageListener).not.toHaveBeenCalled();
+        expect(refreshPageAfterWrite).toHaveBeenCalledTimes(1);
+    });
+
+    it('gives its entry back when the user closes it another way', async () => {
+        const go = vi.spyOn(window.history, 'go');
+        render(<WidgetDialogs ask={ask(1, 'newTransaction', CASH)} />);
+
+        fireEvent.click(await screen.findByText('Cancel'));
+
+        await waitFor(() => expect(go).toHaveBeenCalledWith(-1));
+        expect(go).toHaveBeenCalledOnce();
+        expect(pageListener).not.toHaveBeenCalled();
     });
 });
