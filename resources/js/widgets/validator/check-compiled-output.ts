@@ -1,6 +1,10 @@
 import ts from 'typescript';
 import { parseImportPrelude } from '../import-prelude';
-import { WIDGET_EXTERNALS } from './allowlist';
+import {
+    isForbiddenObjectKey,
+    isForbiddenPropertyName,
+    WIDGET_EXTERNALS,
+} from './allowlist';
 
 export interface CompiledOutputProblem {
     code: string;
@@ -55,6 +59,7 @@ export function checkCompiledOutput(js: string): CompiledOutputProblem[] {
     }
 
     problems.push(...findRuntimeImports(sourceFile));
+    problems.push(...findForbiddenNames(sourceFile));
     problems.push(...checkLinkable(js, sourceFile));
 
     if (!hasDefaultExport) {
@@ -166,4 +171,90 @@ function findRuntimeImports(
     visit(sourceFile);
 
     return problems;
+}
+
+/**
+ * The property names the validator refuses, read anywhere in the output: a
+ * member, a literal bracket key, a destructured key, or a key an object
+ * literal sets. The compiler renames variables, never property names, so the
+ * names the source used are still there.
+ */
+function findForbiddenNames(
+    sourceFile: ts.SourceFile,
+): CompiledOutputProblem[] {
+    const found = new Set<string>();
+    const visit = (node: ts.Node): void => {
+        const read = readNameOf(node);
+        const key = objectKeyOf(node);
+
+        if (read !== null && isForbiddenPropertyName(read)) {
+            found.add(read);
+        }
+
+        if (key !== null && isForbiddenObjectKey(key)) {
+            found.add(key);
+        }
+
+        ts.forEachChild(node, visit);
+    };
+
+    visit(sourceFile);
+
+    return [...found].map((name) => ({
+        code: 'output-property',
+        message: `The compiled widget uses the property name "${name}".`,
+    }));
+}
+
+/** The property name `node` reads, when it is a literal one. */
+function readNameOf(node: ts.Node): string | null {
+    if (ts.isPropertyAccessExpression(node)) {
+        return node.name.text;
+    }
+
+    if (ts.isElementAccessExpression(node)) {
+        return literalNameOf(node.argumentExpression);
+    }
+
+    if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
+        return nameText(node.propertyName ?? node.name);
+    }
+
+    return null;
+}
+
+/** The key an object literal entry sets, when it is a literal one. */
+function objectKeyOf(node: ts.Node): string | null {
+    if (
+        !ts.isPropertyAssignment(node) &&
+        !ts.isShorthandPropertyAssignment(node) &&
+        !ts.isMethodDeclaration(node) &&
+        !ts.isGetAccessorDeclaration(node) &&
+        !ts.isSetAccessorDeclaration(node)
+    ) {
+        return null;
+    }
+
+    if (!ts.isObjectLiteralExpression(node.parent)) {
+        return null;
+    }
+
+    return nameText(node.name);
+}
+
+/** The text of a literal name or key, computed (`["a"]`) or not. */
+function nameText(name: ts.Node): string | null {
+    if (ts.isComputedPropertyName(name)) {
+        return literalNameOf(name.expression);
+    }
+
+    return ts.isIdentifier(name) ||
+        ts.isStringLiteralLike(name) ||
+        ts.isNumericLiteral(name)
+        ? name.text
+        : null;
+}
+
+function literalNameOf(expression: ts.Expression): string | null {
+    return ts.isStringLiteralLike(expression) ? expression.text : null;
 }

@@ -57,7 +57,6 @@ describe('validateWidget: an element is used, never inspected', () => {
 
     it.each([
         ['a member named render', widget('const r = data.render;')],
-        ['a key named render', widget('const o = { render: 1 };')],
         ['get() of render', widget("const r = get(data, 'render');")],
     ])('refuses %s', (_name, source) => {
         expect(codes(source)).toContain('forbidden-property');
@@ -110,6 +109,15 @@ describe('validateWidget: an element is used, never inspected', () => {
             ),
         ],
         ['get() on data', widget("const t = get(data, 'type');")],
+        ['a key named render', widget('const o = { render: 1 };')],
+        [
+            'a method named render',
+            widget('const o = { render() { return 1; } };'),
+        ],
+        [
+            'a shorthand key named render',
+            widget('const render = 1; const o = { render };'),
+        ],
         [
             'Object.values on data',
             widget('const n = Object.values(data).length;'),

@@ -74,4 +74,65 @@ describe('checkCompiledOutput', () => {
     ])('rejects %s', (_name, js, code) => {
         expect(codes(js)).toContain(code);
     });
+
+    it.each([
+        [
+            'a member',
+            'function W(e){return e.type.render}export{W as default};',
+        ],
+        [
+            'an optional member',
+            'function W(e){return e?.$$typeof}export{W as default};',
+        ],
+        [
+            'a literal bracket key',
+            'function W(e){return e["constructor"]}export{W as default};',
+        ],
+        [
+            'a template bracket key',
+            'function W(e){return e[`__proto__`]}export{W as default};',
+        ],
+        [
+            'a destructured key',
+            'function W(e){let{render:r}=e;return r}export{W as default};',
+        ],
+        [
+            'a destructured shorthand',
+            'function W({_owner}){return _owner}export{W as default};',
+        ],
+        [
+            'an object key',
+            'function W(){return{__proto__:null}}export{W as default};',
+        ],
+        [
+            'a method key',
+            'function W(){return{innerHTML(){}}}export{W as default};',
+        ],
+    ])(
+        'names only the properties a widget may read: refuses %s',
+        (_name, js) => {
+            expect(codes(js)).toContain('output-property');
+        },
+    );
+
+    it.each([
+        [
+            'data members',
+            'function W(e){return e.type+e.props+e.key+e.amount}export{W as default};',
+        ],
+        [
+            'a key a widget may set',
+            'function W(){return{render:1,type:"a"}}export{W as default};',
+        ],
+        [
+            'a forbidden name as plain text',
+            'function W(){return"constructor render"}export{W as default};',
+        ],
+        [
+            'a renamed variable',
+            'function W(){let constructor=1;return constructor}export{W as default};',
+        ],
+    ])('keeps %s', (_name, js) => {
+        expect(checkCompiledOutput(js)).toEqual([]);
+    });
 });

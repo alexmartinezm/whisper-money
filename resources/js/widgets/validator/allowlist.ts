@@ -238,6 +238,17 @@ export function isForbiddenPropertyName(name: string): boolean {
     );
 }
 
+/**
+ * Forbidden names an object literal may still use as a key: writing one is
+ * harmless, only reading it is refused.
+ */
+const NAMES_A_KEY_MAY_TAKE: ReadonlySet<string> = new Set(['render']);
+
+/** Whether `name` may never be a key of an object literal a widget writes. */
+export function isForbiddenObjectKey(name: string): boolean {
+    return isForbiddenPropertyName(name) && !NAMES_A_KEY_MAY_TAKE.has(name);
+}
+
 export const HTML_TAGS: ReadonlySet<string> = new Set([
     'div',
     'span',

@@ -1,6 +1,7 @@
 import ts from 'typescript';
 import {
     CONSTRUCTOR_ONLY_GLOBALS,
+    isForbiddenObjectKey,
     isForbiddenPropertyName,
     SAFE_GLOBALS,
     SAFE_STATIC_METHODS,
@@ -204,7 +205,7 @@ export function checkShorthandProperty(
     context: ValidationContext,
     node: ts.ShorthandPropertyAssignment,
 ): void {
-    checkPropertyName(context, node.name, node.name.text);
+    checkPropertyName(context, node.name, node.name.text, true);
     checkReference(
         context,
         node.name,
@@ -331,7 +332,7 @@ export function checkDeclaration(
               (ts.isIdentifier(name) ? name.text : null));
 
         if (key !== null) {
-            checkPropertyName(context, name, key);
+            checkPropertyName(context, name, key, true);
         }
     }
 
@@ -364,8 +365,11 @@ function checkPropertyName(
     context: ValidationContext,
     node: ts.Node,
     name: string,
+    isObjectKey = false,
 ): void {
-    if (isForbiddenPropertyName(name)) {
+    if (
+        isObjectKey ? isForbiddenObjectKey(name) : isForbiddenPropertyName(name)
+    ) {
         const instead = isGetForbiddenKey(name)
             ? 'If your data has a field with this name, read it through Object.entries(row).'
             : `To read a data field called "${name}", use get(obj, '${name}') from the SDK.`;
