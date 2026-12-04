@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Models\UserSetting;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Http\Request;
 use Illuminate\Routing\Route as RoutingRoute;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -15,6 +16,8 @@ use Illuminate\Support\Facades\Route;
 use Inertia\Testing\AssertableInertia;
 use Laravel\Mcp\Server\Attributes\Instructions;
 use Laravel\Pennant\Feature;
+use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 use function Pest\Laravel\withHeaders;
 
@@ -25,10 +28,19 @@ use function Pest\Laravel\withHeaders;
  * and is not affected.
  */
 
-it('answers 404 on every path the retired Recurring page used to serve', function (string $method, string $uri) {
-    $user = User::factory()->onboarded()->create();
+it('routes none of the paths the retired Recurring page used to serve', function (string $method, string $uri) {
+    // The same lookup finds a route that is still there.
+    expect(Route::getRoutes()->match(Request::create('/dashboard', 'GET'))->getName())->toBe('dashboard');
 
-    $this->actingAs($user)->json($method, $uri)->assertNotFound();
+    $matched = null;
+
+    try {
+        $matched = Route::getRoutes()->match(Request::create($uri, $method));
+    } catch (NotFoundHttpException|MethodNotAllowedHttpException) {
+        // No route answers this method on this path.
+    }
+
+    expect($matched)->toBeNull();
 })->with([
     'the page' => ['GET', '/recurring'],
     'renaming a series' => ['PATCH', '/recurring/01k0000000000000000000000'],
@@ -111,13 +123,16 @@ it('registers and schedules no recurring:* command', function () {
         ->values()
         ->all();
 
-    $scheduled = collect(app(Schedule::class)->events())
-        ->map(fn (Event $event): string => (string) $event->command)
+    $commands = collect(app(Schedule::class)->events())
+        ->map(fn (Event $event): string => (string) $event->command);
+    $scheduled = $commands
         ->filter(fn (string $command): bool => str_contains($command, 'recurring:'))
         ->values()
         ->all();
 
-    expect($registered)->toBe([])
+    // The calendar did load: the forecast refresh is on it.
+    expect($commands->contains(fn (string $command): bool => str_contains($command, 'forecast:refresh')))->toBeTrue()
+        ->and($registered)->toBe([])
         ->and($scheduled)->toBe([])
         ->and(Artisan::all())->toHaveKey('forecast:refresh');
 });
