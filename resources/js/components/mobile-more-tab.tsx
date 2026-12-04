@@ -21,9 +21,9 @@ export const MOBILE_TAB_LABEL_CLASS =
 
 /**
  * The bar's last tab, labelled: it opens the user menu's sheet, which holds
- * what the four tabs leave out (Budgets, and Accounts when Forecast took its
- * place), the Organize pages, settings, profile and plan. The avatar in the
- * header opens the same sheet.
+ * what the four tabs leave out (Accounts, and Forecast with its flag), the
+ * Organize pages, settings, profile and plan. The avatar in the header opens
+ * the same sheet.
  */
 export function MobileMoreTab({
     label,

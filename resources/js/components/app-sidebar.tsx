@@ -21,10 +21,8 @@ import {
     getMainNavItems,
     getMobileLabel,
     getMobileNavItems,
-    getMoreNavItems,
-    getOrganizeNavItems,
+    isMorePage,
     isNavItemActive,
-    isSettingsPage,
 } from '@/providers/menu-item-provider';
 import { dashboard } from '@/routes';
 import { SharedData } from '@/types';
@@ -44,10 +42,7 @@ export function AppSidebar() {
     );
     const mobileNavItems = getMobileNavItems(mainNavItems);
     // More is lit while the page open is one only the sheet leads to.
-    const inMore =
-        [...getMoreNavItems(mainNavItems), ...getOrganizeNavItems()].some(
-            (item) => isNavItemActive(page.url, item),
-        ) || isSettingsPage(page.url);
+    const inMore = isMorePage(page.url, mainNavItems);
     const { trigger } = useWebHaptics();
 
     return (

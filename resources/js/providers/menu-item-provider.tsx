@@ -96,6 +96,8 @@ export function getMainNavItems(features: Features, locale: string): NavItem[] {
             mobileTitle: getMobileLabel('forecast', locale),
             href: forecastIndex(),
             icon: ChartSpline,
+            // Off the bar (owner decision, 2026-12-04): it opens from More.
+            mobile: false,
         });
     }
 
@@ -108,9 +110,10 @@ export function getMainNavItems(features: Features, locale: string): NavItem[] {
             href: accountsIndex(),
             icon: CreditCard,
             description: 'Balances and net worth',
-            // Forecast takes its place in the mobile bar: the accounts move
-            // into More, and stay on the dashboard's account cards.
-            mobile: !features.forecast,
+            // Planning takes its place in the mobile bar (owner decision,
+            // 2026-12-04): the accounts open from More in every flag state,
+            // and stay on the dashboard's account cards.
+            mobile: false,
         },
         {
             type: 'nav-item',
@@ -128,8 +131,6 @@ export function getMainNavItems(features: Features, locale: string): NavItem[] {
             href: budgetsIndex(),
             icon: PiggyBank,
             description: 'Spending limits and savings goals',
-            // The bar keeps four tabs and More: Budgets opens More.
-            mobile: false,
         },
     );
 
@@ -142,7 +143,7 @@ export function getMainNavItems(features: Features, locale: string): NavItem[] {
             href: recurringIndex(),
             icon: Repeat,
             // The bar keeps upstream's four tabs and More in every flag
-            // state: Recurring opens from More, after Planning and Accounts
+            // state: Recurring opens from More, after Accounts and Forecast
             // (sync adaptation, until the fork's recurring model retires).
             mobile: false,
         });
@@ -157,16 +158,15 @@ export function getMobileNavItems(items: NavItem[]): NavItem[] {
 }
 
 /**
- * The main items the bottom bar leaves out, which open More instead: Budgets
- * first, then Accounts when Forecast took its tab, then the fork's Recurring
- * when its flag is on.
+ * The main items the bottom bar leaves out, which open More instead: Accounts
+ * first, then Forecast and the fork's Recurring, each when its flag is on.
  */
 export function getMoreNavItems(items: NavItem[]): NavItem[] {
     const kept = items.filter((item) => item.mobile === false);
 
     return [
-        ...kept.filter((item) => item.id === 'budgets'),
-        ...kept.filter((item) => item.id !== 'budgets'),
+        ...kept.filter((item) => item.id === 'accounts'),
+        ...kept.filter((item) => item.id !== 'accounts'),
     ];
 }
 
@@ -238,5 +238,17 @@ export function isSettingsPage(url: string): boolean {
     return (
         url.startsWith('/settings/') &&
         !getOrganizeNavItems().some((item) => isNavItemActive(url, item))
+    );
+}
+
+/**
+ * Whether More is lit: the page at `url` is one only the sheet leads to (a
+ * Money or Organize page, or one under it) or a settings page.
+ */
+export function isMorePage(url: string, mainItems: NavItem[]): boolean {
+    return (
+        [...getMoreNavItems(mainItems), ...getOrganizeNavItems()].some((item) =>
+            isNavItemActive(url, item),
+        ) || isSettingsPage(url)
     );
 }
