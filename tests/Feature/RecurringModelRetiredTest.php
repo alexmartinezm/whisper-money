@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\AccountType;
+use App\Enums\SystemWidget;
 use App\Features\Forecast;
 use App\Mcp\Servers\WhisperMoneyServer;
 use App\Models\User;
@@ -10,6 +12,7 @@ use Illuminate\Routing\Route as RoutingRoute;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Inertia\Testing\AssertableInertia;
 use Laravel\Mcp\Server\Attributes\Instructions;
 use Laravel\Pennant\Feature;
 
@@ -128,3 +131,34 @@ it('no longer knows the RecurringTransactions flag', function () {
 
     expect(DB::table('features')->where('name', 'App\Features\RecurringTransactions')->exists())->toBeFalse();
 });
+
+it('draws the dashboard with no net worth projection', function () {
+    $user = User::factory()->onboarded()->create();
+
+    $this->actingAs($user)->get(route('dashboard'))
+        ->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('dashboard')
+            ->missing('netWorthProjection')
+            ->loadDeferredProps('dashboard', fn (AssertableInertia $reload) => $reload
+                ->has('netWorthEvolution')
+                ->missing('netWorthProjection')));
+
+    expect(SystemWidget::tryFrom('net-worth-projection'))->toBeNull()
+        ->and(SystemWidget::tryFrom('net-worth'))->toBe(SystemWidget::NetWorth);
+});
+
+it('keeps none of the projection services, their settings or the spendable-cash account test', function (string $path) {
+    // By file, not class_exists(): an optimised autoloader's class map can still list a deleted class.
+    expect(file_exists(base_path($path)))->toBeFalse()
+        ->and(file_exists(app_path('Services/BalanceLookup.php')))->toBeTrue()
+        ->and(method_exists(AccountType::class, 'holdsSpendableCash'))->toBeFalse()
+        ->and(method_exists(AccountType::class, 'countsInNetWorth'))->toBeTrue()
+        ->and(config('recurring'))->toBeNull();
+})->with([
+    'app/Services/NetWorth/ProjectNetWorth.php',
+    'app/Services/Recurring/ProjectCashflow.php',
+    'app/Services/Recurring/EstimateDiscretionarySpending.php',
+    'app/Support/Statistics.php',
+    'config/recurring.php',
+]);
