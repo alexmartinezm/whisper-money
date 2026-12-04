@@ -1,3 +1,5 @@
+import { decrypt } from '@/lib/crypto';
+import { getStoredKey } from '@/lib/key-storage';
 import type { Account, LoanDetail, RealEstateDetail } from '@/types/account';
 import { router } from '@inertiajs/react';
 import {
@@ -45,6 +47,14 @@ vi.mock('@inertiajs/react', () => ({
 }));
 
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));
+
+// Only read for a name still encrypted on the device (sync adaptation).
+vi.mock('@/lib/key-storage', () => ({ getStoredKey: vi.fn() }));
+
+vi.mock('@/lib/crypto', () => ({
+    importKey: vi.fn(async () => ({})),
+    decrypt: vi.fn(),
+}));
 
 vi.mock('@/actions/App/Http/Controllers/Settings/AccountController', () => ({
     update: { url: (id: string) => `/settings/accounts/${id}` },
@@ -100,7 +110,10 @@ vi.mock('./account-form', () => ({
         }, []);
 
         return (
-            <div data-testid="account-form">
+            <div
+                data-testid="account-form"
+                data-display-name={initialValues.displayName}
+            >
                 <button
                     type="button"
                     onClick={() =>
@@ -571,5 +584,239 @@ describe('EditAccountDialog', () => {
             screen.queryByRole('button', { name: 'Delete account' }),
         ).toBeNull();
         expect(screen.getByText('No changes')).toBeInTheDocument();
+    });
+});
+
+/**
+ * Sync adaptation: an account whose name is still encrypted on the device.
+ * The account part starts from the decrypted name, and is never sent, nor
+ * its ciphertext shown, when the name cannot be decrypted.
+ */
+describe('EditAccountDialog with a name encrypted on the device', () => {
+    const CIPHERTEXT = 'c2VjcmV0LWNpcGhlcnRleHQ=';
+    const CANNOT_DECRYPT =
+        'Enter your encryption password to decrypt transactions information and accounts name.';
+
+    function encrypted<T extends Account>(account: T): T {
+        return {
+            ...account,
+            name: CIPHERTEXT,
+            name_iv: 'aXYtYmFzZTY0',
+            encrypted: true,
+        };
+    }
+
+    function accountForm() {
+        return screen.queryByTestId('account-form');
+    }
+
+    /** No request goes to the account endpoint, names it, or carries the ciphertext. */
+    function expectNothingSentAboutTheName() {
+        for (const [url, data] of vi.mocked(router.patch).mock.calls) {
+            expect(url).not.toMatch(/^\/settings\/accounts\//);
+            expect(data).not.toHaveProperty('name');
+            expect(JSON.stringify(data)).not.toContain(CIPHERTEXT);
+        }
+    }
+
+    function expectNoCiphertextOnScreen() {
+        expect(document.body.innerHTML).not.toContain(CIPHERTEXT);
+        expect(document.body.innerHTML).not.toContain('[Encrypted]');
+    }
+
+    async function save(onOpenChange: ReturnType<typeof vi.fn>) {
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    }
+
+    async function saveNewLoanTerm(account: EditableAccount) {
+        const { onOpenChange } = renderDialog(account, 'loan');
+        fireEvent.change(screen.getByLabelText('Loan Term (months)'), {
+            target: { value: '300' },
+        });
+        await save(onOpenChange);
+    }
+
+    async function saveNewAddress(account: EditableAccount) {
+        const { onOpenChange } = renderDialog(account, 'property');
+        fireEvent.change(screen.getByLabelText('Address'), {
+            target: { value: 'Elm St 2' },
+        });
+        await save(onOpenChange);
+    }
+
+    beforeEach(() => {
+        visitErrors.clear();
+        vi.mocked(router.patch).mockClear();
+        vi.mocked(getStoredKey).mockReset();
+        vi.mocked(decrypt).mockReset();
+    });
+
+    describe('with the key on this device', () => {
+        beforeEach(() => {
+            vi.mocked(getStoredKey).mockReturnValue('stored-key');
+            vi.mocked(decrypt).mockResolvedValue('Flat');
+        });
+
+        it('starts the account tab from the decrypted name', async () => {
+            renderDialog(encrypted(makeProperty()));
+
+            await waitFor(() =>
+                expect(accountForm()).toHaveAttribute(
+                    'data-display-name',
+                    'Flat',
+                ),
+            );
+            expect(screen.getByText('Edit Flat')).toBeInTheDocument();
+            expect(screen.queryByText('Unsaved changes')).toBeNull();
+            expectNoCiphertextOnScreen();
+        });
+
+        it('does not count decrypting the name as a change', async () => {
+            const { onOpenChange } = renderDialog(encrypted(makeProperty()));
+
+            await waitFor(() => expect(accountForm()).not.toBeNull());
+            fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+            expect(onOpenChange).toHaveBeenCalledWith(false);
+            expect(router.patch).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ['a property', () => encrypted(makeProperty())],
+            ['an account with no tabs', () => encrypted(makeAccount())],
+        ])('saves the name typed on %s in plain text', async (_, account) => {
+            const { onOpenChange } = renderDialog(account());
+
+            await waitFor(() => expect(accountForm()).not.toBeNull());
+            fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+            await save(onOpenChange);
+
+            expect(patchedUrls()).toEqual(['/settings/accounts/account-1']);
+            expect(patchedData('/settings/accounts/account-1')).toMatchObject({
+                name: 'Renamed',
+            });
+        });
+    });
+
+    describe.each([
+        [
+            'without a key on this device',
+            () => vi.mocked(getStoredKey).mockReturnValue(null),
+        ],
+        [
+            'with a key that does not decrypt it',
+            () => {
+                vi.mocked(getStoredKey).mockReturnValue('other-key');
+                vi.mocked(decrypt).mockRejectedValue(new Error('bad key'));
+            },
+        ],
+    ])('%s', (_, arrange) => {
+        beforeEach(() => {
+            arrange();
+            vi.spyOn(console, 'error').mockImplementation(() => {});
+        });
+
+        it('shows no account form, ciphertext or placeholder', async () => {
+            renderDialog(encrypted(makeProperty()));
+
+            expect(await screen.findByText(CANNOT_DECRYPT)).toBeInTheDocument();
+            expect(accountForm()).toBeNull();
+            expect(screen.getByText('Edit Account')).toBeInTheDocument();
+            expectNoCiphertextOnScreen();
+        });
+
+        it('saves the property tab without touching the name', async () => {
+            await saveNewAddress(encrypted(makeProperty()));
+
+            expect(patchedUrls()).toEqual([
+                '/accounts/account-1/real-estate-detail',
+            ]);
+            expectNothingSentAboutTheName();
+        });
+
+        it("saves a property's mortgage terms without touching the name", async () => {
+            await saveNewLoanTerm(encrypted(makeProperty()));
+
+            expect(patchedUrls()).toEqual(['/accounts/loan-1/loan-detail']);
+            expectNothingSentAboutTheName();
+        });
+
+        it("saves a loan's terms without touching the name", async () => {
+            await saveNewLoanTerm(encrypted({ ...mortgage }));
+
+            expect(patchedUrls()).toEqual(['/accounts/loan-1/loan-detail']);
+            expectNothingSentAboutTheName();
+        });
+
+        it('cannot save an account with no tabs', async () => {
+            const { onOpenChange } = renderDialog(encrypted(makeAccount()));
+
+            await screen.findByText(CANNOT_DECRYPT);
+            const saveButton = screen.getByRole('button', { name: 'Save' });
+            expect(saveButton).toBeDisabled();
+            fireEvent.click(saveButton);
+
+            expect(onOpenChange).not.toHaveBeenCalled();
+            expect(router.patch).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('while the name is being decrypted', () => {
+        let finishDecrypting: (name: string) => void;
+
+        beforeEach(() => {
+            vi.mocked(getStoredKey).mockReturnValue('stored-key');
+            vi.mocked(decrypt).mockReturnValue(
+                new Promise<string>((resolve) => {
+                    finishDecrypting = resolve;
+                }),
+            );
+        });
+
+        it('saves another tab without the name, then starts from the decrypted one', async () => {
+            await saveNewAddress(encrypted(makeProperty()));
+
+            expectNothingSentAboutTheName();
+            fireEvent.click(screen.getByRole('tab', { name: 'Account' }));
+            expect(accountForm()).toBeNull();
+            expectNoCiphertextOnScreen();
+
+            finishDecrypting('Flat');
+
+            await waitFor(() =>
+                expect(accountForm()).toHaveAttribute(
+                    'data-display-name',
+                    'Flat',
+                ),
+            );
+            expect(screen.queryByText('Unsaved changes')).toBeNull();
+        });
+
+        it('cannot save an account with no tabs yet', () => {
+            renderDialog(encrypted(makeAccount()));
+
+            expect(accountForm()).toBeNull();
+            expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+            expectNoCiphertextOnScreen();
+        });
+    });
+
+    it('names an encrypted mortgage without its ciphertext', () => {
+        vi.mocked(getStoredKey).mockReturnValue(null);
+        const encryptedMortgage = encrypted(mortgage);
+
+        renderDialog(
+            makeProperty({
+                available_loan_accounts: [encryptedMortgage, otherLoan],
+                linked_loan_account: encryptedMortgage,
+            }),
+            'loan',
+        );
+
+        expect(
+            screen.getByText('Saved on the “Encrypted account” account.'),
+        ).toBeInTheDocument();
+        expect(document.body.innerHTML).not.toContain(CIPHERTEXT);
     });
 });
