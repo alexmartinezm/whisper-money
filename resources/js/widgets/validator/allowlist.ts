@@ -126,7 +126,9 @@ export const CONSTRUCTOR_ONLY_GLOBALS: ReadonlySet<string> = new Set([
 
 /**
  * Property names that can never be read, written, destructured or used as a
- * literal key: they lead to prototypes, `Function` or the DOM. `$$typeof`,
+ * literal key (except `render`, which an object literal may still set as a
+ * key: see NAMES_A_KEY_MAY_TAKE): they lead to prototypes, `Function` or the
+ * DOM. `$$typeof`,
  * `_owner` and `_store` are React element internals: with them a widget could
  * forge an element (`{ $$typeof, type: 'iframe', props }`) that JSX checks
  * never saw. `call`, `apply` and `bind` would let a widget give a method

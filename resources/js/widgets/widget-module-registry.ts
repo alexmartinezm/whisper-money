@@ -61,8 +61,8 @@ function sealedSdk(
 
 /**
  * Every lucide icon, each sealed once (its aliases share it) and reading only
- * the icon props. lucide's own `Icon`, which every icon draws through, and
- * each icon's node data are frozen too: they are the app's as well.
+ * the icon props. What lucide shares between these icons and the app's own
+ * is frozen too.
  */
 function sealedIcons(
     lucide: Readonly<Record<string, unknown>>,
@@ -93,7 +93,7 @@ function sealedIcons(
     return icons;
 }
 
-/** The base `Icon` an icon draws through, and the node data it hands it. */
+/** Freeze what an icon shares with the app's own icons. */
 function freezeIconInternals(icon: unknown): void {
     const render = (icon as { render?: unknown }).render;
 

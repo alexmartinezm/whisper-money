@@ -17,7 +17,7 @@ const COLOR_PROPS = ['fill', 'stroke'] as const;
 /** Taken when the module loads, before any widget runs. */
 const { freeze, getPrototypeOf, hasOwn, isFrozen, keys, values } = Object;
 
-/** React's own keys on an element, besides `type`, `key` and `props`. */
+/** React's own keys on an element, besides `type`, `key`, `props` and `ref`. */
 const HIDDEN_ELEMENT_KEY = /^(\$\$typeof|_owner|_store|_debug\w*)$/;
 
 function isHiddenElementKey(name: string): boolean {
@@ -38,7 +38,8 @@ const OBJECT_PROTOTYPE = Object.prototype;
  *   plain object React refuses to render (the validator already rejects
  *   reading `$$typeof` by name, and the SDK's `get()` must too). React's
  *   other own keys (`_owner`, `_store`, `_debug…`, development builds only)
- *   are not enumerable either: an element lists its type, key and props.
+ *   are not enumerable either: an element lists its type, key and props,
+ *   and `ref` too in production builds.
  * - `fill`/`stroke` text is a color a paint takes (isPaintColor), or it is
  *   dropped: the validator checks literals, and this covers values that come
  *   from data at runtime.

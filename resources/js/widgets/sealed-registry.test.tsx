@@ -237,10 +237,15 @@ describe('get()', () => {
 });
 
 describe('an element a widget writes', () => {
-    it('lists only its type, key and props, and still renders', () => {
+    it('lists only its type, key, props and ref, and still renders', () => {
         const element = widgetElement('span', { children: 'shown' });
 
-        expect(Object.keys(element).sort()).toEqual(['key', 'props', 'type']);
+        // Production builds also list `ref`; development builds do not.
+        expect(
+            Object.keys(element)
+                .filter((name) => name !== 'ref')
+                .sort(),
+        ).toEqual(['key', 'props', 'type']);
 
         render(element as never);
 

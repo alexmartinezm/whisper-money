@@ -27,8 +27,8 @@ const codes = (source: string) =>
     validateWidget(source).map((error) => error.code);
 
 /**
- * The node kinds `ts.isTypeNode` answers true for that still hold an
- * expression the compiler keeps.
+ * The node kinds TypeScript counts as types that the validator walks like
+ * code.
  */
 const KINDS_THAT_KEEP_AN_EXPRESSION: ReadonlySet<ts.SyntaxKind> = new Set([
     ts.SyntaxKind.ExpressionWithTypeArguments,
