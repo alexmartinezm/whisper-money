@@ -79,4 +79,25 @@ return [
 
     'authorization_server' => env('MCP_AUTHORIZATION_SERVER'),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Allowed Origins
+    |--------------------------------------------------------------------------
+    |
+    | Since laravel/mcp 1.2 a request to an MCP route that carries an `Origin`
+    | header is answered 403 unless the origin is the app's own, a loopback
+    | host or listed here. "*" keeps what the endpoints did until then for any
+    | http or https origin, which is to ignore the header: both authenticate
+    | with a bearer token and never read a cookie, so a page on another origin
+    | has no credentials to ride on, and no CORS header lets a browser read
+    | the answer either. What the check would do here is refuse a connector
+    | that happens to send the header. An origin that is not http or https
+    | (`null`, an app's own scheme) is refused whatever is listed. To narrow
+    | it, list the origins the connected clients send (scheme and host, e.g.
+    | https://claude.ai) in place of "*".
+    |
+    */
+
+    'allowed_origins' => ['*'],
+
 ];

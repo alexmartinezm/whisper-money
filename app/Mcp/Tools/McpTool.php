@@ -55,6 +55,24 @@ abstract class McpTool extends Tool
         ], parent::annotations());
     }
 
+    /**
+     * The tool as `tools/list` hands it to a client, without the copy of the
+     * title that laravel/mcp 1.x adds under `annotations`. The title is already
+     * a field of its own, and a listing that differs from the one a connector
+     * has stored is a changed tool to it: ChatGPT scans every tool again and
+     * Claude keeps the old listing until the connector is refreshed.
+     *
+     * @return array<string, mixed>
+     */
+    public function toArray(): array
+    {
+        $tool = parent::toArray();
+
+        unset($tool['annotations']['title']);
+
+        return $tool;
+    }
+
     public function handle(Request $request): Response|ResponseFactory
     {
         $user = $request->user();

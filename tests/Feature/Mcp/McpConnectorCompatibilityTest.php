@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia;
+use Laravel\Mcp\Server\Registrar;
 use Laravel\Passport\Bridge\Client;
 use Laravel\Passport\Bridge\Scope;
 use Laravel\Passport\Bridge\ScopeRepository;
@@ -719,5 +720,36 @@ describe('framing', function () {
         $tokens = connectConnector(User::factory()->create(), $client, ['mcp:use']);
 
         expect($tokens['access_token'])->not->toBeEmpty();
+    });
+});
+
+/**
+ * The registered routes whose URI carries $prefix, as `METHOD uri`.
+ *
+ * @return list<string>
+ */
+function oauthRouteUris(string $prefix): array
+{
+    return collect(Route::getRoutes()->getRoutes())
+        ->map(fn (IlluminateRoute $route): string => implode('|', $route->methods()).' '.$route->uri())
+        ->filter(fn (string $route): bool => str_contains($route, $prefix))
+        ->values()
+        ->all();
+}
+
+describe('the OAuth routes', function () {
+    it('rate limits registration on the route that replaces the package\'s', function () {
+        $route = Route::getRoutes()->match(Request::create('/oauth/register', 'POST'));
+
+        expect($route->getName())->toBe('mcp.oauth.register')
+            ->and($route->gatherMiddleware())->toContain('throttle:oauth-register');
+    });
+
+    it('registers no registration route when the caller turns registration off', function () {
+        app(Registrar::class)->oauthRoutes('oauth-without-dcr', registration: false);
+        app(Registrar::class)->oauthRoutes('oauth-with-dcr');
+
+        expect(oauthRouteUris('oauth-without-dcr'))->toBe([])
+            ->and(oauthRouteUris('oauth-with-dcr'))->toBe(['POST oauth-with-dcr/register']);
     });
 });
