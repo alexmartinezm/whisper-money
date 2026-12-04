@@ -30,9 +30,6 @@ Schedule::command('savings-goals:generate-periods')->hourly()->withoutOverlappin
 // read, and every step is idempotent.
 Schedule::command('forecast:refresh')->hourly()->withoutOverlapping(60);
 Schedule::command('recurring:detect')->dailyAt('04:00');
-Schedule::command('recurring:remind')->dailyAt('08:00');
-Schedule::command('recurring:alert-shortfall')->dailyAt('08:15');
-Schedule::command('recurring:alert-price-changes')->weeklyOn(1, '08:30');
 Schedule::command('banking:sync')->everySixHours();
 Schedule::command('banks:check-logos')->weekly();
 // Splits are the one thing here with no other integrity net, and this command

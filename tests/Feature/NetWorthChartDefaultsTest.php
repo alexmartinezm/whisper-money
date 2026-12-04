@@ -73,9 +73,6 @@ test('the backfilled row changes no other preference the user had without a row'
         ->and($setting->budget_notify_on_new_transaction)->toBeFalse()
         ->and($setting->budget_notify_on_close_to_limit)->toBeTrue()
         ->and($setting->budget_notify_on_over_limit)->toBeTrue()
-        ->and($setting->notify_upcoming_recurring)->toBeFalse()
-        ->and($setting->notify_runway_shortfall)->toBeFalse()
-        ->and($setting->notify_price_changes)->toBeFalse()
         ->and($setting->savings_goal_notify_on_month_end_reminder)->toBeTrue();
 });
 

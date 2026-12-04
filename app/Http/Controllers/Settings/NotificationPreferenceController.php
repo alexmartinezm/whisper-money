@@ -31,9 +31,6 @@ class NotificationPreferenceController extends Controller
         'budget_new_transaction' => 'budget_notify_on_new_transaction',
         'budget_close_to_limit' => 'budget_notify_on_close_to_limit',
         'budget_over_limit' => 'budget_notify_on_over_limit',
-        'upcoming_recurring' => 'notify_upcoming_recurring',
-        'runway_shortfall' => 'notify_runway_shortfall',
-        'price_changes' => 'notify_price_changes',
         'savings_goal_month_end_reminder' => 'savings_goal_notify_on_month_end_reminder',
     ];
 
@@ -44,9 +41,6 @@ class NotificationPreferenceController extends Controller
 
         return Inertia::render('settings/notifications', [
             'notifyOnBankTransactionsSynced' => $user->wantsBankTransactionsSyncedEmail(),
-            'notifyUpcomingRecurring' => (bool) ($setting->notify_upcoming_recurring ?? false),
-            'notifyRunwayShortfall' => (bool) ($setting->notify_runway_shortfall ?? false),
-            'notifyPriceChanges' => (bool) ($setting->notify_price_changes ?? false),
             'notifyOnInactiveNoBank' => $user->wantsInactiveNoBankEmail(),
             'budgetDefaults' => [
                 'notify_on_new_transaction' => (bool) ($setting->budget_notify_on_new_transaction ?? false),

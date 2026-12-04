@@ -3,6 +3,7 @@
 use App\Features\Forecast;
 use App\Mcp\Servers\WhisperMoneyServer;
 use App\Models\User;
+use App\Models\UserSetting;
 use Illuminate\Routing\Route as RoutingRoute;
 use Illuminate\Support\Facades\Route;
 use Laravel\Mcp\Server\Attributes\Instructions;
@@ -72,4 +73,27 @@ it('names neither retired tool, nor the runway, in the server instructions', fun
     expect($instructions)->not->toContain('get_runway')
         ->not->toContain('list_recurring_series')
         ->not->toContain('runway');
+});
+
+it('refuses the retired recurring email switches like any unknown notification key', function (string $key) {
+    $user = User::factory()->onboarded()->create();
+
+    $this->actingAs($user)
+        ->patch(route('notifications.update'), ['notifications' => [$key => true]])
+        ->assertSessionHasErrors('notifications');
+
+    expect(UserSetting::query()->where('user_id', $user->id)->exists())->toBeFalse();
+})->with(['upcoming_recurring', 'runway_shortfall', 'price_changes']);
+
+it('offers no recurring email switch on the notifications page', function () {
+    $user = User::factory()->onboarded()->create();
+
+    $this->actingAs($user)->get(route('notifications.index'))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('settings/notifications')
+            ->has('notifyOnBankTransactionsSynced')
+            ->missing('notifyUpcomingRecurring')
+            ->missing('notifyRunwayShortfall')
+            ->missing('notifyPriceChanges'));
 });

@@ -3,7 +3,6 @@
 namespace App\Models;
 
 use App\Enums\ChartColorScheme;
-use Carbon\Carbon;
 use Database\Factories\UserSettingFactory;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -19,10 +18,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property bool $budget_notify_on_new_transaction
  * @property bool $budget_notify_on_close_to_limit
  * @property bool $budget_notify_on_over_limit
- * @property bool $notify_upcoming_recurring
- * @property bool $notify_runway_shortfall
- * @property ?Carbon $runway_alerted_low_on
- * @property bool $notify_price_changes
  * @property bool $savings_goal_notify_on_month_end_reminder
  * @property bool $forecast_notify_email
  */
@@ -41,10 +36,6 @@ class UserSetting extends Model
         'budget_notify_on_new_transaction',
         'budget_notify_on_close_to_limit',
         'budget_notify_on_over_limit',
-        'notify_upcoming_recurring',
-        'notify_runway_shortfall',
-        'runway_alerted_low_on',
-        'notify_price_changes',
         'savings_goal_notify_on_month_end_reminder',
         'forecast_notify_email',
     ];
@@ -60,10 +51,6 @@ class UserSetting extends Model
             'budget_notify_on_new_transaction' => 'boolean',
             'budget_notify_on_close_to_limit' => 'boolean',
             'budget_notify_on_over_limit' => 'boolean',
-            'notify_upcoming_recurring' => 'boolean',
-            'notify_runway_shortfall' => 'boolean',
-            'runway_alerted_low_on' => 'date',
-            'notify_price_changes' => 'boolean',
             'savings_goal_notify_on_month_end_reminder' => 'boolean',
             'forecast_notify_email' => 'boolean',
         ];
