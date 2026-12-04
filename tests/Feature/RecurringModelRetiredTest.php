@@ -205,6 +205,8 @@ it('keeps neither the tables nor the columns of the retired model', function (st
 ]);
 
 it('ignores the bank spellings an old profile form still sends', function () {
+    // The column is gone: a request that still carries the field must save
+    // the rest of the form rather than fail on it.
     $user = User::factory()->onboarded()->create();
 
     $this->actingAs($user)
@@ -217,8 +219,7 @@ it('ignores the bank spellings an old profile form still sends', function () {
         ->assertSessionHasNoErrors()
         ->assertRedirect(route('account.edit'));
 
-    expect($user->refresh()->name)->toBe('Test User')
-        ->and($user->getAttributes())->not->toHaveKey('bank_aliases');
+    expect($user->refresh()->name)->toBe('Test User');
 });
 
 it('sends neither the bank spellings nor the retired email switches to the browser', function () {

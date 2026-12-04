@@ -146,9 +146,11 @@ function retiredRecurringStorageRow(string $table, string $column, string $userI
 }
 
 afterEach(function () {
-    dropRetiredRecurringStorageMigration()->up();
-
-    DB::table('users')->where('email', 'like', '%'.RETIRED_RECURRING_TEST_EMAIL_DOMAIN)->delete();
+    try {
+        dropRetiredRecurringStorageMigration()->up();
+    } finally {
+        DB::table('users')->where('email', 'like', '%'.RETIRED_RECURRING_TEST_EMAIL_DOMAIN)->delete();
+    }
 });
 
 it('has dropped the retired tables and columns in a migrated database', function () {

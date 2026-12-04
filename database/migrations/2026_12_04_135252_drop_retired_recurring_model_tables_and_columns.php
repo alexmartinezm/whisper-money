@@ -18,8 +18,10 @@ use Illuminate\Support\Facades\Schema;
  *
  * MySQL commits every DDL statement on its own, so a run that fails halfway
  * leaves part of the work done. up() checks what is still there before each
- * step and can simply be run again; down() skips a table or a column that
- * is already there.
+ * step and can simply be run again. down() skips a table or a column that
+ * is already there, whole or not: a table is created in one statement and
+ * gets its keys in the next ones, so after a down() that stopped between
+ * them, drop that table by hand before running it again.
  */
 return new class extends Migration
 {
@@ -152,8 +154,9 @@ return new class extends Migration
             );
             $table->index(['user_id', 'status', 'next_expected_on'], 'recurring_series_upcoming');
             $table->index('space_id');
-            // Last, as the migration that added it ran last: MySQL lists a
-            // table's indexes in the order they were created.
+            // Last, as the migration that added it ran last: after the
+            // primary and the unique keys, MySQL lists a table's indexes in
+            // the order they were created.
             $table->foreign('merged_into_id')->references('id')->on('recurring_series')->nullOnDelete();
         });
     }
