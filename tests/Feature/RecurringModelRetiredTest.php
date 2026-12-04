@@ -194,3 +194,46 @@ it('keeps neither the recurring models, their factory nor their enums', function
     'app/Enums/RecurringSeriesStatus.php',
     'app/Enums/RecurringSeriesUserState.php',
 ]);
+
+it('no longer saves the bank spellings sent with the profile form', function () {
+    $user = User::factory()->onboarded()->create();
+    DB::table('users')->where('id', $user->id)->update(['bank_aliases' => json_encode(['OLD SPELLING'])]);
+
+    $this->actingAs($user)
+        ->patch(route('profile.update'), [
+            'name' => 'Test User',
+            'email' => $user->email,
+            'currency_code' => 'EUR',
+            'bank_aliases' => ['NEW SPELLING'],
+        ])
+        ->assertSessionHasNoErrors()
+        ->assertRedirect(route('account.edit'));
+
+    expect($user->refresh()->name)->toBe('Test User')
+        ->and(json_decode((string) DB::table('users')->where('id', $user->id)->value('bank_aliases'), true))->toBe(['OLD SPELLING']);
+});
+
+it('sends neither the bank spellings nor the retired email switches to the browser', function () {
+    $user = User::factory()->onboarded()->create();
+    UserSetting::factory()->create(['user_id' => $user->id]);
+    DB::table('users')->where('id', $user->id)->update(['bank_aliases' => json_encode(['A SPELLING'])]);
+    DB::table('user_settings')->where('user_id', $user->id)->update([
+        'notify_upcoming_recurring' => true,
+        'notify_runway_shortfall' => true,
+        'runway_alerted_low_on' => '2026-12-01',
+        'notify_price_changes' => true,
+    ]);
+
+    $this->actingAs($user)->get(route('profile.edit'))
+        ->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('settings/account')
+            ->where('auth.user.id', $user->id)
+            ->missing('auth.user.bank_aliases')
+            // The shared props load the user's settings row, so it travels with auth.user.
+            ->where('auth.user.setting.chart_color_scheme', 'colorful')
+            ->missing('auth.user.setting.notify_upcoming_recurring')
+            ->missing('auth.user.setting.notify_runway_shortfall')
+            ->missing('auth.user.setting.runway_alerted_low_on')
+            ->missing('auth.user.setting.notify_price_changes'));
+});
