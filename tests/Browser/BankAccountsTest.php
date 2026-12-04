@@ -295,6 +295,7 @@ it('shows empty state when no accounts exist', function () {
 
     $page->assertSee('View and manage your bank accounts')
         ->waitForText('No accounts found')
+        ->assertDontSee('Add your first account in Settings')
         ->assertNoJavascriptErrors();
 });
 
