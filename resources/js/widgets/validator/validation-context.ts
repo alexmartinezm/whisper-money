@@ -187,6 +187,35 @@ export class ValidationContext {
         );
     }
 
+    /**
+     * Whether `expression` is an element the widget wrote: a JSX literal, or
+     * a name declared with `const` whose value is one.
+     */
+    isElementValue(expression: ts.Expression): boolean {
+        const node = unwrap(expression);
+
+        if (isJsxLiteral(node)) {
+            return true;
+        }
+
+        if (!ts.isIdentifier(node)) {
+            return false;
+        }
+
+        const symbol = this.checker.getSymbolAtLocation(node);
+        const declaration = symbol?.valueDeclaration;
+
+        return (
+            symbol !== undefined &&
+            declaration !== undefined &&
+            this.isDeclaredInWidget(symbol) &&
+            ts.isVariableDeclaration(declaration) &&
+            declaration.initializer !== undefined &&
+            (ts.getCombinedNodeFlags(declaration) & ts.NodeFlags.Const) !== 0 &&
+            isJsxLiteral(unwrap(declaration.initializer))
+        );
+    }
+
     isFunctionValue(expression: ts.Expression): boolean {
         return this.resolveFunction(expression) !== null;
     }
@@ -216,4 +245,12 @@ export class ValidationContext {
 
         return null;
     }
+}
+
+function isJsxLiteral(node: ts.Node): boolean {
+    return (
+        ts.isJsxElement(node) ||
+        ts.isJsxSelfClosingElement(node) ||
+        ts.isJsxFragment(node)
+    );
 }

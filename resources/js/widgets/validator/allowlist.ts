@@ -159,6 +159,7 @@ export const FORBIDDEN_PROPERTY_NAMES: ReadonlySet<string> = new Set([
     '$$typeof',
     '_owner',
     '_store',
+    'render',
     'call',
     'apply',
     'bind',
