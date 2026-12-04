@@ -67,20 +67,9 @@ describe('menu item provider', () => {
     });
 
     it('labels the mobile bar in French', () => {
-        const flagOff = [
-            'Accueil',
-            'Trésorerie',
-            'Comptes',
-            'Opérations',
-            'Plan',
-        ];
-        const flagOn = [
-            'Accueil',
-            'Trésorerie',
-            'Prévision',
-            'Opérations',
-            'Plan',
-        ];
+        // The fork's own French labels, kept until the rename (sync adaptation).
+        const flagOff = ['Accueil', 'Cashflow', 'Comptes', 'Mouv.', 'Plan'];
+        const flagOn = ['Accueil', 'Cashflow', 'Prévision', 'Mouv.', 'Plan'];
 
         expect(mobileBar({}, 'fr')).toEqual(flagOff);
         expect(mobileBar({}, 'fr-FR')).toEqual(flagOff);
