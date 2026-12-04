@@ -47,7 +47,7 @@ describe('SourceSplitNotice', () => {
 
             expect(
                 screen.getByText(
-                    '1 transacción venía dividida en Money Pro: se importa sin categoría, con la nota y la etiqueta «Dividida en Money Pro» para que la dividas aquí.',
+                    '1 movimiento venía dividido en Money Pro: se importa sin categoría, con la nota y la etiqueta «Dividida en Money Pro» para que lo dividas aquí.',
                 ),
             ).toBeInTheDocument();
         });
@@ -58,7 +58,7 @@ describe('SourceSplitNotice', () => {
 
             expect(
                 screen.getByText(
-                    '1204 transacciones venían divididas en Money Pro: se importan sin categoría, con la nota y la etiqueta «Dividida en Money Pro» para que las dividas aquí.',
+                    '1204 movimientos venían divididos en Money Pro: se importan sin categoría, con la nota y la etiqueta «Dividida en Money Pro» para que los dividas aquí.',
                 ),
             ).toBeInTheDocument();
         });

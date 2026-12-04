@@ -359,7 +359,7 @@ describe('step 1 of the review', () => {
 
         expect(
             screen.getByText(/There is not enough history yet/),
-        ).toBeInTheDocument();
+        ).toHaveTextContent('as your transactions come in');
     });
 
     it('changes a figure in place, from next month on', () => {
@@ -487,6 +487,9 @@ describe('step 2 of the review', () => {
 
         expect(
             screen.getByText('What do you pay once or twice a year?'),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText('We saw it in your transactions'),
         ).toBeInTheDocument();
 
         const row = document.querySelector(

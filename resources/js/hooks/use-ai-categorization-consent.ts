@@ -148,7 +148,7 @@ export function useAiCategorizationConsent({
             setIsResolved(true);
             toast.success(
                 __(
-                    'AI enabled. You can change this anytime in Settings > Manage Plan.',
+                    'AI enabled. You can change this anytime in Settings > Plan and billing.',
                 ),
             );
 
@@ -187,7 +187,7 @@ export function useAiCategorizationConsent({
         });
         toast(
             __(
-                'AI not enabled. You can turn it on anytime in Settings > Manage Plan.',
+                'AI not enabled. You can turn it on anytime in Settings > Plan and billing.',
             ),
         );
     }, []);

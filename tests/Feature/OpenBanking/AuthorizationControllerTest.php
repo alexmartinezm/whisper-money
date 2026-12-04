@@ -2220,9 +2220,9 @@ test('a reconnect that loses accounts says how many instead of reporting success
 
     Queue::assertPushed(SyncBankingConnectionJob::class, fn (SyncBankingConnectionJob $job) => $job->bankingConnection->is($connection));
 })->with([
-    'one, in English' => [1, 'en', 'Reconnected, but 1 account no longer syncs. Review it in Manage Accounts.'],
-    'two, in English' => [2, 'en', 'Reconnected, but 2 accounts no longer sync. Review them in Manage Accounts.'],
-    'two, in Spanish' => [2, 'es', 'Reconectada, pero 2 cuentas ya no se sincronizan. Revísalas en Gestionar cuentas.'],
+    'one, in English' => [1, 'en', 'Reconnected, but 1 account no longer syncs. Review it in Synced accounts.'],
+    'two, in English' => [2, 'en', 'Reconnected, but 2 accounts no longer sync. Review them in Synced accounts.'],
+    'two, in Spanish' => [2, 'es', 'Reconectada, pero 2 cuentas ya no se sincronizan. Revísalas en Cuentas sincronizadas.'],
 ]);
 
 test('a wrong-login reconnect revokes a session nothing holds', function (array $sessionAccount) {

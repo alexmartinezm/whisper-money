@@ -335,7 +335,7 @@ class AuthorizationController extends Controller
 
         return $unlinked === 0
             ? $this->finishRedirect('settings.connections.index', [], 'success', __('Bank account reconnected successfully.'))
-            : $this->finishRedirect('settings.connections.index', [], 'error', trans_choice('{1}Reconnected, but :count account no longer syncs. Review it in Manage Accounts.|[2,*]Reconnected, but :count accounts no longer sync. Review them in Manage Accounts.', $unlinked));
+            : $this->finishRedirect('settings.connections.index', [], 'error', trans_choice('{1}Reconnected, but :count account no longer syncs. Review it in Synced accounts.|[2,*]Reconnected, but :count accounts no longer sync. Review them in Synced accounts.', $unlinked));
     }
 
     /**

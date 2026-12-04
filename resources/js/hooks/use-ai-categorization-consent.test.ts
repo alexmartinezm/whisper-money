@@ -84,6 +84,9 @@ describe('useAiCategorizationConsent', () => {
 
         expect(result.current.showBanner).toBe(false);
         expect(post).toHaveBeenCalledWith('/ai/consent/dismiss');
+        expect(toastMock).toHaveBeenCalledWith(
+            'AI not enabled. You can turn it on anytime in Settings > Plan and billing.',
+        );
     });
 
     it('spins the uncategorized rows while the backfill it starts runs', async () => {
@@ -95,6 +98,9 @@ describe('useAiCategorizationConsent', () => {
         await act(() => result.current.enable());
 
         expect(post).toHaveBeenCalledWith('/ai/consent');
+        expect(toastMock.success).toHaveBeenCalledWith(
+            'AI enabled. You can change this anytime in Settings > Plan and billing.',
+        );
         expect(result.current.showBanner).toBe(false);
         expect([...result.current.categorizingIds]).toEqual(['a']);
         expect(start).toHaveBeenCalledOnce();

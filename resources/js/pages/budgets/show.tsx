@@ -79,7 +79,7 @@ export default function BudgetShow({
 
     const breadcrumbs: BreadcrumbItem[] = [
         {
-            title: 'Planning',
+            title: 'Budgets',
             href: index().url,
         },
         {

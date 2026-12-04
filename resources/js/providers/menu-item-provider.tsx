@@ -20,32 +20,37 @@ import {
     TrendingUp,
 } from 'lucide-react';
 
+/**
+ * The bottom bar's labels: the sidebar's own words, shortened only where a
+ * word would not fit the bar's five tabs at 360px, never swapped for a
+ * different one.
+ */
 const mobileLabels: Record<string, Record<string, string>> = {
     en: {
-        dashboard: 'Home',
+        dashboard: 'Dashboard',
         cashflow: 'Cashflow',
         forecast: 'Forecast',
         accounts: 'Accounts',
-        transactions: 'Movements',
-        budgets: 'Plan',
+        transactions: 'Transactions',
+        budgets: 'Budgets',
         more: 'More',
     },
     es: {
-        dashboard: 'Inicio',
-        cashflow: 'Cashflow',
+        dashboard: 'Panel',
+        cashflow: 'Flujo de Caja',
         forecast: 'Previsión',
         accounts: 'Cuentas',
-        transactions: 'Movim.',
-        budgets: 'Plan',
+        transactions: 'Movimientos',
+        budgets: 'Presupuestos',
         more: 'Más',
     },
     fr: {
-        dashboard: 'Accueil',
-        cashflow: 'Cashflow',
+        dashboard: 'Tableau',
+        cashflow: 'Trésorerie',
         forecast: 'Prévision',
         accounts: 'Comptes',
-        transactions: 'Mouv.',
-        budgets: 'Plan',
+        transactions: 'Transactions',
+        budgets: 'Budgets',
         more: 'Plus',
     },
 };
@@ -105,7 +110,7 @@ export function getMainNavItems(features: Features, locale: string): NavItem[] {
             href: accountsIndex(),
             icon: CreditCard,
             description: 'Balances and net worth',
-            // Planning takes its place in the mobile bar (owner decision,
+            // Budgets takes its place in the mobile bar (owner decision,
             // 2026-12-04): the accounts open from More in every flag state,
             // and stay on the dashboard's account cards.
             mobile: false,
@@ -121,7 +126,7 @@ export function getMainNavItems(features: Features, locale: string): NavItem[] {
         {
             type: 'nav-item',
             id: 'budgets',
-            title: 'Planning',
+            title: 'Budgets',
             mobileTitle: getMobileLabel('budgets', locale),
             href: budgetsIndex(),
             icon: PiggyBank,

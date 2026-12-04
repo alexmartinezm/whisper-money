@@ -524,7 +524,7 @@ describe('user menu (phone)', () => {
         expect(within(sheet).queryByText('Admin')).toBeNull();
     });
 
-    it('adds Forecast after Accounts with its flag, and never Planning', () => {
+    it('adds Forecast after Accounts with its flag, and never Budgets', () => {
         setPage({ forecast: true });
         mobile.value = true;
         render(<NavUser />);
@@ -533,8 +533,13 @@ describe('user menu (phone)', () => {
 
         expect(groupLinks(sheet, 'Money')).toEqual(['/accounts', '/forecast']);
         expect(
-            within(sheet).queryByRole('link', { name: /planning/i }),
+            within(sheet).queryByRole('link', { name: /budgets/i }),
         ).toBeNull();
+        expect(
+            [...sheet.querySelectorAll('a')].map((link) =>
+                link.getAttribute('href'),
+            ),
+        ).not.toContain('/budgets');
     });
 
     /*

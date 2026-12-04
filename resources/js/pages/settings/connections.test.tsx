@@ -396,6 +396,17 @@ describe('ConnectionsPage', () => {
         ).not.toBeInTheDocument();
     });
 
+    it('names the account mapper Synced accounts', () => {
+        render(<ConnectionsPage connections={[makeConnection()]} />);
+
+        expect(
+            screen.getByRole('menuitem', { name: 'Synced accounts' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('menuitem', { name: /manage accounts/i }),
+        ).not.toBeInTheDocument();
+    });
+
     it('badges a connection whose bank is a beta connector', () => {
         render(
             <ConnectionsPage
