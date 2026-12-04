@@ -10,6 +10,7 @@ Every forecast route but the Transactions panel's three `forecast.recurring-char
 
 ## Forecast is upstream's code as is: no plans, and a few fixed adaptation points
 New forecast files come from upstream byte for byte; each change on them is its own `(sync adaptation)` commit. No `hasProPlan()` branch, free-plan state, locked month, upsell or PostHog event: where upstream picks by plan, everyone gets the paid value (`ForecastAlertService::MONTHS = 13`, `$visibleCount = 1 + $horizon` in `ForecastPresenter`, no free limit in `ForecastEditWindow`). Fixed points when applying upstream's hunks: `ForecastBudgetTargets` reads `regularAllocatedAmount()` (the fork's one-off budget periods); `DescriptionFingerprint::readableDescription()` treats a description encrypted on the device as absent; `Money::toMinor()` multiplies by 100; `forecastCharge()` in `tests/Pest.php` books plain-text rows.
+
 ## Forecast alerts are stored and resolved, never sent
 No email, bell or preference for them (owner decision, 2026-12-03): `ForecastAlertEmail` and its view, `ForecastAlertRaised`, `ForecastAlertNotifier`, `User::wantsForecastAlertEmail()` and the preferences switch are not taken. `ForecastAlertService::refresh()` stores, reopens and resolves alerts and leaves `notified_at` null; `user_settings.forecast_notify_email` has no reader. Alerts show in the app only: the dashboard warning (`ForecastDashboardAlert`) and `/forecast`. `tests/Feature/Forecast/ForecastAlertsTest.php` fails if one of those classes comes back or a mail or notification goes out.
 
