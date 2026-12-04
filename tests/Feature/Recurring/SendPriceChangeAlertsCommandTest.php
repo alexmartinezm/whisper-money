@@ -117,7 +117,7 @@ it('links to the app rather than wherever the worker thinks it is', function () 
 
     $html = (new RecurringPriceChangesEmail($this->user, $rises))->render();
 
-    expect($html)->toContain('https://whisper.example/recurring')
+    expect($html)->toContain('https://whisper.example/dashboard')
         // The unsubscribe line is a link too, as in every other mail here.
         ->toContain('https://whisper.example/settings/notifications')
         ->not->toContain('http://localhost');

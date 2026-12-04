@@ -13,7 +13,7 @@
 
 {{ __('Amounts are estimates based on what these charges have cost before.') }}
 
-<x-mail::button :url="route('recurring.index')">
+<x-mail::button :url="route('dashboard')">
 {{ __('View recurring') }}
 </x-mail::button>
 

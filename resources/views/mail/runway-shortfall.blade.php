@@ -13,7 +13,7 @@
 {{ __('That figure counts only the recurring charges we know about, so the real dip is likely to come sooner.') }}
 @endif
 
-<x-mail::button :url="route('recurring.index')">
+<x-mail::button :url="route('dashboard')">
 {{ __('See the projection') }}
 </x-mail::button>
 

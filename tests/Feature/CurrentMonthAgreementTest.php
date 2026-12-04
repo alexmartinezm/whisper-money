@@ -3,22 +3,18 @@
 use App\Enums\AccountType;
 use App\Enums\BudgetPeriodType;
 use App\Enums\RolloverType;
-use App\Features\RecurringTransactions;
 use App\Mcp\Servers\WhisperMoneyServer;
 use App\Mcp\Tools\GetCashflow;
 use App\Mcp\Tools\GetNetWorth;
-use App\Mcp\Tools\GetRunway;
 use App\Mcp\Tools\ListSavingsGoals;
 use App\Models\Account;
 use App\Models\AccountBalance;
 use App\Models\Budget;
 use App\Models\BudgetPeriod;
-use App\Models\BudgetTransaction;
 use App\Models\SavingsGoal;
 use App\Models\User;
 use App\Services\SavingsGoals\SavingsGoalPeriodService;
 use Carbon\Carbon;
-use Laravel\Pennant\Feature;
 
 use function Pest\Laravel\withHeaders;
 
@@ -157,30 +153,6 @@ it('reads the same invested amount on every surface', function (?string $timezon
     $netWorth = mcpPayload(WhisperMoneyServer::actingAs($user)->tool(GetNetWorth::class, $range)->assertOk());
 
     expect($netWorth['evolution']['accounts'][$account->id]['invested_amount'])->toBe($invested);
-})->with('clocks at the turn of the month');
-
-it('warns about the same pace on the recurring page and the runway', function (?string $timezone, string $now, string $month) {
-    $user = agreementUser($timezone, $now);
-    Feature::for($user)->activate(RecurringTransactions::class);
-    $budget = Budget::factory()->monthly()->create(['user_id' => $user->id]);
-    // One long period, so both clocks read it: 45 days, 9,000 spent of 10,000.
-    $period = BudgetPeriod::factory()->create([
-        'budget_id' => $budget->id,
-        'start_date' => '2026-10-01',
-        'end_date' => '2026-11-14',
-        'allocated_amount' => 10_000,
-        'processing_historical' => false,
-    ]);
-    BudgetTransaction::factory()->create(['budget_period_id' => $period->id, 'amount' => 9_000]);
-    $projected = (int) round(9_000 / ($month === '2026-10' ? 31 : 32) * 45);
-
-    $this->actingAs($user)->get(route('recurring.index'))
-        ->assertInertia(fn ($page) => $page->where('budgetPace.0.projected', $projected));
-
-    $user->withAccessToken($user->createToken('mcp-agreement', ['mcp:read'])->accessToken);
-    $runway = mcpPayload(WhisperMoneyServer::actingAs($user)->tool(GetRunway::class)->assertOk());
-
-    expect($runway['budgets_over_pace'][0]['projected'])->toBe($projected);
 })->with('clocks at the turn of the month');
 
 it('opens every screen for a user whatever their stored timezone', function (?string $timezone) {

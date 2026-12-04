@@ -209,9 +209,4 @@ class RecurringSeries extends Model
     {
         return $this->category?->type === CategoryType::Transfer;
     }
-
-    public function isIgnored(): bool
-    {
-        return $this->user_state === RecurringSeriesUserState::Ignored;
-    }
 }

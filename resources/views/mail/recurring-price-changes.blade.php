@@ -13,7 +13,7 @@
 
 {{ __('Prices are the typical amount of the last few charges compared with the ones before them, so a one-off surcharge will not appear here.') }}
 
-<x-mail::button :url="route('recurring.index')">
+<x-mail::button :url="route('dashboard')">
 {{ __('Review your subscriptions') }}
 </x-mail::button>
 
