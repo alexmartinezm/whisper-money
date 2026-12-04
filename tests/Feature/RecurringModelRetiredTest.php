@@ -4,7 +4,10 @@ use App\Features\Forecast;
 use App\Mcp\Servers\WhisperMoneyServer;
 use App\Models\User;
 use App\Models\UserSetting;
+use Illuminate\Console\Scheduling\Event;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Routing\Route as RoutingRoute;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Route;
 use Laravel\Mcp\Server\Attributes\Instructions;
 use Laravel\Pennant\Feature;
@@ -96,4 +99,21 @@ it('offers no recurring email switch on the notifications page', function () {
             ->missing('notifyUpcomingRecurring')
             ->missing('notifyRunwayShortfall')
             ->missing('notifyPriceChanges'));
+});
+
+it('registers and schedules no recurring:* command', function () {
+    $registered = collect(array_keys(Artisan::all()))
+        ->filter(fn (string $name): bool => str_starts_with($name, 'recurring:'))
+        ->values()
+        ->all();
+
+    $scheduled = collect(app(Schedule::class)->events())
+        ->map(fn (Event $event): string => (string) $event->command)
+        ->filter(fn (string $command): bool => str_contains($command, 'recurring:'))
+        ->values()
+        ->all();
+
+    expect($registered)->toBe([])
+        ->and($scheduled)->toBe([])
+        ->and(Artisan::all())->toHaveKey('forecast:refresh');
 });
