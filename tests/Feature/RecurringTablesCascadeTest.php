@@ -124,11 +124,13 @@ it('lets a user delete their account, and takes their series and links with the 
 });
 
 it('cannot delete for good a user whose series points at one of their accounts, until the table is dropped', function () {
-    // Known gap, not a contract: deleting the user row cascades to their
-    // accounts, whose null-on-delete then updates the series row that the same
-    // statement is deleting through its user, and MySQL refuses the update
-    // (error 1452). The app never deletes a user for good (its deletion is
-    // soft), and dropping the table removes the trap; this case goes with it.
+    // Known gap, not a contract: MySQL refuses the delete (error 1452, on the
+    // series' own user foreign key) while a series of the user points at one
+    // of their accounts. With that pointer cleared the same delete goes
+    // through, the category pointer still set, as the previous case shows; why
+    // the account path alone trips it was not pinned down. The app never
+    // deletes a user for good (its deletion is soft), and dropping the table
+    // removes the trap; this case goes with it.
     expect(fn () => DB::table('users')->where('id', $this->user->id)->delete())
         ->toThrow(QueryException::class, 'recurring_series_user_id_foreign');
 

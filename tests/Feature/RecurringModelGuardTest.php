@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Support\Str;
 use Symfony\Component\Finder\Finder;
 
 /*
@@ -18,7 +19,8 @@ use Symfony\Component\Finder\Finder;
  * without surprises. This scans the application's source by name and fails on
  * any mention, with its file and line. Migrations, tests and translations are
  * not application code and are not scanned; neither are the client's own test
- * files. Upstream's similarly named code (forecast_recurring_*, RecurringCharge*,
+ * files, nor the files a command generates from the scanned source. Upstream's
+ * similarly named code (forecast_recurring_*, RecurringCharge*,
  * ForecastRecurring*) does not contain these names.
  *
  * Delete this file with the PR that drops the tables and columns.
@@ -27,6 +29,7 @@ use Symfony\Component\Finder\Finder;
 /** Directories of application code, from the repository root. */
 const RETIRED_RECURRING_SCANNED_DIRS = [
     'app',
+    'bootstrap',
     'routes',
     'config',
     'database/factories',
@@ -35,8 +38,23 @@ const RETIRED_RECURRING_SCANNED_DIRS = [
     'resources/views',
 ];
 
-/** The names watched, case-insensitively, so recurringSeries and bankAliases count too. */
-const RETIRED_RECURRING_NAMES = '/recurring_?series|bank_?aliases|notify_upcoming_recurring|notify_runway_shortfall|runway_alerted_low_on|notify_price_changes/i';
+/**
+ * Generated and git-ignored paths under the scanned directories: they repeat
+ * the scanned source, and a stale copy on one machine must not fail the guard.
+ */
+const RETIRED_RECURRING_GENERATED_DIRS = [
+    'bootstrap/cache/',
+    'bootstrap/ssr/',
+    'resources/js/actions/',
+    'resources/js/routes/',
+    'resources/js/wayfinder/',
+];
+
+/**
+ * The names watched, case-insensitively and with or without a separator, so
+ * recurringSeries, recurring-series and bankAliases count too.
+ */
+const RETIRED_RECURRING_NAMES = '/recurring[_-]?series|bank[_-]?aliases|notify[_-]?upcoming[_-]?recurring|notify[_-]?runway[_-]?shortfall|runway[_-]?alerted[_-]?low[_-]?on|notify[_-]?price[_-]?changes/i';
 
 /**
  * Lines allowed to name a watched column, each with its reason. Each must
@@ -91,6 +109,10 @@ function retiredRecurringMentions(string $pattern): array
     foreach ($finder as $file) {
         $relative = str_replace(DIRECTORY_SEPARATOR, '/', substr($file->getPathname(), strlen(base_path()) + 1));
 
+        if (Str::startsWith($relative, RETIRED_RECURRING_GENERATED_DIRS)) {
+            continue;
+        }
+
         foreach (preg_split('/\R/', $file->getContents()) ?: [] as $index => $text) {
             if (preg_match($pattern, $text) === 1) {
                 $mentions[] = ['file' => $relative, 'number' => $index + 1, 'text' => trim($text)];
@@ -105,11 +127,13 @@ it('reads the application source it guards', function () {
     // Upstream's similarly named code (the Transactions page's panel, its flag,
     // its forecast_recurring_* tables): finding it proves the scan reads app/,
     // routes/ and resources/js, and that the watched names do not catch it.
+    // None of it may come from a generated directory.
     $found = collect(retiredRecurringMentions('/forecast_recurring_|ForecastRecurring|RecurringCharge|recurringCharges|recurring-charges/'));
 
     expect($found->pluck('file')->filter(fn (string $file): bool => str_starts_with($file, 'app/'))->isNotEmpty())->toBeTrue()
         ->and($found->pluck('file')->filter(fn (string $file): bool => str_starts_with($file, 'routes/'))->isNotEmpty())->toBeTrue()
         ->and($found->pluck('file')->filter(fn (string $file): bool => str_starts_with($file, 'resources/js/'))->isNotEmpty())->toBeTrue()
+        ->and($found->pluck('file')->filter(fn (string $file): bool => Str::startsWith($file, RETIRED_RECURRING_GENERATED_DIRS))->all())->toBe([])
         ->and($found->filter(fn (array $mention): bool => preg_match(RETIRED_RECURRING_NAMES, $mention['text']) === 1)->all())->toBe([]);
 });
 
