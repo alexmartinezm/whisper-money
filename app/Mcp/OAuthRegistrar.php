@@ -42,9 +42,10 @@ class OAuthRegistrar extends Registrar
      * The resource metadata route goes ahead of the package's catch-all, which
      * would otherwise answer for `/api/v1` too. The registration route goes
      * after the package's, which it replaces (same method and URI): the package
-     * offers no way to put a rate limit on its own.
+     * offers no way to put a rate limit on its own. Without `$registration`
+     * neither is registered, as in the package.
      */
-    public function oauthRoutes(string $oauthPrefix = 'oauth'): void
+    public function oauthRoutes(string $oauthPrefix = 'oauth', bool $registration = true): void
     {
         Route::get('/.well-known/oauth-protected-resource/api/v1/{path?}', static fn (?string $path = null) => response()->json([
             ...static::protectedResourceMetadata(rtrim("api/v1/{$path}", '/')),
@@ -53,10 +54,12 @@ class OAuthRegistrar extends Registrar
             ->where('path', '.*')
             ->name('mcp.oauth.protected-resource.api');
 
-        parent::oauthRoutes($oauthPrefix);
+        parent::oauthRoutes($oauthPrefix, $registration);
 
-        Route::post($oauthPrefix.'/register', RegisterController::class)
-            ->middleware('throttle:oauth-register')
-            ->name('mcp.oauth.register');
+        if ($registration) {
+            Route::post($oauthPrefix.'/register', RegisterController::class)
+                ->middleware('throttle:oauth-register')
+                ->name('mcp.oauth.register');
+        }
     }
 }

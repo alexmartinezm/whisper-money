@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\OAuthScope;
+use App\Http\Middleware\AnswerLegacyMcpErrorsWithOk;
 use App\Http\Middleware\EnsureMcpOAuthToken;
 use App\Mcp\Servers\WhisperMoneyServer;
 use Laravel\Mcp\Facades\Mcp;
@@ -36,12 +37,15 @@ use Laravel\Mcp\Facades\Mcp;
 | tool under either guard, so a lapsed subscription stops working without
 | revoking access.
 |
+| AnswerLegacyMcpErrorsWithOk goes last on both: a client that opens with
+| `initialize` gets a JSON-RPC error with HTTP 200, as before laravel/mcp 1.x.
+|
 */
 
 Mcp::oauthRoutes();
 
 Mcp::web('/mcp', WhisperMoneyServer::class)
-    ->middleware(['auth:sanctum', 'abilities:mcp:read', 'throttle:60,1']);
+    ->middleware(['auth:sanctum', 'abilities:mcp:read', 'throttle:60,1', AnswerLegacyMcpErrorsWithOk::class]);
 
 Mcp::web('/mcp/oauth', WhisperMoneyServer::class)
-    ->middleware(['auth:api', EnsureMcpOAuthToken::using(OAuthScope::Mcp->value), 'throttle:60,1']);
+    ->middleware(['auth:api', EnsureMcpOAuthToken::using(OAuthScope::Mcp->value), 'throttle:60,1', AnswerLegacyMcpErrorsWithOk::class]);

@@ -177,3 +177,102 @@ it('rejects the demo account, whose credentials are public and data is shared', 
         ->tool(ListSpaces::class)
         ->assertHasErrors();
 });
+
+/*
+| laravel/mcp 1.x changed three things a connected client would notice. These
+| pin what the endpoints keep doing for it (see config/mcp.php, McpTool and
+| AnswerLegacyMcpErrorsWithOk).
+*/
+
+it('lists every tool without a copy of its title under annotations', function () {
+    $user = User::factory()->create();
+    Feature::for($user)->activate(CustomDashboards::class);
+    Feature::for($user)->activate(Forecast::class);
+
+    $tools = collect(publishedMcpToolCatalogue($user));
+
+    expect($tools)->not->toBeEmpty()
+        ->and($tools->filter(fn (array $tool): bool => ! is_string($tool['title'] ?? null))->pluck('name')->all())->toBe([])
+        ->and($tools->filter(fn (array $tool): bool => array_key_exists('title', $tool['annotations']))->pluck('name')->all())->toBe([])
+        ->and($tools->filter(fn (array $tool): bool => array_diff(['readOnlyHint', 'destructiveHint', 'openWorldHint'], array_keys($tool['annotations'])) !== [])->pluck('name')->all())->toBe([]);
+});
+
+it('answers a request that names its origin, whichever it is', function (string $endpoint, string $origin) use ($rpc) {
+    $user = User::factory()->create();
+    $token = $endpoint === '/mcp' ? $user->createToken('mcp', ['mcp:read'])->plainTextToken : issueOAuthToken($user);
+    forgetSignedInUser();
+
+    withHeaders(['Authorization' => "Bearer {$token}", 'Origin' => $origin])
+        ->postJson($endpoint, $rpc)
+        ->assertOk()
+        ->assertJsonPath('result.tools.0.name', 'search_transactions');
+})->with(['/mcp', '/mcp/oauth'])->with([
+    'https://claude.ai',
+    'https://chatgpt.com',
+    'https://elsewhere.example',
+]);
+
+/**
+ * The header of a new user's read-only token for `/mcp`.
+ *
+ * @return array<string, string>
+ */
+function mcpReadBearer(): array
+{
+    return ['Authorization' => 'Bearer '.User::factory()->create()->createToken('mcp', ['mcp:read'])->plainTextToken];
+}
+
+describe('a JSON-RPC error', function () {
+    it('reaches a client that opened with initialize as HTTP 200', function (array $request, int $code) {
+        withHeaders(mcpReadBearer())
+            ->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, ...$request])
+            ->assertOk()
+            ->assertJsonPath('error.code', $code)
+            ->assertJsonMissingPath('result');
+    })->with([
+        'a method that does not exist' => [['method' => 'nope/nope'], -32601],
+        'a tool that does not exist' => [['method' => 'tools/call', 'params' => ['name' => 'nope', 'arguments' => (object) []]], -32602],
+        'a call without the tool name' => [['method' => 'tools/call', 'params' => ['arguments' => (object) []]], -32602],
+    ]);
+
+    it('reaches an OAuth connector as HTTP 200 too', function () {
+        $token = issueOAuthToken(User::factory()->create());
+        forgetSignedInUser();
+
+        withHeaders(['Authorization' => "Bearer {$token}"])
+            ->postJson('/mcp/oauth', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => 'nope', 'arguments' => (object) []]])
+            ->assertOk()
+            ->assertJsonPath('error.message', 'Tool [nope] not found.');
+    });
+
+    it('answers a body that is not JSON with HTTP 200', function () {
+        test()->call('POST', '/mcp', server: [
+            'HTTP_AUTHORIZATION' => mcpReadBearer()['Authorization'],
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_ACCEPT' => 'application/json',
+        ], content: '{"jsonrpc": "2.0", "id": 1, "method": ')
+            ->assertOk()
+            ->assertJsonPath('error.code', -32700);
+    });
+
+    it('keeps the status of its code for a request on the 2026-07-28 revision', function () {
+        $protocol = [
+            'io.modelcontextprotocol/protocolVersion' => '2026-07-28',
+            'io.modelcontextprotocol/clientCapabilities' => (object) [],
+        ];
+
+        withHeaders([...mcpReadBearer(), 'MCP-Protocol-Version' => '2026-07-28', 'Mcp-Method' => 'tools/call', 'Mcp-Name' => 'nope'])
+            ->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => 'nope', 'arguments' => (object) [], '_meta' => $protocol]])
+            ->assertStatus(400)
+            ->assertJsonPath('error.message', 'Tool [nope] not found.');
+    });
+
+    it('leaves alone what the middleware around the transport refuse', function () {
+        // Not the transport's answer: the package refuses the header before
+        // the request reaches it, and that keeps its status.
+        withHeaders([...mcpReadBearer(), 'MCP-Protocol-Version' => 'not-a-version'])
+            ->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])
+            ->assertStatus(400)
+            ->assertJsonPath('error.code', -32022);
+    });
+});
