@@ -715,6 +715,29 @@ it('can update loan detail via loan detail controller', function () {
     ]);
 });
 
+it('goes back to the loan after updating its detail from a request with no previous page', function () {
+    actingAs($this->user);
+
+    $account = Account::factory()->loan()->create([
+        'user_id' => $this->user->id,
+        'bank_id' => $this->bank->id,
+    ]);
+
+    LoanDetail::factory()->create([
+        'account_id' => $account->id,
+        'loan_term_months' => 360,
+    ]);
+
+    $this->patch(route('accounts.loan-detail.update', $account), [
+        'loan_term_months' => 300,
+    ])->assertRedirect(route('accounts.show', $account));
+
+    assertDatabaseHas('loan_details', [
+        'account_id' => $account->id,
+        'loan_term_months' => 300,
+    ]);
+});
+
 it('can update loan detail to a 100% interest rate via loan detail controller', function () {
     actingAs($this->user);
 
