@@ -3367,5 +3367,10 @@
     "The account, the property and its mortgage, in one place.": "Le compte, le bien et son prêt immobilier, au même endroit.",
     "The account and its loan terms, in one place.": "Le compte et les conditions du prêt, au même endroit.",
     "Loading last market value...": "Chargement de la dernière valeur marchande...",
-    "Set the market value of this property on a specific date.": "Fixe la valeur marchande de cette propriété à une date précise."
+    "Set the market value of this property on a specific date.": "Fixe la valeur marchande de cette propriété à une date précise.",
+    "Mortgage": "Prêt immobilier",
+    "My share of this account (%)": "Ma part de ce compte (%)",
+    "For accounts you share with someone else. Income and expenses only count towards your figures by this percentage. Changing it also rewrites what this account has already spent in your budgets, past periods included.": "Pour les comptes que vous partagez avec quelqu’un d’autre. Les revenus et les dépenses ne comptent dans vos chiffres qu’à hauteur de ce pourcentage. Le modifier réécrit aussi ce que ce compte a déjà dépensé dans vos budgets, périodes passées comprises.",
+    "Apply it to the balance too, so only my share counts towards net worth": "L’appliquer aussi au solde, pour que seule ma part compte dans le patrimoine net",
+    "Enter the full amount held in the account. You own :percentage% of it, and that is the share shown everywhere else.": "Saisissez le montant total détenu sur le compte. Vous en possédez :percentage %, et c’est cette part qui s’affiche partout ailleurs."
 }
