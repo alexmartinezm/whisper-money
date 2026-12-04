@@ -22,8 +22,7 @@ const { entries, fromEntries, hasOwn, keys } = Object;
  * only the props the validator lists, read and copied at runtime.
  *
  * Every component is handed out sealed (runtime/seal-component.ts): a widget
- * renders it as a tag, and the type an element of it carries is not a
- * function the widget can call. An icon reads only the icon props.
+ * renders it as a tag, and only as a tag. An icon reads only the icon props.
  *
  * The SDK is passed in: it is built in T8 on top of this.
  */

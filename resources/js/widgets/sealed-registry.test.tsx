@@ -52,8 +52,8 @@ function widgetElement(type: unknown, props: object = {}): object {
     return (registry['react/jsx-runtime'].jsx as Jsx)(type, props);
 }
 
-describe('the components the registry hands out', () => {
-    it('are frozen types a widget renders and cannot call, with nothing to list', () => {
+describe('registry components render only as tags', () => {
+    it('are frozen types with nothing to list', () => {
         const all = components();
 
         expect(all.length).toBeGreaterThan(7000);
@@ -81,7 +81,7 @@ describe('the components the registry hands out', () => {
         expect(icons.Wallet).toBe(icons.LucideWallet);
     });
 
-    it('freeze what an icon draws through, which the app shares', () => {
+    it('keep the icon parts the app shares frozen', () => {
         const drawn = (
             appIcons.Wallet as unknown as {
                 render: (
@@ -150,7 +150,7 @@ describe('the components the registry hands out', () => {
         expect(markup).not.toMatch(/href|data-extra|circle|red|style/);
     });
 
-    it('hand a module that names an icon type’s render only the icon itself', async () => {
+    it('draw only the icon, whatever props reach it', async () => {
         const Widget = await loadWidgetModule(
             'import{Wallet as e}from"lucide-react";import{jsx as t}from"react/jsx-runtime";export default function W(){return t(e,{}).type.render({icon:{node:[["foreignObject",{key:"a"}]]},iconNode:[["a",{key:"b",href:"#x"}]]},null)}',
         );
@@ -167,7 +167,7 @@ describe('the components the registry hands out', () => {
         expect(html).not.toMatch(/foreignObject|href/);
     });
 
-    it('keep the icons of the page as they are when a module writes what an icon draws through', async () => {
+    it('leave the icons of the page as they are', async () => {
         const Widget = await loadWidgetModule(
             'import{Wallet as e}from"lucide-react";import{jsx as t}from"react/jsx-runtime";export default function W(){let kept="kept";try{const i=t(e,{}).type.render({},null).type.render({},null).type;i.render=()=>null}catch{kept="refused"}return t("span",{children:kept})}',
         );
@@ -187,7 +187,7 @@ describe('the components the registry hands out', () => {
         );
     });
 
-    it('cannot be called by a module that reads an element’s type', async () => {
+    it('render only as tags', async () => {
         const Widget = await loadWidgetModule(
             'import{CardTitle as c}from"@whisper-money/widget-sdk";import{jsx as t}from"react/jsx-runtime";export default function W(){let kept="drawn";try{t(c,{}).type({})}catch{kept="refused"}return t("span",{children:kept})}',
         );
@@ -199,7 +199,7 @@ describe('the components the registry hands out', () => {
 });
 
 describe('sealComponent', () => {
-    it('draws the component with the props it reads, and keeps its setters out', () => {
+    it('draws the component with the props it reads, under a fixed name', () => {
         function Shown({ label }: { label?: unknown }) {
             return <b>{String(label)}</b>;
         }

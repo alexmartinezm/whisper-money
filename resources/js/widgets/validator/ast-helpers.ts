@@ -141,9 +141,8 @@ export function isNamedDeclaration(node: ts.Node): node is ts.NamedDeclaration {
 
 /**
  * The kinds of node the compiler erases whole: types, and nothing that holds
- * an expression. A closed list rather than `ts.isTypeNode`, which also answers
- * true for a node that keeps an expression, so a kind a newer TypeScript adds
- * is walked like code until it is listed here.
+ * an expression. A closed list, so a kind a newer TypeScript adds is walked
+ * like code until it is listed here.
  */
 export const ERASABLE_TYPE_KINDS: ReadonlySet<ts.SyntaxKind> = new Set([
     ts.SyntaxKind.AnyKeyword,

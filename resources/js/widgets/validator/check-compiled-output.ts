@@ -84,10 +84,9 @@ export function checkCompiledOutput(js: string): CompiledOutputProblem[] {
 }
 
 /**
- * Whether the parser read the module without an error. What it cannot read it
- * may have read as something else, so the checks below would not see it.
- * `parseDiagnostics` is the parser's own list; when a TypeScript version no
- * longer has it, nothing is taken as readable.
+ * Whether the parser read the module without an error: only a module read
+ * whole is checked. `parseDiagnostics` is the parser's own list; when a
+ * TypeScript version no longer has it, nothing is taken as readable.
  */
 function parsesCleanly(sourceFile: ts.SourceFile): boolean {
     const diagnostics = (

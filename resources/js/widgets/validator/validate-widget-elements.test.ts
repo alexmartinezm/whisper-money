@@ -67,7 +67,7 @@ describe('validateWidget: an element is used, never inspected', () => {
         expect(GET_FORBIDDEN_KEYS.has('render')).toBe(true);
     });
 
-    it('finds no API field named like what an element hides', () => {
+    it('finds no API field named render', () => {
         for (const [resource, keys] of apiResourceKeys()) {
             expect(keys, resource).not.toContain('render');
         }

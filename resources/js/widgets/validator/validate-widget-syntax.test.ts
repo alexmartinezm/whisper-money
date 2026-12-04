@@ -61,25 +61,28 @@ describe('validateWidget: only what is purely a type is skipped', () => {
     });
 
     it.each([
-        ['a bare global', widget('const f = fetch<unknown>;')],
-        ['the page', widget('const d = document<unknown>;')],
-        ['the global object', widget('const g = globalThis<unknown>;')],
+        ['a name', widget('const f = fetch<unknown>;')],
+        ['another name', widget('const d = document<unknown>;')],
+        ['a third name', widget('const g = globalThis<unknown>;')],
         [
-            'a forbidden member chain',
+            'a member chain',
             widget('const c = ({}).constructor.constructor<unknown>;'),
         ],
         ['a parenthesised name', widget('const f = (fetch)<unknown>;')],
         [
-            'a shared global',
+            'a name it then writes to',
             widget('const a = Array<unknown>; a.isArray = Array.isArray;'),
         ],
         [
             'a local name',
             widget('const f = (x: number) => x; const g = f<number>;'),
         ],
-    ])('refuses type arguments on %s', (_name, source) => {
-        expect(codes(source)).toContain('syntax');
-    });
+    ])(
+        'type arguments belong on a call or a JSX tag: refuses them on %s',
+        (_name, source) => {
+            expect(codes(source)).toContain('syntax');
+        },
+    );
 
     it.each([
         [
@@ -123,12 +126,15 @@ describe('validateWidget: only what is purely a type is skipped', () => {
                 '<div><Wallet className="h-4 w-4" size={16} strokeWidth={2} title="t" aria-label="a" /><BarChart data={data}><Bar dataKey="total" /></BarChart></div>',
             ),
         ],
-    ])('keeps %s valid', (_name, source) => {
-        expect(validateWidget(source)).toEqual([]);
-    });
+    ])(
+        'type arguments belong on a call or a JSX tag: keeps %s valid',
+        (_name, source) => {
+            expect(validateWidget(source)).toEqual([]);
+        },
+    );
 });
 
-describe('validateWidget: a function declaration sits at the top or in a block', () => {
+describe('validateWidget: a function declaration lives at the top level or inside braces', () => {
     it.each([
         [
             'the body of an if',
@@ -148,7 +154,7 @@ describe('validateWidget: a function declaration sits at the top or in a block',
             topLevel('l: function fetch() {}\nconst f = fetch;'),
         ],
         ['a loop body', widget('while (0) function g() {}')],
-    ])('refuses one declared as %s', (_name, source) => {
+    ])('refuses one written as %s', (_name, source) => {
         expect(codes(source)).toContain('syntax');
     });
 
