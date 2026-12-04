@@ -135,4 +135,14 @@ describe('checkCompiledOutput', () => {
     ])('keeps %s', (_name, js) => {
         expect(checkCompiledOutput(js)).toEqual([]);
     });
+
+    it.each([
+        [
+            'an import form it cannot read',
+            'import source r from"x";function W(){return null}export{W as default};',
+        ],
+        ['an unclosed block', 'function W(){return null export{W as default};'],
+    ])('reads the whole module or refuses it: %s', (_name, js) => {
+        expect(codes(js)).toEqual(['output-syntax']);
+    });
 });

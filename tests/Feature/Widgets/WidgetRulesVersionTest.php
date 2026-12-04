@@ -83,7 +83,7 @@ function widgetRuleImports(string $path): array
 }
 
 /** sha256 of the rule sources, as widgetRuleSourcesHash() computes it. */
-const WIDGET_RULE_SOURCES_HASH = '4046a326e2128f2568237b2880b69a78396e6308dd4789f7415c0225b9114b6b';
+const WIDGET_RULE_SOURCES_HASH = '772e8c8a6a17e8d4a6042e25ba5f7ec417882de6544415a71c419a52006f7e51';
 
 function widgetRuleSourcesHash(): string
 {
