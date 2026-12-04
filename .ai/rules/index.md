@@ -14,6 +14,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | ** | .ai/rules/general.md |
 | app/Jobs/** | .ai/rules/jobs.md |
 | resources/js/{**/forecast/**,components/*/forecast-*.tsx,hooks/use-forecast-*.ts,types/forecast*.ts} | .ai/rules/js-forecast.md |
+| {routes/settings.php,app/Http/Controllers/Settings/AccountController.php,app/Http/Controllers/AccountController.php,resources/js/pages/Accounts/**,resources/js/components/accounts/**,resources/js/lib/readable-account-name.ts} | .ai/rules/js-lib.md |
 | resources/js/** | .ai/rules/js.md |
 | app/{Rules/AssignableLabel.php,Services/Labels/**} | .ai/rules/labels.md |
 | resources/js/lib/{sentry,failed-navigation-toast,unattended-requests,leave-page}.ts | .ai/rules/lib.md |
