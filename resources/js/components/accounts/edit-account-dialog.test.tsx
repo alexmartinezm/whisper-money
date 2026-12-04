@@ -682,6 +682,44 @@ describe('EditAccountDialog with a name encrypted on the device', () => {
             expect(router.patch).not.toHaveBeenCalled();
         });
 
+        it('starts from the plain name again when reopened, decrypting it as no change', async () => {
+            const account = encrypted(makeProperty());
+            const onOpenChange = vi.fn();
+            const dialog = (open: boolean) => (
+                <EditAccountDialog
+                    account={account}
+                    open={open}
+                    onOpenChange={onOpenChange}
+                    deleteRedirectTo="/accounts"
+                />
+            );
+            const { rerender } = render(dialog(true));
+            await waitFor(() =>
+                expect(accountForm()).toHaveAttribute(
+                    'data-display-name',
+                    'Flat',
+                ),
+            );
+
+            rerender(dialog(false));
+            await waitFor(() => expect(accountForm()).toBeNull());
+            rerender(dialog(true));
+
+            await waitFor(() => expect(decrypt).toHaveBeenCalledTimes(2));
+            await waitFor(() =>
+                expect(accountForm()).toHaveAttribute(
+                    'data-display-name',
+                    'Flat',
+                ),
+            );
+            expect(screen.getByText('Edit Flat')).toBeInTheDocument();
+            expect(screen.queryByText('Unsaved changes')).toBeNull();
+            expectNoCiphertextOnScreen();
+
+            await save(onOpenChange);
+            expect(router.patch).not.toHaveBeenCalled();
+        });
+
         it.each([
             ['a property', () => encrypted(makeProperty())],
             ['an account with no tabs', () => encrypted(makeAccount())],
@@ -791,6 +829,43 @@ describe('EditAccountDialog with a name encrypted on the device', () => {
                 ),
             );
             expect(screen.queryByText('Unsaved changes')).toBeNull();
+        });
+
+        it('keeps what was typed on another tab when the name arrives, and saves only that tab', async () => {
+            const { onOpenChange } = renderDialog(
+                encrypted(makeProperty()),
+                'property',
+            );
+            fireEvent.change(screen.getByLabelText('Address'), {
+                target: { value: 'Elm St 2' },
+            });
+
+            finishDecrypting('Flat');
+            await waitFor(() =>
+                expect(screen.getByText('Edit Flat')).toBeInTheDocument(),
+            );
+
+            expect(screen.getByLabelText('Address')).toHaveValue('Elm St 2');
+            expect(
+                within(screen.getByRole('tab', { name: /Property/ })).getByText(
+                    'Unsaved changes',
+                ),
+            ).toBeInTheDocument();
+            expect(
+                within(
+                    screen.getByRole('tab', { name: /Account/ }),
+                ).queryByText('Unsaved changes'),
+            ).toBeNull();
+
+            await save(onOpenChange);
+
+            expect(patchedUrls()).toEqual([
+                '/accounts/account-1/real-estate-detail',
+            ]);
+            expect(
+                patchedData('/accounts/account-1/real-estate-detail'),
+            ).toMatchObject({ address: 'Elm St 2' });
+            expectNothingSentAboutTheName();
         });
 
         it('cannot save an account with no tabs yet', () => {
