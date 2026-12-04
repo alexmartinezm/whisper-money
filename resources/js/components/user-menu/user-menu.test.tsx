@@ -1,4 +1,8 @@
 import { NavUser } from '@/components/nav-user';
+import {
+    installBackClosesOverlays,
+    resetBackClosesForTests,
+} from '@/hooks/use-back-closes';
 import { type User } from '@/types';
 import {
     act,
@@ -9,7 +13,7 @@ import {
     within,
 } from '@testing-library/react';
 import { type ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { page, mobile, togglePrivacyMode, clearKey } = vi.hoisted(() => ({
     page: { props: {} as Record<string, unknown> },
@@ -215,10 +219,10 @@ describe('user menu (desktop)', () => {
 
         expect(within(menu).getByText('Organize')).toBeInTheDocument();
         expect(menuItemLabels(menu)).toEqual([
-            'Categories',
-            'Labels',
-            'Automation rules',
+            'Categories, labels & rules',
             'Month in review',
+            'Profile',
+            'Plan and billing',
             'Privacy mode',
             'Settings',
             'AppearanceSystem',
@@ -226,8 +230,14 @@ describe('user menu (desktop)', () => {
             'Log out',
         ]);
         expect(
-            within(menu).getByRole('menuitem', { name: /categories/i }),
+            within(menu).getByRole('menuitem', {
+                name: /categories, labels & rules/i,
+            }),
         ).toHaveAttribute('href', '/settings/categories');
+        expect(
+            within(menu).queryByRole('menuitem', { name: /manage accounts/i }),
+        ).toBeNull();
+        // The fork's on-demand page, not upstream's list (sync adaptation).
         expect(
             within(menu).getByRole('menuitem', { name: /month in review/i }),
         ).toHaveAttribute('href', '/monthly-summary');
@@ -240,7 +250,7 @@ describe('user menu (desktop)', () => {
 
         fireEvent.click(
             within(openDropdown()).getByRole('menuitem', {
-                name: /categories/i,
+                name: /categories, labels & rules/i,
             }),
         );
 
@@ -263,28 +273,25 @@ describe('user menu (desktop)', () => {
         expect(screen.getByRole('menu')).toBeInTheDocument();
     });
 
-    it('opens the settings submenu grouped by data, account and integrations', () => {
+    it('keeps only preferences in the settings submenu', () => {
         setPage({ hasProPlan: true });
         render(<NavUser />);
         openDropdown();
 
         const settings = openSubmenu(/^settings$/i);
 
-        for (const title of ['Data', 'Account', 'Integrations']) {
+        for (const title of ['Preferences', 'Integrations']) {
             expect(within(settings).getByText(title)).toBeInTheDocument();
         }
         expect(menuItemLabels(settings)).toEqual([
-            'Bank accounts',
-            'Connections',
-            'Profile',
             'Notifications',
-            'Plan and billing',
+            'Connections',
             'AI Connector (MCP)',
             'API',
         ]);
         expect(
-            within(settings).getByRole('menuitem', { name: /bank accounts/i }),
-        ).toHaveAttribute('href', '/settings/accounts');
+            within(settings).getByRole('menuitem', { name: /connections/i }),
+        ).toHaveAttribute('href', '/settings/connections');
     });
 
     it('grows a submenu out of its row and only fades it under reduced motion', () => {
@@ -335,13 +342,15 @@ describe('user menu (desktop)', () => {
         render(<NavUser />);
         openDropdown();
 
+        expect(screen.queryByRole('menuitem', { name: 'Profile' })).toBeNull();
+        expect(
+            screen.queryByRole('menuitem', { name: /plan and billing/i }),
+        ).toBeNull();
+        expect(screen.queryByText('Account')).toBeNull();
+
         const settings = openSubmenu(/^settings$/i);
 
-        expect(menuItemLabels(settings)).toEqual([
-            'Bank accounts',
-            'Connections',
-        ]);
-        expect(within(settings).queryByText('Account')).toBeNull();
+        expect(menuItemLabels(settings)).toEqual(['Connections']);
     });
 
     it('picks the theme and the chart colors as radio items', () => {
@@ -485,7 +494,15 @@ describe('user menu (phone)', () => {
         return screen.getByTestId('user-menu-sheet');
     }
 
-    it('opens a bottom sheet whose Organize tiles start with Accounts', () => {
+    function groupLinks(sheet: HTMLElement, title: string): string[] {
+        return [
+            ...within(sheet)
+                .getByText(title)
+                .parentElement!.querySelectorAll('a'),
+        ].map((row) => row.getAttribute('href') ?? '');
+    }
+
+    it('opens a bottom sheet with Money, Organize and Account groups', () => {
         setPage({ hasProPlan: true });
         mobile.value = true;
         render(<NavUser />);
@@ -493,66 +510,69 @@ describe('user menu (phone)', () => {
         const sheet = openSheet();
 
         expect(screen.queryByRole('menu')).toBeNull();
-        const tiles = within(sheet)
-            .getByText('Organize')
-            .parentElement!.querySelectorAll('a');
-        expect([...tiles].map((tile) => tile.textContent)).toEqual([
-            'Accounts',
-            'Categories',
-            'Labels',
-            'Rules',
+        expect(groupLinks(sheet, 'Money')).toEqual(['/budgets']);
+        expect(
+            within(sheet).getByText('Spending limits and savings goals'),
+        ).toBeInTheDocument();
+        expect(groupLinks(sheet, 'Organize')).toEqual([
+            '/settings/categories',
+            '/monthly-summary',
         ]);
-        expect(tiles[0]).toHaveAttribute('href', '/accounts');
+        expect(groupLinks(sheet, 'Account')).toEqual([
+            '/settings/account',
+            '/settings/billing',
+        ]);
         expect(
             within(sheet).getByRole('switch', { name: /privacy mode/i }),
         ).toHaveAttribute('aria-checked', 'false');
         expect(within(sheet).queryByText('Admin')).toBeNull();
     });
 
+    it('adds Accounts after Budgets once Forecast takes its tab', () => {
+        setPage({ forecast: true });
+        mobile.value = true;
+        render(<NavUser />);
+
+        expect(groupLinks(openSheet(), 'Money')).toEqual([
+            '/budgets',
+            '/accounts',
+        ]);
+    });
+
     /*
-     * With both flags the mobile bar gives Recurring's place to Forecast, so
-     * the sheet lists it after the Organize rows; otherwise the bar keeps it,
-     * or the page is off (sync adaptation).
+     * The fork's Recurring never takes a tab of the bar, so More lists it,
+     * last in Money, whenever its flag is on (sync adaptation).
      */
     it.each([
-        { forecast: false, recurringTransactions: false, listed: false },
-        { forecast: false, recurringTransactions: true, listed: false },
-        { forecast: true, recurringTransactions: false, listed: false },
-        { forecast: true, recurringTransactions: true, listed: true },
+        { forecast: false, recurringTransactions: false, money: ['/budgets'] },
+        {
+            forecast: false,
+            recurringTransactions: true,
+            money: ['/budgets', '/recurring'],
+        },
+        {
+            forecast: true,
+            recurringTransactions: false,
+            money: ['/budgets', '/accounts'],
+        },
+        {
+            forecast: true,
+            recurringTransactions: true,
+            money: ['/budgets', '/accounts', '/recurring'],
+        },
     ])(
-        'lists Recurring in the sheet only with both flags: %o',
-        ({ forecast, recurringTransactions, listed }) => {
+        'lists Recurring in More whenever its flag is on: %o',
+        ({ forecast, recurringTransactions, money }) => {
             setPage({ forecast, recurringTransactions });
             mobile.value = true;
             render(<NavUser />);
 
             const sheet = openSheet();
-            const recurring = within(sheet).queryByRole('link', {
-                name: 'Recurring',
-            });
 
-            if (!listed) {
-                expect(recurring).toBeNull();
-
-                return;
-            }
-
-            expect(recurring).toHaveAttribute('href', '/recurring');
-            // After the Organize rows, so the tiles do not move.
-            const rows = [...recurring!.parentElement!.querySelectorAll('a')];
-            expect(rows.map((row) => row.textContent)).toEqual([
-                'Month in review',
-                'Recurring',
-            ]);
-            const tiles = within(sheet)
-                .getByText('Organize')
-                .parentElement!.querySelectorAll('a');
-            expect([...tiles].map((tile) => tile.textContent)).toEqual([
-                'Accounts',
-                'Categories',
-                'Labels',
-                'Rules',
-            ]);
+            expect(groupLinks(sheet, 'Money')).toEqual(money);
+            expect(
+                within(sheet).queryAllByRole('link', { name: 'Recurring' }),
+            ).toHaveLength(recurringTransactions ? 1 : 0);
         },
     );
 
@@ -574,8 +594,8 @@ describe('user menu (phone)', () => {
             ),
         );
         expect(
-            within(sheet).getByRole('link', { name: /bank accounts/i }),
-        ).toHaveAttribute('href', '/settings/accounts');
+            within(sheet).getByRole('link', { name: /connections/i }),
+        ).toHaveAttribute('href', '/settings/connections');
         await waitFor(() =>
             expect(within(sheet).queryByText('Organize')).toBeNull(),
         );
@@ -706,5 +726,107 @@ describe('user menu (phone)', () => {
         expect(
             within(theme).getByRole('radio', { name: 'Light' }),
         ).toHaveAttribute('aria-checked', 'true');
+    });
+});
+
+describe('user menu sheet and the browser back', () => {
+    /** Stands in for Inertia's popstate handler, which remounts the page. */
+    const pageListener = vi.fn();
+
+    beforeEach(() => {
+        // The sheets the tests above left behind popped their entries.
+        resetBackClosesForTests();
+        // As app.tsx does: before the page's (Inertia's) listener.
+        installBackClosesOverlays();
+        window.history.replaceState({ page: 'dashboard' }, '', '/dashboard');
+        window.addEventListener('popstate', pageListener);
+        setPage();
+        mobile.value = true;
+    });
+
+    afterEach(() => {
+        window.removeEventListener('popstate', pageListener);
+        pageListener.mockClear();
+        resetBackClosesForTests();
+        vi.restoreAllMocks();
+    });
+
+    function openSheet() {
+        fireEvent.click(screen.getByRole('button', { name: /test user/i }));
+
+        return screen.getByTestId('user-menu-sheet');
+    }
+
+    /** vaul keeps the content mounted in jsdom: read the trigger instead. */
+    function sheetIsOpen(): boolean {
+        return (
+            screen
+                .getByRole('button', { name: /test user/i, hidden: true })
+                .getAttribute('aria-expanded') === 'true'
+        );
+    }
+
+    it('closes the sheet on back and stays on the page', async () => {
+        render(<NavUser />);
+        openSheet();
+
+        act(() => window.history.back());
+
+        await waitFor(() => expect(sheetIsOpen()).toBe(false));
+        expect(pageListener).not.toHaveBeenCalled();
+    });
+
+    it('returns from a level to the root, then closes the sheet', async () => {
+        render(<NavUser />);
+        const sheet = openSheet();
+        fireEvent.click(
+            within(sheet).getByRole('button', { name: /^settings/i }),
+        );
+
+        act(() => window.history.back());
+
+        await waitFor(() =>
+            expect(
+                within(sheet).getByRole('button', { name: /^settings/i }),
+            ).toBeInTheDocument(),
+        );
+        expect(sheetIsOpen()).toBe(true);
+
+        act(() => window.history.back());
+
+        await waitFor(() => expect(sheetIsOpen()).toBe(false));
+        expect(pageListener).not.toHaveBeenCalled();
+    });
+
+    it('pops the entries of a level and the sheet in one go when an entry is picked', async () => {
+        const go = vi.spyOn(window.history, 'go');
+        render(<NavUser />);
+        const sheet = openSheet();
+        fireEvent.click(
+            within(sheet).getByRole('button', { name: /^settings/i }),
+        );
+        fireEvent.click(
+            within(sheet).getByRole('link', { name: /connections/i }),
+        );
+
+        await waitFor(() => expect(go).toHaveBeenCalledWith(-2));
+        expect(go).toHaveBeenCalledOnce();
+    });
+
+    it('takes its entry out from under a visit that moved on before the sheet closed', () => {
+        const go = vi.spyOn(window.history, 'go');
+        render(<NavUser />);
+        const sheet = openSheet();
+        const budgets = within(sheet).getByRole('link', { name: /^planning/i });
+
+        act(() => {
+            // Inertia's visit has already pushed the new page.
+            window.history.pushState({ page: 'budgets' }, '', '/budgets');
+            fireEvent.click(budgets);
+        });
+
+        expect(go).toHaveBeenCalledOnce();
+        expect(go).toHaveBeenCalledWith(-2);
+        expect(window.location.pathname).toBe('/budgets');
     });
 });

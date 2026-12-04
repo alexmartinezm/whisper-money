@@ -3,6 +3,10 @@ import {
     reorder,
 } from '@/actions/App/Http/Controllers/AccountController';
 import { AccountListCard } from '@/components/accounts/account-list-card';
+import {
+    type ArchivedAccount,
+    ArchivedAccountsSection,
+} from '@/components/accounts/archived-accounts-section';
 import { CreateAccountDialog } from '@/components/accounts/create-account-dialog';
 import { PageHeader } from '@/components/page-header';
 import { SortableGrid } from '@/components/sortable-grid';
@@ -43,6 +47,8 @@ interface AccountMetrics {
 
 interface Props {
     accounts: Account[];
+    /** Kept out of the list above, its order and its totals. */
+    archivedAccounts: ArchivedAccount[];
     accountMetrics?: Record<string, AccountMetrics>;
     /** Deferred: what is in use of each credit card, by account id. */
     creditCardUsage?: Record<string, CreditCardUsage>;
@@ -50,6 +56,7 @@ interface Props {
 
 export default function AccountsIndex({
     accounts,
+    archivedAccounts,
     accountMetrics,
     creditCardUsage,
 }: Props) {
@@ -237,12 +244,12 @@ export default function AccountsIndex({
                 {accounts.length === 0 && !isLoading && (
                     <EmptyState size="inline" className="h-[300px]">
                         <EmptyStateDescription>
-                            {__(
-                                'No accounts found. Add your first account in Settings.',
-                            )}
+                            {__('No accounts found.')}
                         </EmptyStateDescription>
                     </EmptyState>
                 )}
+
+                <ArchivedAccountsSection accounts={archivedAccounts} />
             </div>
         </AppSidebarLayout>
     );

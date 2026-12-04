@@ -27,6 +27,7 @@ import {
     type UserMenuChoiceSet,
     type UserMenuEntry,
     type UserMenuGroup,
+    nonEmpty,
     useUserMenuModel,
 } from './use-user-menu-model';
 import { UserMenuEntryElement, UserMenuEntryMeta } from './user-menu-entry';
@@ -213,14 +214,9 @@ export function UserMenuDropdownContent({
             </DropdownMenuLabel>
 
             <DropdownMenuSeparator />
+            {/* Money is the sidebar's own: only the phone's sheet repeats it. */}
             <Groups
-                groups={[
-                    {
-                        id: 'organize',
-                        title: __('Organize'),
-                        entries: menu.organize,
-                    },
-                ]}
+                groups={nonEmpty([menu.organize, menu.account])}
                 cleanup={cleanup}
             />
 

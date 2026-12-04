@@ -235,7 +235,7 @@ export function StepAccounts({
                     </span>
                     <span>
                         {__(
-                            'An account looks inactive when it ends at a zero balance or has had no movements for over a year. Archived accounts keep their history, and you can bring them back any time from the Bank accounts settings.',
+                            'An account looks inactive when it ends at a zero balance or has had no movements for over a year. Archived accounts keep their history, and you can bring them back any time from the bottom of the Accounts page.',
                         )}
                     </span>
                 </Notice>

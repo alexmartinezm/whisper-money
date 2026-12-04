@@ -50,6 +50,22 @@ class AccountController extends Controller
 
         return Inertia::render('Accounts/Index', [
             'accounts' => $accounts,
+            // Listed apart, below the live ones, so they can be brought back;
+            // they stay out of the list, the order, the metrics and the totals.
+            'archivedAccounts' => Account::query()
+                ->where('user_id', $user->id)
+                ->archived()
+                ->with('bank')
+                ->orderByDesc('archived_at')
+                ->orderBy('name')
+                ->get()
+                // A name still encrypted on the owner's device goes out empty,
+                // never as ciphertext; name_iv and encrypted are what
+                // AccountName reads (sync adaptation).
+                ->map(fn (Account $account): array => [
+                    ...$account->only(['id', 'name_iv', 'encrypted', 'type', 'currency_code', 'archived_at', 'bank']),
+                    'name' => $account->readableName(),
+                ]),
             'accountMetrics' => Inertia::defer(fn () => $this->accountMetricsService->getAccountMetrics($user->currency_code, $accounts, $user->localToday())),
             // A credit card shows what is in use of it instead of a balance.
             'creditCardUsage' => Inertia::defer(fn () => $this->creditCardStatementService->usageByAccount($accounts, $user)),
@@ -129,12 +145,13 @@ class AccountController extends Controller
                 $data['real_estate_detail']['current_market_value'] = $this->latestBalance($account->id, $today);
             }
 
-            // Provide available loan accounts for linking
+            // Provide available loan accounts for linking, with their terms so
+            // the edit dialog shows a loan's as soon as it is picked.
             $data['available_loan_accounts'] = $request->user()
                 ->accounts()
                 ->notArchived()
                 ->where('type', AccountType::Loan->value)
-                ->with('bank')
+                ->with(['bank', 'loanDetail'])
                 ->get();
         }
 

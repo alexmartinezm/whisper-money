@@ -80,12 +80,13 @@ vi.mock('@/components/accounts/balances-modal', () => ({
     },
 }));
 
-vi.mock('@/components/accounts/edit-account-dialog', () => ({
-    EditAccountDialog: () => null,
-}));
+const editAccountDialog = vi.fn();
 
-vi.mock('@/components/accounts/edit-loan-detail-dialog', () => ({
-    EditLoanDetailDialog: () => null,
+vi.mock('@/components/accounts/edit-account-dialog', () => ({
+    EditAccountDialog: (props: Record<string, unknown>) => {
+        editAccountDialog(props);
+        return null;
+    },
 }));
 
 const importBalancesDrawer = vi.fn();
@@ -358,12 +359,15 @@ describe('AccountShow', () => {
         );
     });
 
-    it('opens the import balances drawer for connected accounts', () => {
+    it('opens the import balances drawer for connected accounts', async () => {
         renderPage(connectedAccount);
 
-        fireEvent.click(
-            screen.getByRole('button', { name: 'Import balances' }),
-        );
+        expect(
+            screen.queryByRole('button', { name: 'Import balances' }),
+        ).not.toBeInTheDocument();
+
+        const menu = await openMoreOptionsMenu();
+        fireEvent.click(within(menu).getByText('Import balances'));
 
         expect(importBalancesDrawer).toHaveBeenLastCalledWith(
             expect.objectContaining({ open: true, accountId: 'account-1' }),
@@ -381,30 +385,330 @@ describe('AccountShow', () => {
         );
     });
 
-    it('names the balance actions after what the account holds', () => {
-        renderPage({ ...connectedAccount, type: 'loan' });
+    describe('a loan', () => {
+        const loan = { ...connectedAccount, type: 'loan' as const };
 
-        expect(
-            screen.getByRole('button', { name: 'Update owed amount' }),
-        ).toBeInTheDocument();
-        expect(
-            screen.getByRole('button', { name: 'Import owed amounts' }),
-        ).toBeInTheDocument();
-    });
+        // "Update owed amount" next to "Import owed amounts" pushed "More
+        // options" off a phone's screen: one button stays, the rest moves into
+        // the menu.
+        it('updates the owed amount from the one button next to the menu', () => {
+            renderPage(loan);
 
-    it('offers both sets of balance actions on a connected property with a loan', () => {
-        renderPage({
-            ...connectedAccount,
-            type: 'real_estate',
-            linked_loan_account: { ...baseAccount, id: 'loan-1', type: 'loan' },
+            expect(
+                screen.queryByRole('button', { name: 'Import owed amounts' }),
+            ).not.toBeInTheDocument();
+
+            const updateButton = screen.getByRole('button', {
+                name: 'Update owed amount',
+            });
+            expect(updateButton.parentElement).toHaveClass(
+                'w-full',
+                'sm:w-auto',
+            );
+
+            fireEvent.click(updateButton);
+            expect(updateBalanceDialog).toHaveBeenLastCalledWith(
+                expect.objectContaining({ open: true, account: loan }),
+            );
         });
 
-        expect(
-            screen.getByRole('button', { name: 'Update market value' }),
-        ).toBeInTheDocument();
-        expect(
-            screen.getByRole('button', { name: 'Update owed amount' }),
-        ).toBeInTheDocument();
+        it('keeps the owed amount history and the account actions in the menu', async () => {
+            renderPage(loan);
+
+            const menu = await openMoreOptionsMenu();
+            expect(
+                within(menu).getByText('See owed amounts'),
+            ).toBeInTheDocument();
+            expect(within(menu).getByText('Edit…')).toBeInTheDocument();
+            expect(
+                within(menu).getByText('Archive account'),
+            ).toBeInTheDocument();
+
+            fireEvent.click(within(menu).getByText('Import owed amounts'));
+            expect(importBalancesDrawer).toHaveBeenLastCalledWith(
+                expect.objectContaining({ open: true, accountId: 'account-1' }),
+            );
+        });
+    });
+
+    describe('a property', () => {
+        const property = {
+            ...baseAccount,
+            name: 'Flat',
+            type: 'real_estate' as const,
+        };
+        const mortgagedProperty = {
+            ...property,
+            linked_loan_account: {
+                ...baseAccount,
+                id: 'loan-1',
+                type: 'loan' as const,
+            },
+        };
+
+        function openUpdateMenu() {
+            fireEvent.pointerDown(
+                screen.getByRole('button', { name: 'Update' }),
+                {
+                    button: 0,
+                    ctrlKey: false,
+                },
+            );
+
+            return screen.findByRole('menu');
+        }
+
+        /**
+         * Two long update buttons plus the menu overflowed a phone's row and
+         * pushed "More options" off-screen: one "Update" asks which figure.
+         */
+        it('asks which figure to update on a property with a mortgage', async () => {
+            chartComputedData.current = {
+                ...investmentChartData(31200000, 0),
+                currentInvestedAmount: null,
+                currentMortgageBalance: 14825000,
+                hasMortgageData: true,
+            };
+
+            renderPage(mortgagedProperty);
+
+            expect(
+                screen.queryByRole('button', { name: 'Update market value' }),
+            ).not.toBeInTheDocument();
+            expect(
+                screen.queryByRole('button', { name: 'Update owed amount' }),
+            ).not.toBeInTheDocument();
+
+            const menu = await openUpdateMenu();
+            const items = within(menu).getAllByRole('menuitem');
+            expect(items).toHaveLength(2);
+            expect(items[0]).toHaveTextContent('Market value');
+            expect(items[0]).toHaveTextContent('Now: €312,000.00');
+            expect(items[1]).toHaveTextContent('Mortgage owed amount');
+            expect(items[1]).toHaveTextContent('Now: €148,250.00');
+        });
+
+        it('opens the market value dialog from the update menu', async () => {
+            renderPage(mortgagedProperty);
+
+            const menu = await openUpdateMenu();
+            fireEvent.click(within(menu).getByText('Market value'));
+
+            expect(updateBalanceDialog).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    open: true,
+                    account: mortgagedProperty,
+                }),
+            );
+        });
+
+        it('opens the owed amount dialog of the mortgage from the update menu', async () => {
+            renderPage(mortgagedProperty);
+
+            const menu = await openUpdateMenu();
+            fireEvent.click(within(menu).getByText('Mortgage owed amount'));
+
+            expect(updateBalanceDialog).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    open: true,
+                    account: mortgagedProperty.linked_loan_account,
+                }),
+            );
+        });
+
+        it('leaves the value out of the update menu until the chart has loaded it', async () => {
+            renderPage(mortgagedProperty);
+
+            const menu = await openUpdateMenu();
+            expect(within(menu).queryByText(/^Now:/)).toBeNull();
+        });
+
+        it('leaves the market value out of the update menu while the property has no history', async () => {
+            chartComputedData.current = {
+                ...investmentChartData(0, 0),
+                chartData: [],
+                currentInvestedAmount: null,
+                currentMortgageBalance: 14825000,
+            };
+
+            renderPage(mortgagedProperty);
+
+            const menu = await openUpdateMenu();
+            const items = within(menu).getAllByRole('menuitem');
+            expect(items[0]).not.toHaveTextContent('Now:');
+            expect(items[1]).toHaveTextContent('Now: €148,250.00');
+        });
+
+        it('keeps one edit entry and the market value actions in the menu', async () => {
+            renderPage(mortgagedProperty);
+
+            const menu = await openMoreOptionsMenu();
+            expect(
+                within(menu).getByText('See market values'),
+            ).toBeInTheDocument();
+            expect(
+                within(menu).getByText('Import market values'),
+            ).toBeInTheDocument();
+            expect(within(menu).getAllByText(/^Edit/)).toHaveLength(1);
+            expect(within(menu).getByText('Edit…')).toBeInTheDocument();
+            expect(within(menu).queryByText('Edit loan details')).toBeNull();
+            expect(within(menu).queryByText('Edit account')).toBeNull();
+            expect(
+                within(menu).getByText('Archive account'),
+            ).toBeInTheDocument();
+        });
+
+        it('updates the market value directly on a property without a mortgage', async () => {
+            renderPage(property);
+
+            expect(
+                screen.queryByRole('button', { name: 'Update' }),
+            ).not.toBeInTheDocument();
+            expect(
+                screen.queryByRole('button', { name: 'Import market values' }),
+            ).not.toBeInTheDocument();
+
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Update market value' }),
+            );
+            expect(updateBalanceDialog).toHaveBeenCalledWith(
+                expect.objectContaining({ open: true, account: property }),
+            );
+
+            const menu = await openMoreOptionsMenu();
+            fireEvent.click(within(menu).getByText('Import market values'));
+            expect(importBalancesDrawer).toHaveBeenLastCalledWith(
+                expect.objectContaining({ open: true, accountId: 'account-1' }),
+            );
+        });
+
+        describe('editing', () => {
+            const propertyDetail = {
+                id: 'detail-1',
+                property_type: 'residential' as const,
+                address: 'Main St 1',
+                purchase_price: 24500000,
+                purchase_date: '2019-03-14',
+                area_value: '86',
+                area_unit: 'sqm' as const,
+                notes: null,
+                revaluation_percentage: 2.5,
+                linked_loan_account_id: 'loan-1',
+                linked_loan_account: mortgagedProperty.linked_loan_account,
+                current_market_value: null,
+                current_loan_balance: null,
+            };
+            const loanDetail = {
+                id: 'loan-detail-1',
+                annual_interest_rate: '2.100',
+                loan_term_months: 360,
+                start_date: '2019-03-14',
+                original_amount: 19600000,
+                monthly_payment: 73500,
+                remaining_months: 280,
+            };
+            const detailedProperty = {
+                ...mortgagedProperty,
+                real_estate_detail: propertyDetail,
+                loan_detail: loanDetail,
+            };
+
+            /**
+             * The header, the property card and the mortgage card used to
+             * open three different editors; they now open one dialog, each
+             * on its own tab.
+             */
+            it('opens the edit dialog on the account tab from the header', async () => {
+                renderPage(detailedProperty);
+
+                const menu = await openMoreOptionsMenu();
+                fireEvent.click(within(menu).getByText('Edit…'));
+
+                expect(editAccountDialog).toHaveBeenLastCalledWith(
+                    expect.objectContaining({
+                        open: true,
+                        initialTab: 'account',
+                    }),
+                );
+            });
+
+            it('opens the edit dialog on the property tab from the property card', () => {
+                renderPage(detailedProperty);
+
+                const card = screen
+                    .getByText('Property Details')
+                    .closest('[data-slot="card"]') as HTMLElement;
+                fireEvent.click(
+                    within(card).getByRole('button', { name: 'Edit' }),
+                );
+
+                expect(editAccountDialog).toHaveBeenLastCalledWith(
+                    expect.objectContaining({
+                        open: true,
+                        initialTab: 'property',
+                    }),
+                );
+                // The card itself stays read-only.
+                expect(
+                    screen.queryByRole('button', { name: 'Save' }),
+                ).not.toBeInTheDocument();
+                expect(screen.getByText('Main St 1')).toBeInTheDocument();
+            });
+
+            it('opens the edit dialog on the mortgage tab from the loan card', () => {
+                renderPage(detailedProperty);
+
+                const card = screen
+                    .getByText('Loan Details')
+                    .closest('[data-slot="card"]') as HTMLElement;
+                fireEvent.click(
+                    within(card).getByRole('button', { name: 'Edit' }),
+                );
+
+                expect(editAccountDialog).toHaveBeenLastCalledWith(
+                    expect.objectContaining({
+                        open: true,
+                        initialTab: 'loan',
+                    }),
+                );
+                expect(
+                    screen.queryByRole('button', { name: 'Save' }),
+                ).not.toBeInTheDocument();
+            });
+        });
+
+        it('fills the phone row with the update button next to the menu', () => {
+            renderPage(property);
+
+            expect(
+                screen.getByRole('button', { name: 'Update market value' })
+                    .parentElement,
+            ).toHaveClass('w-full', 'sm:w-auto');
+        });
+    });
+
+    it('opens the edit dialog on the loan tab to add a loan its terms', () => {
+        renderPage({ ...baseAccount, type: 'loan', loan_detail: undefined });
+
+        const card = screen
+            .getByText('Loan Details')
+            .closest('[data-slot="card"]') as HTMLElement;
+        fireEvent.click(within(card).getByRole('button', { name: 'Add' }));
+
+        expect(editAccountDialog).toHaveBeenLastCalledWith(
+            expect.objectContaining({ open: true, initialTab: 'loan' }),
+        );
+    });
+
+    it('opens the edit dialog on the account tab from a checking account menu', async () => {
+        renderPage();
+
+        const menu = await openMoreOptionsMenu();
+        fireEvent.click(within(menu).getByText('Edit…'));
+
+        expect(editAccountDialog).toHaveBeenLastCalledWith(
+            expect.objectContaining({ open: true, initialTab: 'account' }),
+        );
     });
 
     it('hides transaction action for non-transactional accounts', () => {
@@ -448,7 +752,7 @@ describe('AccountShow', () => {
 
             const menu = await openMoreOptionsMenu();
             expect(within(menu).queryByText('See balances')).toBeNull();
-            expect(within(menu).getByText('Edit account')).toBeInTheDocument();
+            expect(within(menu).getByText('Edit…')).toBeInTheDocument();
             expect(
                 within(menu).getByText('Archive account'),
             ).toBeInTheDocument();

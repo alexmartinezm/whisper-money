@@ -20,11 +20,12 @@ use App\Http\Controllers\Settings\TimezoneController;
 use App\Http\Controllers\Settings\TwoFactorAuthenticationController;
 use App\Http\Controllers\SubscriptionController;
 use Illuminate\Http\Request;
+use Illuminate\Routing\RedirectController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
 Route::middleware('auth')->group(function () {
-    Route::redirect('settings', '/settings/accounts');
+    Route::redirect('settings', '/settings/appearance');
 
     Route::get('settings/account', [ProfileController::class, 'account'])->name('account.edit');
     Route::patch('settings/profile', [ProfileController::class, 'update'])->name('profile.update');
@@ -40,7 +41,13 @@ Route::middleware('auth')->group(function () {
         ->middleware(['throttle:6,1', 'block-demo'])
         ->name('user-password.update');
 
-    Route::get('settings/accounts', [AccountController::class, 'index'])->name('accounts.index');
+    // The old "Manage accounts" screen: everything it did now lives on the
+    // accounts page, so old links and docs land there. GET only: a
+    // Route::permanentRedirect() answers every verb, and with the route cache
+    // it would win over the POST below and swallow account creation (#1481).
+    Route::get('settings/accounts', RedirectController::class)
+        ->defaults('destination', '/accounts')
+        ->defaults('status', 301);
     Route::post('settings/accounts', [AccountController::class, 'store'])->name('accounts.store');
     Route::patch('settings/accounts/{account}', [AccountController::class, 'update'])->name('accounts.update');
     Route::delete('settings/accounts/{account}', [AccountController::class, 'destroy'])->name('accounts.destroy');

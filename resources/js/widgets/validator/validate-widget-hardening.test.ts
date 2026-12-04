@@ -933,3 +933,61 @@ describe('validateWidget: overlays withheld from widgets', () => {
         );
     });
 });
+
+describe('validateWidget: the history and the page stay out of reach', () => {
+    it.each([
+        'history',
+        'location',
+        'navigator',
+        'self',
+        'top',
+        'parent',
+        'frames',
+        'opener',
+        'History',
+        'PopStateEvent',
+        'addEventListener',
+        'dispatchEvent',
+        'onpopstate',
+    ])('refuses %s as a free name', (name) => {
+        const errors = validateWidget(widget(`const value = ${name};`));
+
+        expect(errors.map((error) => error.code)).toContain('global');
+    });
+
+    it.each([
+        '@/hooks/use-back-closes',
+        '@/components/shortcuts/shortcut-layer',
+        '@/components/ui/dialog',
+        '@/components/ui/alert-dialog',
+        '@/components/ui/drawer',
+        '@/components/ui/sheet',
+        '@/components/ui/command',
+        'vaul',
+        'react-dom',
+    ])('refuses an import of %s', (source) => {
+        const errors = validateWidget(
+            `import * as Module from '${source}';\nexport default function W() { return <div>{String(Module)}</div>; }`,
+        );
+
+        expect(errors[0].code).toBe('import');
+    });
+
+    it.each([
+        'Drawer',
+        'Sheet',
+        'AlertDialog',
+        'CommandDialog',
+        'PopoverOrDrawer',
+        'ShortcutLayerRoot',
+        'useBackCloses',
+        'installBackClosesOverlays',
+    ])('finds no %s in the SDK', (name) => {
+        const errors = validateWidget(
+            `import { ${name} } from '@whisper-money/widget-sdk';\nexport default function W() { return <div />; }`,
+        );
+
+        expect(errors[0].code).toBe('import');
+        expect(errors[0].message).toContain(notExported(name));
+    });
+});

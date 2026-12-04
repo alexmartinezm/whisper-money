@@ -1,3 +1,14 @@
+import { ShortcutLayerRoot } from '@/components/shortcuts/shortcut-layer';
+import { PopoverOrDrawer } from '@/components/ui/adaptive-popover';
+import { AlertDialog } from '@/components/ui/alert-dialog';
+import { CommandDialog } from '@/components/ui/command';
+import { Dialog } from '@/components/ui/dialog';
+import { Drawer } from '@/components/ui/drawer';
+import { Sheet } from '@/components/ui/sheet';
+import {
+    installBackClosesOverlays,
+    useBackCloses,
+} from '@/hooks/use-back-closes';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { type ReactNode } from 'react';
 import { jsx } from 'react/jsx-runtime';
@@ -139,6 +150,28 @@ describe('the SDK module', () => {
             'Label',
         ]) {
             expect(typeof module[name], name).toBe('function');
+        }
+    });
+
+    it('exports none of the modal roots nor the back-closes hook', () => {
+        const modals: unknown[] = [
+            Dialog,
+            AlertDialog,
+            Drawer,
+            Sheet,
+            CommandDialog,
+            PopoverOrDrawer,
+            ShortcutLayerRoot,
+            useBackCloses,
+            installBackClosesOverlays,
+        ];
+
+        for (const value of [
+            ...Object.values(sdk),
+            ...Object.values(widgetSdkModule(sdk)),
+            ...Object.values(sdk.wm),
+        ]) {
+            expect(modals).not.toContain(value);
         }
     });
 });

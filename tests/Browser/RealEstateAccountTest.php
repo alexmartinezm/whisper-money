@@ -15,7 +15,7 @@ beforeEach(function () {
 });
 
 it('shows real estate fields when real estate type is selected', function () {
-    $page = visit('/settings/accounts');
+    $page = visit('/accounts');
 
     $page->waitForText('Create Account')
         ->click('Create Account')
@@ -31,7 +31,7 @@ it('shows real estate fields when real estate type is selected', function () {
 });
 
 it('auto-calculates revaluation percentage from purchase data and current value', function () {
-    $page = visit('/settings/accounts');
+    $page = visit('/accounts');
 
     $page->waitForText('Create Account')
         ->click('Create Account')
@@ -60,7 +60,7 @@ it('auto-calculates revaluation percentage from purchase data and current value'
 });
 
 it('manual revaluation percentage is preserved when balance changes', function () {
-    $page = visit('/settings/accounts');
+    $page = visit('/accounts');
 
     $page->waitForText('Create Account')
         ->click('Create Account')
@@ -97,7 +97,7 @@ it('manual revaluation percentage is preserved when balance changes', function (
 it('creates real estate account and generates historical balances', function () {
     $purchaseDate = date('Y-m-d', strtotime('-14 months'));
 
-    $page = visit('/settings/accounts');
+    $page = visit('/accounts');
 
     $page->waitForText('Create Account')
         ->click('Create Account')
@@ -178,18 +178,20 @@ it('edit dialog pre-fills purchase date in correct format', function () {
         'purchase_date' => $purchaseDate,
     ]);
 
-    $page = visit('/settings/accounts');
+    $page = visit('/accounts');
 
     $page->waitForText($account->name)
-        ->click('[aria-label="Open menu"]')
-        ->click('Edit')
-        ->waitForText('Edit Account', 5)
-        ->assertValue('#purchase_date', $purchaseDate)
+        ->click($account->name)
+        ->click('[aria-label="More options"]')
+        ->click('[role="menuitem"]:has-text("Edit…")')
+        ->waitForText('Edit '.$account->name, 5)
+        ->click('[role="tab"]:has-text("Property")')
+        ->assertValue('#edit_purchase_date', $purchaseDate)
         ->assertNoJavascriptErrors();
 });
 
-it('redirects back to settings after creating an account', function () {
-    $page = visit('/settings/accounts');
+it('stays on the accounts page after creating an account', function () {
+    $page = visit('/accounts');
 
     $page->waitForText('Create Account')
         ->click('Create Account')
@@ -204,6 +206,6 @@ it('redirects back to settings after creating an account', function () {
         ->click('[role="option"]:has-text("Residential")')
         ->click('Create')
         ->assertDontSee('Create a bank account, loan, or property to track it manually.')
-        ->assertPathIs('/settings/accounts')
+        ->assertPathIs('/accounts')
         ->assertNoJavascriptErrors();
 });
