@@ -391,6 +391,34 @@ test('unarchiving from the accounts page moves the account back to the list', fu
             ->has('archivedAccounts', 0));
 });
 
+test('an archived account whose name is encrypted on the device is listed without the ciphertext', function () {
+    $encrypted = Account::factory()->create([
+        'user_id' => $this->user->id,
+        'name' => 'U2FsdGVkX1+ciphertext==',
+        'name_iv' => 'aXYtYmFzZTY0',
+        'encrypted' => true,
+        'archived_at' => now(),
+    ]);
+    $plain = Account::factory()->create([
+        'user_id' => $this->user->id,
+        'name' => 'Old Savings',
+        'archived_at' => now()->subDay(),
+    ]);
+
+    $this->get(route('accounts.list'))
+        ->assertInertia(fn ($page) => $page
+            ->has('archivedAccounts', 2)
+            // What AccountName reads, and never the ciphertext as a name.
+            ->where('archivedAccounts.0.id', $encrypted->id)
+            ->where('archivedAccounts.0.name', '')
+            ->where('archivedAccounts.0.name_iv', 'aXYtYmFzZTY0')
+            ->where('archivedAccounts.0.encrypted', true)
+            ->where('archivedAccounts.1.id', $plain->id)
+            ->where('archivedAccounts.1.name', 'Old Savings')
+            ->where('archivedAccounts.1.name_iv', null)
+            ->where('archivedAccounts.1.encrypted', false));
+});
+
 test('accounts index only shows user accounts', function () {
     $myAccount = Account::factory()->create([
         'user_id' => $this->user->id,

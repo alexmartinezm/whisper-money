@@ -34,7 +34,7 @@ function createManualAccountTypeViaUi($page, string $displayName, string $bankNa
         ->assertNoJavascriptErrors();
 }
 
-it('can view bank accounts page', function () {
+it('lands an old manage accounts link on the accounts page', function () {
     $user = User::factory()->onboarded()->create([
         'email_verified_at' => now(),
     ]);
@@ -43,8 +43,8 @@ it('can view bank accounts page', function () {
 
     $page = visit('/settings/accounts');
 
-    $page->assertSee('Bank accounts')
-        ->assertSee('Manage your bank accounts')
+    $page->assertPathIs('/accounts')
+        ->assertSee('View and manage your bank accounts')
         ->assertNoJavascriptErrors();
 });
 
@@ -74,9 +74,9 @@ it('can open create account dialog', function () {
 
     actingAs($user);
 
-    $page = visit('/settings/accounts');
+    $page = visit('/accounts');
 
-    $page->assertSee('Bank accounts')
+    $page->assertSee('View and manage your bank accounts')
         ->click('Create Account')
         ->waitForText('Manual', 5)
         ->assertSee('Add a bank account, loan, or property to your workspace.')

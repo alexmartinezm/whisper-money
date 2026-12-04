@@ -350,7 +350,7 @@ describe('the shared props', function () {
             ->pluck('value')
             ->all())->toBe(['false']);
 
-        $this->get(route('accounts.index'))
+        $this->get(route('account.edit'))
             ->assertInertia(fn (Assert $page) => $page
                 ->where('features.fullImportSettings', true));
 

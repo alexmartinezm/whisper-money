@@ -413,7 +413,7 @@ it('keeps the old split lines of a transaction through soft delete and restore a
     ]);
     $splitIds = $transaction->legacySplitLines()->pluck('id')->all();
 
-    $this->delete(route('accounts.destroy', $account))->assertRedirect(route('accounts.index'));
+    $this->delete(route('accounts.destroy', $account))->assertRedirect(route('accounts.list'));
 
     expect(Transaction::withTrashed()->find($transaction->id)?->trashed())->toBeTrue()
         ->and(TransactionSplit::query()->whereIn('id', $splitIds)->count())->toBe(2);
