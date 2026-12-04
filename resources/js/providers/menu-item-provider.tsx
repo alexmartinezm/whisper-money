@@ -1,7 +1,6 @@
 import { index as accountsIndex } from '@/actions/App/Http/Controllers/AccountController';
 import { index as budgetsIndex } from '@/actions/App/Http/Controllers/BudgetController';
 import { index as forecastIndex } from '@/actions/App/Http/Controllers/ForecastController';
-import { index as recurringIndex } from '@/actions/App/Http/Controllers/RecurringSeriesController';
 import { index as automationRulesIndex } from '@/actions/App/Http/Controllers/Settings/AutomationRuleController';
 import { index as categoriesIndex } from '@/actions/App/Http/Controllers/Settings/CategoryController';
 import { index as labelsIndex } from '@/actions/App/Http/Controllers/Settings/LabelController';
@@ -18,7 +17,6 @@ import {
     LayoutGrid,
     PiggyBank,
     Receipt,
-    Repeat,
     TrendingUp,
 } from 'lucide-react';
 
@@ -30,7 +28,6 @@ const mobileLabels: Record<string, Record<string, string>> = {
         accounts: 'Accounts',
         transactions: 'Movements',
         budgets: 'Plan',
-        recurring: 'Recur.',
         more: 'More',
     },
     es: {
@@ -40,7 +37,6 @@ const mobileLabels: Record<string, Record<string, string>> = {
         accounts: 'Cuentas',
         transactions: 'Movim.',
         budgets: 'Plan',
-        recurring: 'Recur.',
         more: 'Más',
     },
     fr: {
@@ -50,7 +46,6 @@ const mobileLabels: Record<string, Record<string, string>> = {
         accounts: 'Comptes',
         transactions: 'Mouv.',
         budgets: 'Plan',
-        recurring: 'Récur.',
         more: 'Plus',
     },
 };
@@ -134,21 +129,6 @@ export function getMainNavItems(features: Features, locale: string): NavItem[] {
         },
     );
 
-    if (features.recurringTransactions) {
-        items.push({
-            type: 'nav-item',
-            id: 'recurring',
-            title: 'Recurring',
-            mobileTitle: getMobileLabel('recurring', locale),
-            href: recurringIndex(),
-            icon: Repeat,
-            // The bar keeps upstream's four tabs and More in every flag
-            // state: Recurring opens from More, after Accounts and Forecast
-            // (sync adaptation, until the fork's recurring model retires).
-            mobile: false,
-        });
-    }
-
     return items;
 }
 
@@ -159,7 +139,7 @@ export function getMobileNavItems(items: NavItem[]): NavItem[] {
 
 /**
  * The main items the bottom bar leaves out, which open More instead: Accounts
- * first, then Forecast and the fork's Recurring, each when its flag is on.
+ * first, then Forecast when its flag is on.
  */
 export function getMoreNavItems(items: NavItem[]): NavItem[] {
     const kept = items.filter((item) => item.mobile === false);

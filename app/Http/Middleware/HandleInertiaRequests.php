@@ -7,7 +7,6 @@ use App\Enums\BankingProvider;
 use App\Features\CustomDashboards;
 use App\Features\Forecast;
 use App\Features\RecurringChargesInTransactions;
-use App\Features\RecurringTransactions;
 use App\Features\TransactionSplitting;
 use App\Jobs\PurgeResidualEncryptionArtifactsJob;
 use App\Models\BankingConnection;
@@ -343,7 +342,6 @@ class HandleInertiaRequests extends Middleware
             return [
                 'cashflow' => true,
                 'transactionSplitting' => true,
-                'recurringTransactions' => false,
                 'fullImport' => false,
                 'fullImportSettings' => false,
                 'customDashboards' => false,
@@ -355,7 +353,6 @@ class HandleInertiaRequests extends Middleware
         // One query for every flag, however many of them get read below.
         $features = Feature::for($user)->values([
             TransactionSplitting::class,
-            RecurringTransactions::class,
             CustomDashboards::class,
             Forecast::class,
             RecurringChargesInTransactions::class,
@@ -365,7 +362,6 @@ class HandleInertiaRequests extends Middleware
         return [
             'cashflow' => true,
             'transactionSplitting' => $features[TransactionSplitting::class] !== false,
-            'recurringTransactions' => $features[RecurringTransactions::class] !== false,
             // Two answers, because Settings keeps the page past the window for
             // as long as an import can still be undone, while starting one is
             // only offered inside it. The second costs a query once the window

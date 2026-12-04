@@ -52,7 +52,6 @@ export interface NavDivider {
 export interface Features {
     cashflow: boolean;
     transactionSplitting: boolean;
-    recurringTransactions: boolean;
     /** May start a full import from another app (switch on, onboarding window). */
     fullImport: boolean;
     /** Settings shows the import page: eligible, or an import can still be undone. */
