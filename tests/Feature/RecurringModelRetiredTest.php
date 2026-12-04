@@ -139,13 +139,11 @@ it('registers and schedules no recurring:* command', function () {
 });
 
 it('no longer knows the RecurringTransactions flag', function () {
-    $user = User::factory()->onboarded()->create();
-
-    $this->artisan('feature:enable', ['feature' => 'RecurringTransactions', 'target' => $user->email])
-        ->expectsOutput("Feature 'RecurringTransactions' not found.")
-        ->assertFailed();
-
-    expect(DB::table('features')->where('name', 'App\Features\RecurringTransactions')->exists())->toBeFalse();
+    // By file, not through `feature:enable`: that command asks class_exists(),
+    // and an optimised autoloader's class map can still list a deleted class.
+    expect(file_exists(app_path('Features/RecurringTransactions.php')))->toBeFalse()
+        ->and(file_exists(app_path('Features/Forecast.php')))->toBeTrue()
+        ->and(DB::table('features')->where('name', 'App\Features\RecurringTransactions')->exists())->toBeFalse();
 });
 
 it('draws the dashboard with no net worth projection', function () {
