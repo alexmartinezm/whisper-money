@@ -10,9 +10,11 @@ namespace App\Services\Widgets;
  * version is checked again before its module is served again
  * ({@see WidgetDefinitionService::recheck()}, `widgets:revalidate`).
  *
- * WidgetRulesVersionTest pins a hash of those files: changing them
- * fails it until VERSION is bumped and the hash updated, so the rules never
- * change without the stored widgets being re-checked.
+ * WidgetRulesVersionTest pins a hash of those files, of the files the
+ * validator reads from outside its folder and of the typescript and
+ * lucide-react versions in bun.lock: changing any of them fails it until
+ * VERSION is bumped and the hash updated, so the rules never change without
+ * the stored widgets being re-checked.
  */
 final class WidgetRules
 {
@@ -26,8 +28,12 @@ final class WidgetRules
      * sources reformatted; the icon names of the newer lucide are accepted as
      * well, none removed: lucide names are looked up through the app's icon
      * module, which keeps the icons lucide 1.0 removed).
+     * 7: only what is purely a type is skipped; function declarations sit at
+     * the top or in a block; an element is used, never inspected, and the
+     * components widgets get are sealed. The rules now also cover the files
+     * the validator reads and the typescript and lucide-react versions.
      */
-    public const int VERSION = 6;
+    public const int VERSION = 7;
 
     /**
      * What a widget that no longer passes the rules is served instead of its
