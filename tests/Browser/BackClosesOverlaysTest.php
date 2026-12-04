@@ -234,9 +234,28 @@ it('closes the integration requests onto the dashboard, and back then leaves it'
     // leaves for the page before instead of opening the drawer again.
     $page = visit('/accounts')->resize(390, 844)
         ->navigate('/integration-requests')
-        ->assertVisible('[data-vaul-drawer]');
+        ->assertVisible('[data-vaul-drawer]')
+        ->keys('[data-vaul-drawer]', 'Escape')
+        ->wait(2)
+        ->assertPathIs('/dashboard')
+        ->assertMissing('[data-vaul-drawer]');
 
     goBack($page)
+        ->assertPathIs('/accounts')
+        ->assertMissing('[data-vaul-drawer]')
+        ->assertNoJavascriptErrors();
+});
+
+it('closes the integration requests on back too, and the next back leaves', function () {
+    // The visitor has touched the page, as in every other case here, where
+    // the modal opens on a click.
+    $page = visit('/accounts')->resize(390, 844)
+        ->navigate('/integration-requests')
+        ->assertVisible('[data-vaul-drawer]')
+        ->click('[data-slot="drawer-title"]');
+
+    goBack($page)
+        ->wait(1)
         ->assertPathIs('/dashboard')
         ->assertMissing('[data-vaul-drawer]');
 
