@@ -160,12 +160,12 @@ it('keeps a nullable argument required when the call must carry it', function ()
     expect($schema['required'])->toContain('transaction_id', 'category_id');
 });
 
-it('restricts the recurring series status filter to the statuses that exist', function () {
+it('restricts the automation rule origin filter to the origins that exist', function () {
     $tools = publishedMcpToolCatalogue(User::factory()->create());
 
-    $status = collect($tools)->firstWhere('name', 'list_recurring_series')['inputSchema']['properties']['status'];
+    $origin = collect($tools)->firstWhere('name', 'list_automation_rules')['inputSchema']['properties']['origin'];
 
-    expect($status['enum'])->toBe(['active', 'lapsed']);
+    expect($origin['enum'])->toBe(['user', 'ai', 'correction']);
 });
 
 it('rejects the demo account, whose credentials are public and data is shared', function () {

@@ -26,7 +26,6 @@ use App\Mcp\Tools\GetCreditCardUsage;
 use App\Mcp\Tools\GetForecast;
 use App\Mcp\Tools\GetMonthlySavings;
 use App\Mcp\Tools\GetNetWorth;
-use App\Mcp\Tools\GetRunway;
 use App\Mcp\Tools\GetWidget;
 use App\Mcp\Tools\GetWidgetSdk;
 use App\Mcp\Tools\LabelTransaction;
@@ -37,7 +36,6 @@ use App\Mcp\Tools\ListBudgets;
 use App\Mcp\Tools\ListCategories;
 use App\Mcp\Tools\ListDashboards;
 use App\Mcp\Tools\ListLabels;
-use App\Mcp\Tools\ListRecurringSeries;
 use App\Mcp\Tools\ListSavingsGoals;
 use App\Mcp\Tools\ListSpaces;
 use App\Mcp\Tools\MergeTransactionSplits;
@@ -154,24 +152,11 @@ themselves.
   a new budget is refused unless the target already carries it. A rule skips
   its archived labels when it runs and still applies its other actions.
   `list_labels` flags archived labels; unarchive one to use it again.
-- Recurring charges (subscriptions, bills, standing payments) are detected server-side
-  on a schedule. Read them with `list_recurring_series` instead of grouping
-  `search_transactions` results by merchant and cadence yourself. Expected amounts are
-  medians and may be marked variable; `monthly_equivalent_amount` rescales any cadence
-  to a month so series can be compared and summed. Totals are reported per currency in
-  `monthly_expense_totals`; never add amounts from different currencies together.
-- For anything forward-looking — "do I make it to payday", "what is left at the end of
-  the month", "am I about to overdraw" — call `get_runway`. It already walks the balance
-  through the expected charges and adds an estimate of everyday spending, so do not
-  rebuild it from `list_recurring_series` or `get_cashflow`, which reports the past. Its
-  `everyday_spending` block is an estimate and is null when there is too little history;
-  when it is present, quote its figures rather than the exact ones, which ignore
-  groceries and everything else that never repeats on a cadence.
 - `get_forecast` is the cash-flow forecast of the app's Forecast page, and is
   only listed for users who have that page: when it is not listed, or it says
-  the forecast is not enabled for this account, use `get_runway`. When both are
-  listed, use `get_forecast` for the months ahead and `get_runway` for the days
-  up to the next payday. Like the page,
+  the forecast is not enabled for this account, there is no forecast to give:
+  say so rather than build one from `get_cashflow`, which reports the past.
+  Like the page,
   it reads only the user's own accounts in the space (the optional `space`,
   default the personal space), never another member's. For each account the
   forecast includes there (or only the one `account` asks for), in its own
@@ -335,7 +320,7 @@ class WhisperMoneyServer extends Server
      * tools across two pages, so a client that does not follow `nextCursor`
      * silently loses everything past the fifteenth — half the write tools, and
      * whichever read tool a later addition happens to push over the edge. The
-     * ceiling is 100, comfortably above the current count (54 with the custom
+     * ceiling is 100, comfortably above the current count (52 with the custom
      * dashboard tools and get_forecast), and a larger discovery payload is a better trade than
      * tools nobody can see. The framework caps any page at
      * $maxPaginationLength (50 by default), so it is raised with it.
@@ -356,7 +341,6 @@ class WhisperMoneyServer extends Server
         SpendingByLabel::class,
         AggregateTransactions::class,
         GetCashflow::class,
-        GetRunway::class,
         GetNetWorth::class,
         GetForecast::class,
         GetCreditCardUsage::class,
@@ -367,7 +351,6 @@ class WhisperMoneyServer extends Server
         ListBudgets::class,
         ListCategories::class,
         ListLabels::class,
-        ListRecurringSeries::class,
         ListSavingsGoals::class,
         ListSpaces::class,
         ListDashboards::class,

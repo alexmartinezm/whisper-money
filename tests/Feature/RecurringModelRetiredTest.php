@@ -1,8 +1,14 @@
 <?php
 
+use App\Features\Forecast;
+use App\Mcp\Servers\WhisperMoneyServer;
 use App\Models\User;
 use Illuminate\Routing\Route as RoutingRoute;
 use Illuminate\Support\Facades\Route;
+use Laravel\Mcp\Server\Attributes\Instructions;
+use Laravel\Pennant\Feature;
+
+use function Pest\Laravel\withHeaders;
 
 /*
  * The fork's own recurring model is retired: upstream's Forecast and the
@@ -38,4 +44,32 @@ it('has no named route of the retired Recurring page left', function () {
 
     expect($names)->toBe([])
         ->and(Route::has('recurring.index'))->toBeFalse();
+});
+
+it('lists neither get_runway nor list_recurring_series in tools/list, with or without Forecast', function (bool $forecast) {
+    $user = User::factory()->onboarded()->create();
+    $forecast
+        ? Feature::for($user)->activate(Forecast::class)
+        : Feature::for($user)->deactivate(Forecast::class);
+
+    $plain = $user->createToken('mcp', ['mcp:read'])->plainTextToken;
+    app('auth')->forgetGuards();
+
+    $names = array_column(withHeaders(['Authorization' => "Bearer {$plain}"])
+        ->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])
+        ->assertOk()
+        ->json('result.tools'), 'name');
+
+    expect($names)->toContain('get_cashflow')
+        ->not->toContain('get_runway')
+        ->not->toContain('list_recurring_series')
+        ->and(in_array('get_forecast', $names, true))->toBe($forecast);
+})->with(['without Forecast' => [false], 'with Forecast' => [true]]);
+
+it('names neither retired tool, nor the runway, in the server instructions', function () {
+    $instructions = (new ReflectionClass(WhisperMoneyServer::class))->getAttributes(Instructions::class)[0]->getArguments()[0];
+
+    expect($instructions)->not->toContain('get_runway')
+        ->not->toContain('list_recurring_series')
+        ->not->toContain('runway');
 });

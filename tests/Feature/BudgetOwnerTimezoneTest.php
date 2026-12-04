@@ -8,14 +8,12 @@ use App\Mcp\Tools\UpdateBudget;
 use App\Mcp\Tools\UpdateBudgetPeriod;
 use App\Models\Budget;
 use App\Models\BudgetPeriod;
-use App\Models\BudgetTransaction;
 use App\Models\Category;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\BudgetManagementService;
 use App\Services\BudgetPeriodService;
 use App\Services\Budgets\BudgetAssignmentLookups;
-use App\Services\Budgets\ProjectBudgetPace;
 use Carbon\Carbon;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
@@ -283,25 +281,6 @@ describe('on both sides of UTC', function () {
         $claimants = app(BudgetAssignmentLookups::class)->runningClaimants($catchAll, $transaction);
 
         expect($claimants->modelKeys())->toBe($currentStart === '2026-10-01' ? [$budget->id] : []);
-    })->with('owners around the turn of the month');
-
-    it('warns about the pace of the period the owner is in', function (?string $timezone, string $now, string $today, string $currentStart) {
-        Carbon::setTestNow(Carbon::parse($now));
-        $budget = octoberAndNovemberBudget($timezone);
-        // One long period, so both clocks read it: 9,000 spent of 10,000 over
-        // 45 days, and the pace differs by the one elapsed day between them.
-        BudgetTransaction::factory()->create([
-            'budget_period_id' => $budget->periods()->where('start_date', '2026-10-01')->sole()->id,
-            'amount' => 9_000,
-        ]);
-        BudgetPeriod::query()->where('budget_id', $budget->id)->where('start_date', '2026-10-01')->update(['end_date' => '2026-11-14']);
-        BudgetPeriod::query()->where('budget_id', $budget->id)->where('start_date', '2026-11-01')->update(['start_date' => '2026-11-15', 'end_date' => '2026-12-14']);
-
-        $pace = app(ProjectBudgetPace::class)->forUser($budget->user);
-
-        $elapsed = $currentStart === '2026-10-01' ? 31 : 32;
-
-        expect($pace[0]['projected'])->toBe((int) round(9_000 / $elapsed * 45));
     })->with('owners around the turn of the month');
 
     it('moves a limit from the owner\'s date on, on the web, the API and MCP', function (string $surface, string $timezone, string $now, int $expected) {
