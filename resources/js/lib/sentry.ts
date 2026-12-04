@@ -4,9 +4,11 @@ import { isLeavingPage } from './leave-page';
 import { wasUnattended } from './unattended-requests';
 
 /**
- * What the browser SDK may collect. Every key is set, so a default that moves
- * in a later SDK release changes nothing here. This is what 10.x collected with
- * `sendDefaultPii: true`:
+ * What the browser SDK may collect. Every key that decides what is collected is
+ * set, so a default that moves in a later SDK release changes nothing here.
+ * `frameContextLines` is left out: only the `contextLines` integration reads
+ * it, and the app does not install that integration. This is what 10.x
+ * collected with `sendDefaultPii: true`:
  *
  * - `userInfo`: Sentry infers the IP of an event or session; the app sets no
  *   user fields.

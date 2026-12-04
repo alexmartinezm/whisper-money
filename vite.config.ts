@@ -41,6 +41,15 @@ if (sentryAuthToken && !sentryUpload) {
     console.warn(message);
 }
 
+// Nothing but the source-map upload leaves the build: the plugin's telemetry
+// is off (`telemetry: false` below), and so is the usage telemetry of the
+// Sentry CLI library it uploads with, which reads this variable from the
+// process environment on every call. Only "1" turns it off, so whatever the
+// build passed is replaced.
+if (sentryUpload) {
+    process.env.SENTRY_CLI_NO_TELEMETRY = '1';
+}
+
 export default defineConfig({
     envPrefix: ['VITE_', 'SENTRY_LARAVEL_DSN'],
     build: {
@@ -77,6 +86,7 @@ export default defineConfig({
                   sentryVitePlugin({
                       // The EU region unless the build names another one.
                       url: process.env.SENTRY_URL || 'https://de.sentry.io/',
+                      telemetry: false,
                       authToken: sentryAuthToken,
                       org: sentryOrg,
                       // Frontend JS errors are captured into the project of

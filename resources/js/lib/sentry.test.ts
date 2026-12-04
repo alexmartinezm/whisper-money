@@ -646,7 +646,9 @@ describe('isLocalHostname', () => {
 });
 
 describe('what the browser SDK collects', () => {
-    it('sets every data collection key, collecting only what 10.x did', () => {
+    // frameContextLines is left unset: only the contextLines integration,
+    // which the app does not install, reads it.
+    it('sets every key that decides what is collected, collecting only what 10.x did', () => {
         expect(SENTRY_DATA_COLLECTION).toStrictEqual({
             userInfo: true,
             httpHeaders: { request: true, response: false },

@@ -98,6 +98,16 @@ describe('vite.config.ts build pipeline', () => {
             'safari16',
         ]);
     });
+
+    it('builds the widget preview for the same browser floor as the app', async () => {
+        vi.resetModules();
+
+        const preview = (await import('../../vite.widget-preview.config'))
+            .default as UserConfig;
+        const app = await loadConfig();
+
+        expect(preview.build?.target).toEqual(app.build?.target);
+    });
 });
 
 describe('vite.config.ts and Sentry source maps', () => {
@@ -106,6 +116,8 @@ describe('vite.config.ts and Sentry source maps', () => {
     beforeEach(() => {
         sentryVitePlugin.mockClear();
         SENTRY_VARIABLES.forEach((name) => vi.stubEnv(name, ''));
+        // Unset, as in a build that does not name it; restored afterwards.
+        vi.stubEnv('SENTRY_CLI_NO_TELEMETRY', undefined);
         warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     });
 
@@ -119,8 +131,30 @@ describe('vite.config.ts and Sentry source maps', () => {
 
         expect(config.build?.sourcemap).toBe(false);
         expect(sentryVitePlugin).not.toHaveBeenCalled();
+        expect(process.env.SENTRY_CLI_NO_TELEMETRY).toBeUndefined();
         expect(warn).not.toHaveBeenCalled();
     });
+
+    it('sends nothing from the build but the source-map upload', async () => {
+        stubUploadEnvironment();
+
+        await loadConfig();
+
+        expect(sentryOptions().telemetry).toBe(false);
+        expect(process.env.SENTRY_CLI_NO_TELEMETRY).toBe('1');
+    });
+
+    it.each(['', '0', 'true'])(
+        'turns the CLI library telemetry off whatever the build passed (%j)',
+        async (passed) => {
+            stubUploadEnvironment();
+            vi.stubEnv('SENTRY_CLI_NO_TELEMETRY', passed);
+
+            await loadConfig();
+
+            expect(process.env.SENTRY_CLI_NO_TELEMETRY).toBe('1');
+        },
+    );
 
     it('never exposes the auth token to the client bundle', async () => {
         const config = await loadConfig();
@@ -177,6 +211,7 @@ describe('vite.config.ts and Sentry source maps', () => {
 
             expect(config.build?.sourcemap).toBe(false);
             expect(sentryVitePlugin).not.toHaveBeenCalled();
+            expect(process.env.SENTRY_CLI_NO_TELEMETRY).toBeUndefined();
             expect(warn).toHaveBeenCalledWith(
                 'SENTRY_AUTH_TOKEN is set but SENTRY_ORG or SENTRY_PROJECT is empty: source maps are not uploaded.',
             );

@@ -47,11 +47,34 @@ export function fireTrusted(target: EventTarget, event: Event): boolean {
         event: unknown,
     ) => boolean;
     let notCanceled = false;
+    // The first stop of the dispatch (the window, or a detached tree's root)
+    // records what listeners see, so a jsdom that stops honouring the flag
+    // fails here rather than in the tests built on this helper.
+    const root = target instanceof Node ? target.getRootNode() : target;
+    const firstStop =
+        root instanceof Document ? (root.defaultView ?? root) : root;
+    const seen: { isTrusted?: boolean } = {};
+    const watch = (dispatched: Event): void => {
+        if (dispatched === event) {
+            seen.isTrusted = dispatched.isTrusted;
+        }
+    };
 
     eventImpl.isTrusted = true;
-    act(() => {
-        notCanceled = dispatch.call(targetImpl, eventImpl);
-    });
+    firstStop.addEventListener(event.type, watch, true);
+    try {
+        act(() => {
+            notCanceled = dispatch.call(targetImpl, eventImpl);
+        });
+    } finally {
+        firstStop.removeEventListener(event.type, watch, true);
+    }
+
+    if (seen.isTrusted !== true) {
+        throw new Error(
+            `jsdom did not dispatch the ${event.type} event as trusted: the helper no longer works with this jsdom.`,
+        );
+    }
 
     return notCanceled;
 }

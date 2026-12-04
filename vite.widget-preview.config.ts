@@ -71,6 +71,9 @@ export default defineConfig({
         copyPublicDir: false,
         cssCodeSplit: false,
         sourcemap: false,
+        // The app's floor (vite.config.ts): the chat client's iframe runs on
+        // phones too, so the preview keeps the syntax older WebKit parses.
+        target: ['chrome107', 'edge107', 'firefox104', 'safari16'],
         chunkSizeWarningLimit: 4096,
         // Anything the CSS or the code references is inlined: the HTML is all
         // the iframe gets.

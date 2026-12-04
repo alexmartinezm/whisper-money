@@ -23,8 +23,9 @@ final class WidgetRules
      * grammar; rows keep only paint and data names of element attributes.
      * 5: origin is a data name a row keeps.
      * 6: the JS dependency updates of the sync to upstream #1500 (the rule
-     * sources reformatted, the rules unchanged; lucide names are looked up
-     * through the app's icon module, which keeps the icons lucide 1.0 removed).
+     * sources reformatted; the icon names of the newer lucide are accepted as
+     * well, none removed: lucide names are looked up through the app's icon
+     * module, which keeps the icons lucide 1.0 removed).
      */
     public const int VERSION = 6;
 
