@@ -46,6 +46,21 @@ describe('checkCompiledOutput', () => {
             'output-import',
         ],
         [
+            'an import meta-call',
+            'function W(){return import.defer("x")}export{W as default};',
+            'output-import',
+        ],
+        [
+            'another import meta-call',
+            'function W(){return import.source("x")}export{W as default};',
+            'output-import',
+        ],
+        [
+            'an import with attributes',
+            'import{useState}from"react"with{type:"json"};export{useState as default};',
+            'output-import',
+        ],
+        [
             'a require()',
             'function W(){return require("x")}export{W as default};',
             'output-import',

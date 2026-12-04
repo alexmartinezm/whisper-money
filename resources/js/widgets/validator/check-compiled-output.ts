@@ -85,6 +85,7 @@ function checkImport(
 
     if (
         seenCode ||
+        statement.attributes ||
         statement.importClause?.name ||
         !bindings ||
         !ts.isNamedImports(bindings)
@@ -138,7 +139,7 @@ function exportsDefault(statement: ts.ExportDeclaration): boolean {
     );
 }
 
-/** `import()` and `require()` anywhere in the output. */
+/** `import()`, `import.<name>()` and `require()` anywhere in the output. */
 function findRuntimeImports(
     sourceFile: ts.SourceFile,
 ): CompiledOutputProblem[] {
@@ -147,6 +148,9 @@ function findRuntimeImports(
         if (
             ts.isCallExpression(node) &&
             (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+                (ts.isMetaProperty(node.expression) &&
+                    node.expression.keywordToken ===
+                        ts.SyntaxKind.ImportKeyword) ||
                 (ts.isIdentifier(node.expression) &&
                     node.expression.text === 'require'))
         ) {
