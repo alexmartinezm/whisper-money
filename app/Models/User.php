@@ -88,10 +88,6 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
         'encryption_salt',
         'price_arm',
         'signup_plan',
-        // Left behind by the retired recurring model: nothing reads it, and
-        // without its cast it would reach the browser as a raw JSON string.
-        // Goes with the column when the second retirement PR drops it.
-        'bank_aliases',
     ];
 
     /**

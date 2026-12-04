@@ -40,21 +40,6 @@ class UserSetting extends Model
         'forecast_notify_email',
     ];
 
-    /**
-     * Columns the retired recurring model left behind. Nothing reads them, and
-     * the shared Inertia props load this row with the signed-in user, so they
-     * would otherwise reach the browser. They go with the columns when the
-     * second retirement PR drops them.
-     *
-     * @var list<string>
-     */
-    protected $hidden = [
-        'notify_upcoming_recurring',
-        'notify_runway_shortfall',
-        'runway_alerted_low_on',
-        'notify_price_changes',
-    ];
-
     protected function casts(): array
     {
         return [

@@ -27,7 +27,6 @@ use App\Models\User;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 use Laravel\Pennant\Feature;
 
@@ -164,19 +163,20 @@ it('keeps the charges the user has seen on the Transactions page', function () {
 
 /**
  * Every row of every table outside the forecast, by table, so "nothing else
- * changed" is one comparison.
+ * changed" is one comparison. Only this connection's database: with no schema
+ * named, the listing covers every database on the server.
  *
  * @return array<string, string>
  */
 function startOverOutsideForecast(): array
 {
-    return collect(Schema::getTableListing(schemaQualified: false))
+    return collect(Schema::getTableListing(DB::getDatabaseName(), schemaQualified: false))
         ->reject(fn (string $table): bool => str_starts_with($table, 'forecast_'))
         ->mapWithKeys(fn (string $table): array => [$table => DB::table($table)->get()->toJson()])
         ->all();
 }
 
-it('changes nothing outside the forecast: transactions, accounts, budgets, categories, recurring series (sync adaptation)', function () {
+it('changes nothing outside the forecast: transactions, accounts, budgets, categories (sync adaptation)', function () {
     // Any signed-in request stores the user's flags and their last activity:
     // one first, so the comparison below sees only what starting over does.
     $this->actingAs($this->user)->get(route('dashboard'))->assertOk();
@@ -184,45 +184,11 @@ it('changes nothing outside the forecast: transactions, accounts, budgets, categ
     $account = Account::query()->findOrFail($alert->account_id);
     $category = Category::factory()->create(['user_id' => $this->user->id, 'space_id' => $this->spaceId]);
     AccountBalance::factory()->create(['account_id' => $account->id, 'balance_date' => '2026-11-20', 'balance' => 100000]);
-    $transaction = Transaction::factory()->create(['user_id' => $this->user->id, 'account_id' => $account->id, 'category_id' => $category->id]);
+    Transaction::factory()->create(['user_id' => $this->user->id, 'account_id' => $account->id, 'category_id' => $category->id]);
     Budget::factory()->create(['user_id' => $this->user->id, 'space_id' => $this->spaceId]);
-    // The retired recurring model's tables stay until a later PR drops them, with
-    // no model left to write them: a row each, written by hand.
-    $seriesId = (string) Str::uuid();
-    DB::table('recurring_series')->insert([
-        'id' => $seriesId,
-        'user_id' => $this->user->id,
-        'space_id' => $this->spaceId,
-        'match_field' => 'creditor_name',
-        'merchant_key' => 'acme streaming',
-        'display_name' => 'Acme Streaming',
-        'cadence' => 'monthly',
-        'interval_days' => 30,
-        'expected_amount' => -1299,
-        'amount_is_variable' => false,
-        'currency_code' => 'EUR',
-        'account_id' => $account->id,
-        'category_id' => $category->id,
-        'direction' => 'expense',
-        'first_occurred_on' => '2026-08-21',
-        'last_occurred_on' => '2026-11-21',
-        'next_expected_on' => '2026-12-21',
-        'occurrence_count' => 4,
-        'status' => 'active',
-        'user_state' => 'detected',
-        'created_at' => now(),
-        'updated_at' => now(),
-    ]);
-    DB::table('recurring_series_transaction')->insert([
-        'id' => (string) Str::uuid(),
-        'recurring_series_id' => $seriesId,
-        'transaction_id' => $transaction->id,
-        'created_at' => now(),
-        'updated_at' => now(),
-    ]);
     $before = startOverOutsideForecast();
 
-    foreach (['transactions', 'accounts', 'account_balances', 'categories', 'budgets', 'recurring_series', 'recurring_series_transaction'] as $table) {
+    foreach (['transactions', 'accounts', 'account_balances', 'categories', 'budgets'] as $table) {
         expect(DB::table($table)->count())->toBeGreaterThan(0, "{$table} is empty, so the check below would be vacuous");
     }
 
