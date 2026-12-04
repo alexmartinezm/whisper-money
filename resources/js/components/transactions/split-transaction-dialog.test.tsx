@@ -211,8 +211,13 @@ describe('SplitTransactionDialog', () => {
             <SplitTransactionDialog {...props({ onOpenChange, onSuccess })} />,
         );
 
+        // Focus moves as a user's does: the second field takes it from the
+        // first, and the click on the button takes it from the second, so
+        // each field commits and formats what was typed before the submit.
         typeAmount(0, '30');
+        act(() => amountField(1).focus());
         typeAmount(1, '20');
+        act(() => submitButton().focus());
         fireEvent.click(submitButton());
 
         await waitFor(() =>
@@ -222,8 +227,8 @@ describe('SplitTransactionDialog', () => {
         );
         expect(onOpenChange).not.toHaveBeenCalled();
         expect(onSuccess).not.toHaveBeenCalled();
-        expect(amountField(0).value).toBe('30');
-        expect(amountField(1).value).toBe('20');
+        expect(amountField(0).value).toBe('30.00');
+        expect(amountField(1).value).toBe('20.00');
         expect(screen.getByText('All shared out')).toBeTruthy();
         expect(submitButton().disabled).toBe(false);
     });
