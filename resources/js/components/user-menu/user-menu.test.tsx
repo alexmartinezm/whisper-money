@@ -817,7 +817,7 @@ describe('user menu sheet and the browser back', () => {
         const go = vi.spyOn(window.history, 'go');
         render(<NavUser />);
         const sheet = openSheet();
-        const budgets = within(sheet).getByRole('link', { name: /budgets/i });
+        const budgets = within(sheet).getByRole('link', { name: /^planning/i });
 
         act(() => {
             // Inertia's visit has already pushed the new page.
