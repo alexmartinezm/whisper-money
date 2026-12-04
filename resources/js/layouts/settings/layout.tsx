@@ -72,8 +72,8 @@ const getNavItems = (
               { type: 'section-header' as const, title: 'Account' },
           ]
         : []),
-    ...(visibility.userAccount ? [navItem('User account', editAccount())] : []),
-    ...(visibility.managePlan ? [navItem('Manage Plan', billing())] : []),
+    ...(visibility.userAccount ? [navItem('Profile', editAccount())] : []),
+    ...(visibility.managePlan ? [navItem('Plan and billing', billing())] : []),
     ...(visibility.deleteAccount
         ? [navItem('Delete Account', editDeleteAccount())]
         : []),

@@ -41,24 +41,42 @@ describe('menu item provider', () => {
             'Cashflow',
             'Accounts',
             'Transactions',
-            'Planning',
+            'Budgets',
         ]);
     });
 
-    it('puts Planning on the mobile bar and leaves Accounts to More (owner decision)', () => {
+    it('puts Budgets on the mobile bar and leaves Accounts to More (owner decision)', () => {
         expect(mobileBar({}, 'es')).toEqual([
-            'Inicio',
-            'Cashflow',
-            'Movim.',
-            'Plan',
+            'Panel',
+            'Flujo de Caja',
+            'Movimientos',
+            'Presupuestos',
         ]);
         expect(mobileBar({}, 'en')).toEqual([
-            'Home',
+            'Dashboard',
             'Cashflow',
-            'Movements',
-            'Plan',
+            'Transactions',
+            'Budgets',
         ]);
     });
+
+    /*
+     * Upstream #1464: one name per object. In English every tab reads its
+     * sidebar title, with Forecast on or off; the other languages translate
+     * that same word, shortened only where it would not fit.
+     */
+    it.each([{}, { forecast: true }])(
+        "labels the mobile bar with the sidebar's own words with %o",
+        (flags) => {
+            const bar = getMobileNavItems(
+                getMainNavItems(features(flags), 'en'),
+            );
+
+            expect(bar.map((item) => item.mobileTitle)).toEqual(
+                bar.map((item) => item.title),
+            );
+        },
+    );
 
     it('reads the language from a regional locale', () => {
         expect(mobileBar({}, 'es-ES')).toEqual(mobileBar({}, 'es'));
@@ -69,17 +87,16 @@ describe('menu item provider', () => {
 
     it('falls back to English for a language without labels', () => {
         expect(mobileBar({}, 'de-DE')).toEqual([
-            'Home',
+            'Dashboard',
             'Cashflow',
-            'Movements',
-            'Plan',
+            'Transactions',
+            'Budgets',
         ]);
         expect(getMobileLabel('more', 'de-DE')).toBe('More');
     });
 
     it('labels the mobile bar in French', () => {
-        // The fork's own French labels, kept until the rename (sync adaptation).
-        const bar = ['Accueil', 'Cashflow', 'Mouv.', 'Plan'];
+        const bar = ['Tableau', 'Trésorerie', 'Transactions', 'Budgets'];
 
         expect(mobileBar({}, 'fr')).toEqual(bar);
         expect(mobileBar({}, 'fr-FR')).toEqual(bar);
@@ -97,31 +114,31 @@ describe('menu item provider', () => {
             'Forecast',
             'Accounts',
             'Transactions',
-            'Planning',
+            'Budgets',
         ]);
     });
 
     it('keeps Forecast off the mobile bar with the flag on', () => {
         expect(mobileBar({ forecast: true }, 'es')).toEqual([
-            'Inicio',
-            'Cashflow',
-            'Movim.',
-            'Plan',
+            'Panel',
+            'Flujo de Caja',
+            'Movimientos',
+            'Presupuestos',
         ]);
         expect(mobileBar({ forecast: true }, 'en')).toEqual([
-            'Home',
+            'Dashboard',
             'Cashflow',
-            'Movements',
-            'Plan',
+            'Transactions',
+            'Budgets',
         ]);
     });
 
     it('keeps Forecast off the French bar too', () => {
         expect(mobileBar({ forecast: true }, 'fr')).toEqual([
-            'Accueil',
-            'Cashflow',
-            'Mouv.',
-            'Plan',
+            'Tableau',
+            'Trésorerie',
+            'Transactions',
+            'Budgets',
         ]);
     });
 
@@ -138,9 +155,9 @@ describe('menu item provider', () => {
                 'Cashflow',
                 'Accounts',
                 'Transactions',
-                'Planning',
+                'Budgets',
             ],
-            bar: ['Accueil', 'Cashflow', 'Mouv.', 'Plan'],
+            bar: ['Tableau', 'Trésorerie', 'Transactions', 'Budgets'],
             more: ['accounts'],
         },
         {
@@ -151,9 +168,9 @@ describe('menu item provider', () => {
                 'Forecast',
                 'Accounts',
                 'Transactions',
-                'Planning',
+                'Budgets',
             ],
-            bar: ['Accueil', 'Cashflow', 'Mouv.', 'Plan'],
+            bar: ['Tableau', 'Trésorerie', 'Transactions', 'Budgets'],
             more: ['accounts', 'forecast'],
         },
     ])(
@@ -201,9 +218,9 @@ describe('menu item provider', () => {
     it('drops only the Cashflow tab without its flag, with Forecast on or off', () => {
         for (const flags of [{}, { forecast: true }]) {
             expect(mobileBar({ ...flags, cashflow: false }, 'en')).toEqual([
-                'Home',
-                'Movements',
-                'Plan',
+                'Dashboard',
+                'Transactions',
+                'Budgets',
             ]);
             expect(moreGroup({ ...flags, cashflow: false })).toEqual(
                 moreGroup(flags),
