@@ -215,7 +215,7 @@ function findForbiddenNames(
             found.add(read);
         }
 
-        if (key !== null && isForbiddenObjectKey(key)) {
+        if (key !== null && isForbiddenKeyOf(node, key)) {
             found.add(key);
         }
 
@@ -247,6 +247,16 @@ function readNameOf(node: ts.Node): string | null {
     return null;
 }
 
+/**
+ * A key of an object literal the module writes to is a name it reads, under
+ * the read rule; a key of one it builds follows the object-key rule.
+ */
+function isForbiddenKeyOf(entry: ts.Node, key: string): boolean {
+    return isAssignmentPattern(entry.parent)
+        ? isForbiddenPropertyName(key)
+        : isForbiddenObjectKey(key);
+}
+
 /** The key an object literal entry sets, when it is a literal one. */
 function objectKeyOf(node: ts.Node): string | null {
     if (
@@ -264,6 +274,55 @@ function objectKeyOf(node: ts.Node): string | null {
     }
 
     return nameText(node.name);
+}
+
+/**
+ * Whether an object literal is written to rather than built: the target of
+ * `=` or of a for-in/for-of head, directly or nested in another target. Its
+ * keys are then names it reads.
+ */
+function isAssignmentPattern(node: ts.Node): boolean {
+    let current = node;
+
+    if (!ts.isObjectLiteralExpression(current)) {
+        return false;
+    }
+
+    for (;;) {
+        const parent = current.parent;
+
+        if (
+            ts.isParenthesizedExpression(parent) ||
+            ts.isArrayLiteralExpression(parent) ||
+            ts.isSpreadElement(parent)
+        ) {
+            current = parent;
+        } else if (
+            (ts.isPropertyAssignment(parent) &&
+                parent.initializer === current) ||
+            (ts.isSpreadAssignment(parent) && parent.expression === current)
+        ) {
+            current = parent.parent;
+        } else if (
+            ts.isBinaryExpression(parent) &&
+            parent.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+            parent.left === current
+        ) {
+            return true;
+        } else if (
+            ts.isBinaryExpression(parent) &&
+            parent.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+            parent.right === current
+        ) {
+            // A default inside a pattern (`{ a: x = {} } = y`) is built.
+            return false;
+        } else {
+            return (
+                (ts.isForOfStatement(parent) || ts.isForInStatement(parent)) &&
+                parent.initializer === current
+            );
+        }
+    }
 }
 
 /** The text of a literal name or key, computed (`["a"]`) or not. */

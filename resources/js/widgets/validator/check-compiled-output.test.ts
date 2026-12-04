@@ -145,4 +145,62 @@ describe('checkCompiledOutput', () => {
     ])('reads the whole module or refuses it: %s', (_name, js) => {
         expect(codes(js)).toEqual(['output-syntax']);
     });
+
+    it.each([
+        [
+            'an assignment pattern',
+            'function W(e){let r;({render:r}=e);return r}export{W as default};',
+        ],
+        [
+            'a shorthand pattern',
+            'function W(e){let render;({render}=e);return render}export{W as default};',
+        ],
+        [
+            'a nested pattern',
+            'function W(e){let r;({a:{render:r}}={a:e});return r}export{W as default};',
+        ],
+        [
+            'a pattern in an array',
+            'function W(e){let r;[{render:r}]=[e];return r}export{W as default};',
+        ],
+        [
+            'a for-of head',
+            'function W(e){let r;for({render:r}of[e]);return r}export{W as default};',
+        ],
+        [
+            'a for-in head',
+            'function W(e){let r;for({render:r}in e);return r}export{W as default};',
+        ],
+        [
+            'a computed key in a pattern',
+            'function W(e){let r;({["render"]:r}=e);return r}export{W as default};',
+        ],
+        [
+            'a pattern with a default',
+            'function W(e){let r;({render:r=1}=e);return r}export{W as default};',
+        ],
+    ])('reads through %s with the read rule', (_name, js) => {
+        expect(codes(js)).toContain('output-property');
+    });
+
+    it.each([
+        [
+            'a key in a value assigned',
+            'function W(){let o;o={render:1};return o}export{W as default};',
+        ],
+        [
+            'a key in a list',
+            'function W(){return[{render:1}]}export{W as default};',
+        ],
+        [
+            'a key in a nested value',
+            'function W(){return{a:{render:1}}}export{W as default};',
+        ],
+        [
+            'a key in a default value',
+            'function W(e){let a;({a={render:1}}=e);return a}export{W as default};',
+        ],
+    ])('keeps %s', (_name, js) => {
+        expect(checkCompiledOutput(js)).toEqual([]);
+    });
 });
