@@ -19,7 +19,7 @@ beforeEach(function () {
         'currency_code' => 'EUR',
         'paywall_seen_at' => now(),
     ]);
-    recurringChargesHistory($this->user);
+    [$this->checking] = recurringChargesHistory($this->user);
 
     actingAs($this->user);
 });
@@ -198,7 +198,7 @@ it('closes the delete confirmation the transaction dialog hands over to', functi
         ->click('MAPFRE HOGAR')
         ->assertVisible('[role="dialog"]');
     tagPage($page)
-        ->click('[role="dialog"] button[aria-label="Delete"]')
+        ->click('[role="dialog"] button:has-text("Delete")')
         ->assertVisible('[role="alertdialog"]');
 
     assertNotRemounted(goBack($page))
@@ -207,4 +207,23 @@ it('closes the delete confirmation the transaction dialog hands over to', functi
         ->assertMissing('[role="dialog"]');
 
     goBack($page)->assertPathIs('/dashboard')->assertNoJavascriptErrors();
+});
+
+it('closes the account edit drawer before leaving the page', function () {
+    // On a phone the account's edit dialog is a drawer, and back closes it
+    // like any other modal, discarding what was typed as Escape does.
+    $account = "/accounts/{$this->checking->id}";
+    $page = visit('/accounts')->resize(390, 844)
+        ->navigate($account)
+        ->click('[aria-label="More options"]')
+        ->click('[role="menuitem"]:has-text("Edit…")')
+        ->assertVisible('[data-vaul-drawer]');
+    $page->script("document.querySelector('[aria-label=\"More options\"]').dataset.tag = 'kept'");
+
+    goBack($page)
+        ->assertPresent('[aria-label="More options"][data-tag="kept"]')
+        ->assertPathIs($account)
+        ->assertMissing('[data-vaul-drawer]');
+
+    goBack($page)->assertPathIs('/accounts')->assertNoJavascriptErrors();
 });
