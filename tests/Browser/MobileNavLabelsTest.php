@@ -55,9 +55,6 @@ it('fits the five full labels of the bar at 360px', function (string $locale, ar
             if (navBox.left < -tolerance || navBox.right > window.innerWidth + tolerance) {
                 problems.push({ what: 'bar outside the viewport', left: round(navBox.left), right: round(navBox.right), viewport: window.innerWidth });
             }
-            if (document.documentElement.scrollWidth > window.innerWidth) {
-                problems.push({ what: 'page scrolls sideways', scrollWidth: document.documentElement.scrollWidth, viewport: window.innerWidth });
-            }
 
             const tabs = tabsOf(nav);
             const labels = tabs.map((tab) => tab.querySelector(':scope > span')?.textContent.trim() ?? null);

@@ -72,6 +72,8 @@ describe('menu item provider', () => {
                 getMainNavItems(features(flags), 'en'),
             );
 
+            // Dashboard, Cashflow, Transactions and Budgets: More is not an item.
+            expect(bar).toHaveLength(4);
             expect(bar.map((item) => item.mobileTitle)).toEqual(
                 bar.map((item) => item.title),
             );

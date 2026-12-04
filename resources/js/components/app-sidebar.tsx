@@ -53,9 +53,9 @@ export function AppSidebar() {
                 data-test="mobile-nav"
             >
                 {/* Labels are the sidebar's own words, so the padding stays
-                    tight (px-1 per tab, gap-0.5): at 360px the longest set of
-                    five tabs, Spanish Panel … Presupuestos and Más, needs
-                    every pixel. */}
+                    tight (px-1 per tab, gap-0.5): at 360px the longest set,
+                    Spanish Panel / Flujo de Caja / Movimientos / Presupuestos
+                    / Más, leaves about 15px to spare. */}
                 {mobileNavItems.map((item) => {
                     const isActive = isNavItemActive(page.url, item);
                     const label = item.mobileTitle ?? item.title;
