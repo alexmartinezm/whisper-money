@@ -2,6 +2,7 @@ import {
     show,
     updateArchived,
 } from '@/actions/App/Http/Controllers/AccountController';
+import { AccountName } from '@/components/accounts/account-name';
 import { BankLogo } from '@/components/bank-logo';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -18,8 +19,26 @@ import { useState } from 'react';
 
 export type ArchivedAccount = Pick<
     Account,
-    'id' | 'name' | 'type' | 'currency_code' | 'archived_at' | 'bank'
+    | 'id'
+    | 'name'
+    | 'name_iv'
+    | 'encrypted'
+    | 'type'
+    | 'currency_code'
+    | 'archived_at'
+    | 'bank'
 >;
+
+/**
+ * A name still encrypted on the owner's device reaches this list empty (the
+ * server sends `Account::readableName()`), so it reads "Encrypted account",
+ * never a blank or the ciphertext (sync adaptation).
+ */
+function readableName(account: ArchivedAccount): string {
+    return account.encrypted || account.name_iv !== null || account.name === ''
+        ? __('Encrypted account')
+        : account.name;
+}
 
 /**
  * Archived accounts stay out of the accounts list, its order and its totals;
@@ -74,7 +93,9 @@ export function ArchivedAccountsSection({
                         >
                             <BankLogo
                                 src={account.bank?.logo}
-                                name={account.bank?.name ?? account.name}
+                                name={
+                                    account.bank?.name ?? readableName(account)
+                                }
                                 className="size-8 shrink-0"
                                 fallback="icon"
                             />
@@ -83,7 +104,12 @@ export function ArchivedAccountsSection({
                                     href={show.url(account.id)}
                                     className="truncate font-medium hover:underline"
                                 >
-                                    {account.name}
+                                    <AccountName
+                                        account={{
+                                            ...account,
+                                            name: readableName(account),
+                                        }}
+                                    />
                                 </Link>
                                 <span className="truncate text-sm text-muted-foreground">
                                     {[
@@ -101,7 +127,7 @@ export function ArchivedAccountsSection({
                                 disabled={restoringId === account.id}
                                 onClick={() => unarchive(account)}
                                 aria-label={__('Unarchive :name', {
-                                    name: account.name,
+                                    name: readableName(account),
                                 })}
                             >
                                 <ArchiveRestore

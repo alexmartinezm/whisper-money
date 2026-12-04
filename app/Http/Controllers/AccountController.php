@@ -59,7 +59,13 @@ class AccountController extends Controller
                 ->orderByDesc('archived_at')
                 ->orderBy('name')
                 ->get()
-                ->map(fn (Account $account): array => $account->only(['id', 'name', 'type', 'currency_code', 'archived_at', 'bank'])),
+                // A name still encrypted on the owner's device goes out empty,
+                // never as ciphertext; name_iv and encrypted are what
+                // AccountName reads (sync adaptation).
+                ->map(fn (Account $account): array => [
+                    ...$account->only(['id', 'name_iv', 'encrypted', 'type', 'currency_code', 'archived_at', 'bank']),
+                    'name' => $account->readableName(),
+                ]),
             'accountMetrics' => Inertia::defer(fn () => $this->accountMetricsService->getAccountMetrics($user->currency_code, $accounts, $user->localToday())),
             // A credit card shows what is in use of it instead of a balance.
             'creditCardUsage' => Inertia::defer(fn () => $this->creditCardStatementService->usageByAccount($accounts, $user)),

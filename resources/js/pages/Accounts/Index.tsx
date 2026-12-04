@@ -244,9 +244,7 @@ export default function AccountsIndex({
                 {accounts.length === 0 && !isLoading && (
                     <EmptyState size="inline" className="h-[300px]">
                         <EmptyStateDescription>
-                            {__(
-                                'No accounts found. Add your first account in Settings.',
-                            )}
+                            {__('No accounts found.')}
                         </EmptyStateDescription>
                     </EmptyState>
                 )}
