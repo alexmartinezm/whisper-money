@@ -13,6 +13,7 @@ use Illuminate\Routing\Route as RoutingRoute;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Schema;
 use Inertia\Testing\AssertableInertia;
 use Laravel\Mcp\Server\Attributes\Instructions;
 use Laravel\Pennant\Feature;
@@ -176,4 +177,20 @@ it('keeps none of the projection services, their settings or the spendable-cash 
     'app/Services/Recurring/EstimateDiscretionarySpending.php',
     'app/Support/Statistics.php',
     'config/recurring.php',
+]);
+
+it('keeps neither the recurring models, their factory nor their enums', function (string $path) {
+    // By file, as above. Their tables stay until a later PR drops them:
+    // RecurringModelGuardTest keeps the application from naming them again.
+    expect(file_exists(base_path($path)))->toBeFalse()
+        ->and(file_exists(app_path('Models/Transaction.php')))->toBeTrue()
+        ->and(Schema::hasTable('recurring_series'))->toBeTrue()
+        ->and(Schema::hasTable('recurring_series_transaction'))->toBeTrue();
+})->with([
+    'app/Models/RecurringSeries.php',
+    'app/Models/RecurringSeriesTransaction.php',
+    'database/factories/RecurringSeriesFactory.php',
+    'app/Enums/RecurringCadence.php',
+    'app/Enums/RecurringSeriesStatus.php',
+    'app/Enums/RecurringSeriesUserState.php',
 ]);
