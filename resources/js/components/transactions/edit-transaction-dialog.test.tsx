@@ -1,4 +1,5 @@
-import { backClosesTestHistory } from '@/hooks/back-closes-test-history';
+import { listenAsThePage } from '@/hooks/back-closes-test-page';
+import { resetBackClosesForTests } from '@/hooks/use-back-closes';
 import { captureEvent } from '@/lib/posthog';
 import { evaluateRulesForNewTransaction } from '@/lib/rule-engine';
 import { transactionSyncService } from '@/services/transaction-sync';
@@ -177,57 +178,69 @@ vi.mock('@/components/ui/select', () => ({
     }) => <span>{children ?? placeholder}</span>,
 }));
 
-vi.mock('@/components/ui/dialog', () => ({
-    Dialog: ({
+vi.mock('@/components/ui/dialog', async () => {
+    const { ShortcutLayerRoot } =
+        await import('@/components/shortcuts/shortcut-layer');
+    const Root = ({
         children,
         open,
     }: {
         children: React.ReactNode;
-        open: boolean;
-    }) => (open ? <div>{children}</div> : null),
-    DialogContent: ({
-        children,
-        onOpenAutoFocus,
-        ...props
-    }: React.HTMLAttributes<HTMLDivElement> & {
-        children: React.ReactNode;
-        onOpenAutoFocus?: (event: Event) => void;
-    }) => {
-        const contentRef = useRef<HTMLDivElement>(null);
+        open?: boolean;
+    }) => (open ? <div>{children}</div> : null);
 
-        useLayoutEffect(() => {
-            const content = contentRef.current;
-            if (!content || !onOpenAutoFocus) return;
+    return {
+        // Like the real Dialog, its root renders through ShortcutLayerRoot, which
+        // gives an open dialog its history entry.
+        Dialog: (props: {
+            children: React.ReactNode;
+            open: boolean;
+            onOpenChange?: (open: boolean) => void;
+        }) => <ShortcutLayerRoot root={Root} {...props} />,
+        DialogContent: ({
+            children,
+            onOpenAutoFocus,
+            ...props
+        }: React.HTMLAttributes<HTMLDivElement> & {
+            children: React.ReactNode;
+            onOpenAutoFocus?: (event: Event) => void;
+        }) => {
+            const contentRef = useRef<HTMLDivElement>(null);
 
-            // Radix dispatches this cancellable event while mounting content.
-            const event = new Event('dialog-open-auto-focus', {
-                cancelable: true,
-            });
-            Object.defineProperty(event, 'currentTarget', {
-                value: content,
-            });
-            onOpenAutoFocus(event);
-        }, [onOpenAutoFocus]);
+            useLayoutEffect(() => {
+                const content = contentRef.current;
+                if (!content || !onOpenAutoFocus) return;
 
-        return (
-            <div ref={contentRef} data-testid="dialog-content" {...props}>
-                {children}
-            </div>
-        );
-    },
-    DialogDescription: ({ children }: { children: React.ReactNode }) => (
-        <div>{children}</div>
-    ),
-    DialogFooter: ({ children }: { children: React.ReactNode }) => (
-        <div>{children}</div>
-    ),
-    DialogHeader: ({ children }: { children: React.ReactNode }) => (
-        <div>{children}</div>
-    ),
-    DialogTitle: ({ children }: { children: React.ReactNode }) => (
-        <h2>{children}</h2>
-    ),
-}));
+                // Radix dispatches this cancellable event while mounting content.
+                const event = new Event('dialog-open-auto-focus', {
+                    cancelable: true,
+                });
+                Object.defineProperty(event, 'currentTarget', {
+                    value: content,
+                });
+                onOpenAutoFocus(event);
+            }, [onOpenAutoFocus]);
+
+            return (
+                <div ref={contentRef} data-testid="dialog-content" {...props}>
+                    {children}
+                </div>
+            );
+        },
+        DialogDescription: ({ children }: { children: React.ReactNode }) => (
+            <div>{children}</div>
+        ),
+        DialogFooter: ({ children }: { children: React.ReactNode }) => (
+            <div>{children}</div>
+        ),
+        DialogHeader: ({ children }: { children: React.ReactNode }) => (
+            <div>{children}</div>
+        ),
+        DialogTitle: ({ children }: { children: React.ReactNode }) => (
+            <h2>{children}</h2>
+        ),
+    };
+});
 
 function openMoreActions() {
     fireEvent.pointerDown(
@@ -2439,21 +2452,23 @@ describe('the row actions in the edit dialog', () => {
     });
 
     describe('and the browser back', () => {
-        let history: Awaited<ReturnType<typeof backClosesTestHistory>>;
+        const pageListener = listenAsThePage();
 
         beforeEach(async () => {
-            history = await backClosesTestHistory();
-        });
-
-        afterEach(() => {
-            history.stop();
-            vi.restoreAllMocks();
+            // The dialogs the tests above left open give their entries back
+            // as they unmount: let those pops land before starting afresh.
+            await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+            resetBackClosesForTests();
+            window.history.replaceState({ page: 'transactions' }, '', '/start');
         });
 
         it('closes on back, and the page never sees the pop', async () => {
+            const pushes = vi.spyOn(History.prototype, 'pushState');
             const onOpenChange = vi.fn();
             renderDialog({ onOpenChange });
 
+            // One entry, its Dialog's: the dialog pushes none of its own.
+            expect(pushes).toHaveBeenCalledOnce();
             expect(window.history.state).toEqual({ page: 'transactions' });
 
             act(() => window.history.back());
@@ -2461,7 +2476,7 @@ describe('the row actions in the edit dialog', () => {
             await waitFor(() =>
                 expect(onOpenChange).toHaveBeenCalledWith(false),
             );
-            expect(history.page).not.toHaveBeenCalled();
+            expect(pageListener).not.toHaveBeenCalled();
             expect(window.location.pathname).toBe('/start');
         });
 
@@ -2502,7 +2517,7 @@ describe('the row actions in the edit dialog', () => {
 
             await waitFor(() => expect(go).toHaveBeenCalledWith(-1));
             await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
-            expect(history.page).not.toHaveBeenCalled();
+            expect(pageListener).not.toHaveBeenCalled();
         });
     });
 

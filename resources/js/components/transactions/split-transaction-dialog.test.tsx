@@ -1,5 +1,11 @@
-import { backClosesTestHistory } from '@/hooks/back-closes-test-history';
-import { useBackCloses } from '@/hooks/use-back-closes';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogTitle,
+} from '@/components/ui/dialog';
+import { listenAsThePage } from '@/hooks/back-closes-test-page';
+import { resetBackClosesForTests } from '@/hooks/use-back-closes';
 import { transactionSyncService } from '@/services/transaction-sync';
 import { type DecryptedTransaction } from '@/types/transaction';
 import {
@@ -10,9 +16,9 @@ import {
     waitFor,
 } from '@testing-library/react';
 import { AxiosError, type AxiosResponse } from 'axios';
-import { type ComponentProps } from 'react';
+import { type ComponentProps, useState } from 'react';
 import { toast } from 'sonner';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SplitTransactionDialog } from './split-transaction-dialog';
 
 vi.mock('@/hooks/use-locale', () => ({ useLocale: () => 'en-US' }));
@@ -257,51 +263,134 @@ describe('SplitTransactionDialog', () => {
 });
 
 describe('SplitTransactionDialog and the browser back', () => {
-    let history: Awaited<ReturnType<typeof backClosesTestHistory>>;
+    const pageListener = listenAsThePage();
 
     beforeEach(async () => {
         vi.clearAllMocks();
-        history = await backClosesTestHistory();
+        // The dialogs the tests above left open give their entries back as
+        // they unmount: let those pops land before starting afresh.
+        await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+        resetBackClosesForTests();
+        // A page to go back to.
+        window.history.replaceState({ page: 'dashboard' }, '', '/dashboard');
+        window.history.pushState({ page: 'transactions' }, '', '/start');
     });
 
-    afterEach(() => history.stop());
+    const settle = () =>
+        act(() => new Promise((resolve) => setTimeout(resolve, 20)));
 
-    /**
-     * As TransactionRowDialogs opens it: "Split into parts" closes the edit
-     * dialog, which holds a back entry of its own, and opens this one in the
-     * same batch.
-     */
-    function EditThenSplit({
-        splitting,
-        onOpenChange,
-    }: {
-        splitting: boolean;
-        onOpenChange: (open: boolean) => void;
-    }) {
-        useBackCloses(!splitting, vi.fn());
+    /** Its page's own state, as TransactionRowDialogs keeps it. */
+    function SplitOnly({ onClose }: { onClose: () => void }) {
+        const [open, setOpen] = useState(true);
 
         return (
             <SplitTransactionDialog
-                {...props({ open: splitting, onOpenChange })}
+                {...props({
+                    open,
+                    onOpenChange: (next) => {
+                        setOpen(next);
+
+                        if (!next) {
+                            onClose();
+                        }
+                    },
+                })}
             />
         );
     }
 
-    it('closes the split opened from the edit dialog, without leaving the page', async () => {
-        const onOpenChange = vi.fn();
-        const { rerender } = render(
-            <EditThenSplit splitting={false} onOpenChange={onOpenChange} />,
-        );
+    /**
+     * As TransactionRowDialogs opens it: "Split" closes the edit dialog, a
+     * modal with a back entry of its own, and opens this one in the same
+     * batch.
+     */
+    function EditThenSplit({ onClose }: { onClose: () => void }) {
+        const [open, setOpen] = useState<'edit' | 'split' | null>('edit');
 
-        rerender(<EditThenSplit splitting onOpenChange={onOpenChange} />);
-        // The edit dialog's entry goes first, then the split's comes in.
-        await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+        return (
+            <>
+                <Dialog
+                    open={open === 'edit'}
+                    onOpenChange={(next) => !next && setOpen(null)}
+                >
+                    <DialogContent>
+                        <DialogTitle>Edit</DialogTitle>
+                        <DialogDescription>The edit dialog</DialogDescription>
+                        <button type="button" onClick={() => setOpen('split')}>
+                            Split
+                        </button>
+                    </DialogContent>
+                </Dialog>
+                <SplitTransactionDialog
+                    {...props({
+                        open: open === 'split',
+                        onOpenChange: (next) => {
+                            if (!next) {
+                                setOpen(null);
+                                onClose();
+                            }
+                        },
+                    })}
+                />
+            </>
+        );
+    }
+
+    it('takes exactly one history entry, and back closes it on the page', async () => {
+        const pushes = vi.spyOn(History.prototype, 'pushState');
+        const go = vi.spyOn(window.history, 'go');
+        const onClose = vi.fn();
+        render(<SplitOnly onClose={onClose} />);
+        await settle();
+
+        expect(pushes).toHaveBeenCalledOnce();
+
         typeAmount(0, '30');
+        act(() => window.history.back());
+
+        await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        await settle();
+        expect(screen.queryByTestId('submit-split')).not.toBeInTheDocument();
+        expect(pageListener).not.toHaveBeenCalled();
+        expect(window.location.pathname).toBe('/start');
+        // Back took its only entry: none is left to give back.
+        expect(go).not.toHaveBeenCalled();
+
+        // The next back is the page's again: no entry was left behind.
+        act(() => window.history.back());
+
+        await waitFor(() => expect(pageListener).toHaveBeenCalledOnce());
+    });
+
+    it("takes the edit dialog's place in the history when opened from it, and back closes it", async () => {
+        const pushes = vi.spyOn(History.prototype, 'pushState');
+        const go = vi.spyOn(window.history, 'go');
+        const onClose = vi.fn();
+        render(<EditThenSplit onClose={onClose} />);
+        await settle();
+        expect(pushes).toHaveBeenCalledOnce();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Split' }));
+        // The edit dialog's entry goes first, then the split's comes in.
+        await settle();
+
+        expect(go).toHaveBeenCalledOnce();
+        expect(go).toHaveBeenCalledWith(-1);
+        expect(pushes).toHaveBeenCalledTimes(2);
+        expect(screen.getByTestId('submit-split')).toBeInTheDocument();
+
+        typeAmount(0, '30');
+        act(() => window.history.back());
+
+        await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        await settle();
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(pageListener).not.toHaveBeenCalled();
+        expect(window.location.pathname).toBe('/start');
+        expect(go).toHaveBeenCalledOnce();
 
         act(() => window.history.back());
 
-        await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-        expect(history.page).not.toHaveBeenCalled();
-        expect(window.location.pathname).toBe('/start');
+        await waitFor(() => expect(pageListener).toHaveBeenCalledOnce());
     });
 });
