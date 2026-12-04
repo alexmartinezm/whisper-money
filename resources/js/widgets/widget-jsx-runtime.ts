@@ -15,7 +15,14 @@ export type JsxRuntime = {
 const COLOR_PROPS = ['fill', 'stroke'] as const;
 
 /** Taken when the module loads, before any widget runs. */
-const { freeze, getPrototypeOf, hasOwn, isFrozen, values } = Object;
+const { freeze, getPrototypeOf, hasOwn, isFrozen, keys, values } = Object;
+
+/** React's own keys on an element, besides `type`, `key` and `props`. */
+const HIDDEN_ELEMENT_KEY = /^(\$\$typeof|_owner|_store|_debug\w*)$/;
+
+function isHiddenElementKey(name: string): boolean {
+    return HIDDEN_ELEMENT_KEY.test(name);
+}
 const { isArray } = Array;
 const OBJECT_PROTOTYPE = Object.prototype;
 
@@ -29,7 +36,9 @@ const OBJECT_PROTOTYPE = Object.prototype;
  *   or a handler added to `tick` after the checks fails too.
  * - `$$typeof` made non-enumerable, so `{ ...el, type: 'iframe' }` produces a
  *   plain object React refuses to render (the validator already rejects
- *   reading `$$typeof` by name, and the SDK's `get()` must too).
+ *   reading `$$typeof` by name, and the SDK's `get()` must too). React's
+ *   other own keys (`_owner`, `_store`, `_debug…`, development builds only)
+ *   are not enumerable either: an element lists its type, key and props.
  * - `fill`/`stroke` text is a color a paint takes (isPaintColor), or it is
  *   dropped: the validator checks literals, and this covers values that come
  *   from data at runtime.
@@ -54,8 +63,10 @@ function hardenElement(element: unknown): unknown {
 
     const descriptors = Object.getOwnPropertyDescriptors(element);
 
-    if (descriptors.$$typeof) {
-        descriptors.$$typeof = { ...descriptors.$$typeof, enumerable: false };
+    for (const name of keys(descriptors)) {
+        if (isHiddenElementKey(name)) {
+            descriptors[name] = { ...descriptors[name], enumerable: false };
+        }
     }
 
     freezePlainValues((element as { props?: unknown }).props);

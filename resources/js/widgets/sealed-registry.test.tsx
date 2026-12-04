@@ -235,3 +235,15 @@ describe('get()', () => {
         expect(get({ render: 1 }, 'render')).toBeUndefined();
     });
 });
+
+describe('an element a widget writes', () => {
+    it('lists only its type, key and props, and still renders', () => {
+        const element = widgetElement('span', { children: 'shown' });
+
+        expect(Object.keys(element).sort()).toEqual(['key', 'props', 'type']);
+
+        render(element as never);
+
+        expect(screen.getByText('shown')).toBeInTheDocument();
+    });
+});
