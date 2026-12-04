@@ -86,7 +86,10 @@ export interface UserMenuChoiceSet<T extends string> {
 }
 
 export interface UserMenuModel {
-    /** The main pages the phone's bottom bar leaves out (Budgets, maybe Accounts). */
+    /**
+     * The main pages the phone's bottom bar leaves out: Budgets, Accounts
+     * when Forecast takes its tab, Recurring when its flag is on.
+     */
     money: UserMenuGroup;
     /** The second level, the pages people set up once in a while. */
     organize: UserMenuGroup;
