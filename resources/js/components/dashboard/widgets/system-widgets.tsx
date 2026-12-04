@@ -1,7 +1,6 @@
 import { CashflowSummaryCard } from '@/components/dashboard/cashflow-summary-card';
 import { MonthlySavingsDashboardCard } from '@/components/dashboard/monthly-savings-dashboard-card';
 import { NetWorthChart } from '@/components/dashboard/net-worth-chart';
-import { NetWorthProjectionCard } from '@/components/dashboard/net-worth-projection';
 import { TopCategoriesCard } from '@/components/dashboard/top-categories-card';
 import { TopLabelsCard } from '@/components/dashboard/top-labels-card';
 import { PrivacyRevealScope } from '@/contexts/privacy-mode-context';
@@ -26,25 +25,6 @@ export function NetWorthWidget({ data }: SystemWidgetProps) {
             <PrivacyRevealScope>
                 <NetWorthChart data={netWorthEvolutionOf(data)} />
             </PrivacyRevealScope>
-        </Deferred>
-    );
-}
-
-/**
- * The fork's projection card. Nothing is drawn while it loads: the page
- * showed it only once the net worth had arrived, which rides the same
- * deferred request.
- */
-export function NetWorthProjectionWidget({ data }: SystemWidgetProps) {
-    return (
-        <Deferred data="netWorthProjection" fallback={<></>}>
-            {data.netWorthProjection && (
-                <PrivacyRevealScope>
-                    <NetWorthProjectionCard
-                        projection={data.netWorthProjection}
-                    />
-                </PrivacyRevealScope>
-            )}
         </Deferred>
     );
 }

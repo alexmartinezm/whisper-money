@@ -2,7 +2,6 @@ import { AccountBalancesWidget } from './account-balances-widget';
 import {
     CashflowWidget,
     MonthlySavingsWidget,
-    NetWorthProjectionWidget,
     NetWorthWidget,
     TopCategoriesWidget,
     TopLabelsWidget,
@@ -18,7 +17,6 @@ import {
 export const SYSTEM_WIDGET_IDS = [
     'net-worth',
     'account-balances',
-    'net-worth-projection',
     'monthly-savings',
     'top-categories',
     'top-labels',
@@ -49,13 +47,6 @@ export const SYSTEM_WIDGETS: {
         allowedWidths: HALF_OR_FULL,
         allowedHeights: FIXED_WIDGET_HEIGHTS,
         component: AccountBalancesWidget,
-    },
-    'net-worth-projection': {
-        id: 'net-worth-projection',
-        defaultSize: { width: '1/1', height: 'l' },
-        allowedWidths: HALF_OR_FULL,
-        allowedHeights: FIXED_WIDGET_HEIGHTS,
-        component: NetWorthProjectionWidget,
     },
     'monthly-savings': {
         id: 'monthly-savings',
