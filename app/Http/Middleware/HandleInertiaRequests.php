@@ -6,6 +6,7 @@ use App\Enums\AccountType;
 use App\Enums\BankingProvider;
 use App\Features\CustomDashboards;
 use App\Features\Forecast;
+use App\Features\RecurringChargesInTransactions;
 use App\Features\RecurringTransactions;
 use App\Features\TransactionSplitting;
 use App\Jobs\PurgeResidualEncryptionArtifactsJob;
@@ -347,6 +348,7 @@ class HandleInertiaRequests extends Middleware
                 'fullImportSettings' => false,
                 'customDashboards' => false,
                 'forecast' => false,
+                'recurringInTransactions' => false,
             ];
         }
 
@@ -356,6 +358,7 @@ class HandleInertiaRequests extends Middleware
             RecurringTransactions::class,
             CustomDashboards::class,
             Forecast::class,
+            RecurringChargesInTransactions::class,
         ]);
         $forecast = $features[Forecast::class] !== false;
 
@@ -374,6 +377,12 @@ class HandleInertiaRequests extends Middleware
                 && $user->canSeeFullImportSettings(),
             'customDashboards' => $features[CustomDashboards::class] !== false,
             'forecast' => $forecast,
+            // RecurringChargesInTransactions::activeFor() from the values
+            // read above (sync adaptation: no lookup of its own), so the
+            // Transactions page's `recurringCharges` prop, which asks
+            // activeFor() later in the request, gets the same answer from
+            // Pennant's in-memory cache.
+            'recurringInTransactions' => $features[RecurringChargesInTransactions::class] !== false,
         ];
     }
 

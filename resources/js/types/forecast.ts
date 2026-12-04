@@ -408,13 +408,11 @@ export interface ForecastPageProps {
     newSuggestionCount?: number;
     /** Only sent when the page asks for it (`only: ['review']`). */
     review?: ForecastReview;
-    /** The "Recurring transactions" card; deferred, so undefined at first. */
-    recurringCharges?: ForecastRecurringCharges;
 }
 
-/** A charge that repeats, on the "Recurring transactions" card. */
+/** A charge that repeats, on the Transactions page's "Recurring charges" panel. */
 export interface ForecastRecurringCharge {
-    /** Names the charge across visits, for "I'm dropping it" and "Keep". */
+    /** Names the charge across visits, for moving it to a kind. */
     key: string;
     name: string;
     accountId: string;
@@ -428,20 +426,83 @@ export interface ForecastRecurringCharge {
     yearly: number;
     /** `YYYY-MM-DD`. */
     lastChargedOn: string;
-    /** False when its category is not spend the forecast counts. */
-    canDrop: boolean;
     /**
-     * Set once the user is dropping it: from which `YYYY-MM` month, and how
-     * much that took off the forecast a month (less than `monthly` when its
-     * category had less left).
+     * `YYYY-MM-DD`: when the next charge is due, one period after the one
+     * `lastChargedOn` paid. Already past when the charge is late or stopped.
      */
-    drop: { id: string; month: string; reduction: number } | null;
-    kept: boolean;
+    nextChargeOn: string;
+    /** The transactions it was detected from, oldest first. */
+    transactionIds: string[];
+    /**
+     * The tab the user moved it to; null until they do. (Sync adaptation:
+     * the fork does not take upstream's AI classification, so `kindSource`
+     * is never `ai` here.)
+     */
+    kind: 'subscription' | 'fixed' | null;
+    /** Who set `kind`; null for a charge nobody looked at yet. */
+    kindSource: 'user' | 'ai' | null;
+    /**
+     * The user never opened the panel with it in it. Opening the panel
+     * marks every charge in it as seen.
+     */
+    isNew: boolean;
 }
 
 export interface ForecastRecurringCharges {
     /** The most expensive a month first. */
     charges: ForecastRecurringCharge[];
-    /** What they all cost a month, per currency. */
-    totals: { currencyCode: string; monthly: number }[];
+    /** What they all cost a month and a year, per currency. */
+    totals: { currencyCode: string; monthly: number; yearly: number }[];
+    /**
+     * The charges nobody classified yet (`kind` null) or new to the user
+     * (`isNew`), each counted once: what the header button shows.
+     */
+    unreviewedCount: number;
+    /**
+     * `YYYY-MM-DD`: the owner's day the charges were detected on, which
+     * tells a late charge from one still to come (sync adaptation: never
+     * the browser's clock).
+     */
+    today: string;
+}
+
+/** One calendar month of a charge's history: what it took, and how many times. */
+export interface RecurringChargeMonth {
+    /** `YYYY-MM`. */
+    month: string;
+    /** Positive, in minor units; 0 for a month it took nothing. */
+    amount: number;
+    count: number;
+}
+
+/** One of the transactions a charge was detected from. */
+export interface RecurringChargeTransaction {
+    id: string;
+    /** `YYYY-MM-DD`. */
+    date: string;
+    /** Null while it is still encrypted on the owner's device (sync adaptation). */
+    description: string | null;
+    /** Empty while it is still encrypted on the owner's device: see `accountLabel()`. */
+    accountName: string | null;
+    categoryName: string | null;
+    /** Signed, in minor units. */
+    amount: number;
+    currencyCode: string;
+}
+
+/**
+ * One charge opened from the "Recurring charges" panel, as
+ * App\Services\Forecast\RecurringChargeHistory builds it: the last 12
+ * months, the current one included.
+ */
+export interface RecurringChargeHistory {
+    /** Oldest first, always 12. */
+    months: RecurringChargeMonth[];
+    /** Newest first. */
+    transactions: RecurringChargeTransaction[];
+    /** Positive; null when it took nothing in the window. */
+    lastCharge: number | null;
+    total: number;
+    /** Over the months since it first shows up in the window. */
+    average: number;
 }

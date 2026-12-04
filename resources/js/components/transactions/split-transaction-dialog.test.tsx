@@ -1,10 +1,18 @@
+import { backClosesTestHistory } from '@/hooks/back-closes-test-history';
+import { useBackCloses } from '@/hooks/use-back-closes';
 import { transactionSyncService } from '@/services/transaction-sync';
 import { type DecryptedTransaction } from '@/types/transaction';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+    act,
+    fireEvent,
+    render,
+    screen,
+    waitFor,
+} from '@testing-library/react';
 import { AxiosError, type AxiosResponse } from 'axios';
 import { type ComponentProps } from 'react';
 import { toast } from 'sonner';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SplitTransactionDialog } from './split-transaction-dialog';
 
 vi.mock('@/hooks/use-locale', () => ({ useLocale: () => 'en-US' }));
@@ -245,5 +253,55 @@ describe('SplitTransactionDialog', () => {
 
         expect(screen.getByText('••••••••••')).toBeTruthy();
         expect(screen.queryByText(/q8Zr3vX0cipher/)).toBeNull();
+    });
+});
+
+describe('SplitTransactionDialog and the browser back', () => {
+    let history: Awaited<ReturnType<typeof backClosesTestHistory>>;
+
+    beforeEach(async () => {
+        vi.clearAllMocks();
+        history = await backClosesTestHistory();
+    });
+
+    afterEach(() => history.stop());
+
+    /**
+     * As TransactionRowDialogs opens it: "Split into parts" closes the edit
+     * dialog, which holds a back entry of its own, and opens this one in the
+     * same batch.
+     */
+    function EditThenSplit({
+        splitting,
+        onOpenChange,
+    }: {
+        splitting: boolean;
+        onOpenChange: (open: boolean) => void;
+    }) {
+        useBackCloses(!splitting, vi.fn());
+
+        return (
+            <SplitTransactionDialog
+                {...props({ open: splitting, onOpenChange })}
+            />
+        );
+    }
+
+    it('closes the split opened from the edit dialog, without leaving the page', async () => {
+        const onOpenChange = vi.fn();
+        const { rerender } = render(
+            <EditThenSplit splitting={false} onOpenChange={onOpenChange} />,
+        );
+
+        rerender(<EditThenSplit splitting onOpenChange={onOpenChange} />);
+        // The edit dialog's entry goes first, then the split's comes in.
+        await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+        typeAmount(0, '30');
+
+        act(() => window.history.back());
+
+        await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+        expect(history.page).not.toHaveBeenCalled();
+        expect(window.location.pathname).toBe('/start');
     });
 });

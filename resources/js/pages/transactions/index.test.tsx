@@ -47,7 +47,12 @@ vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));
 vi.mock('@/layouts/app/app-sidebar-layout', () => ({
     default: ({ children }: { children: React.ReactNode }) => children,
 }));
-vi.mock('@inertiajs/react', () => ({ Head: () => null }));
+vi.mock('@inertiajs/react', () => ({
+    Head: () => null,
+    usePage: () => ({
+        props: { features: { recurringInTransactions: false } },
+    }),
+}));
 
 describe('Transactions page', () => {
     beforeEach(() => {

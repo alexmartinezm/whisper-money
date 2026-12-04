@@ -41,10 +41,9 @@ class RecurringCharges
         $transactions = $this->history->transactions($user, $spaceId, ForecastCalendar::monthStart($today, -self::HISTORY_MONTHS), $today, $accountIds);
         $candidates = $this->detector->detect($this->fingerprint->groups($transactions), $this->pairer->pair($transactions), $today);
         $byId = $transactions->keyBy('id');
-        $parents = $this->history->parentCategories($user);
 
         $charges = array_map(
-            fn (ForecastCandidate $candidate): RecurringCharge => $this->chargeOf($candidate, $byId, $parents),
+            fn (ForecastCandidate $candidate): RecurringCharge => $this->chargeOf($candidate, $byId),
             array_values(array_filter($candidates, fn (ForecastCandidate $candidate): bool => $candidate->amount < 0 && $candidate->kind !== ForecastSuggestionKind::Transfer)),
         );
 
@@ -69,9 +68,8 @@ class RecurringCharges
 
     /**
      * @param  Collection<string, Transaction>  $byId
-     * @param  array<string, string>  $parents
      */
-    private function chargeOf(ForecastCandidate $candidate, Collection $byId, array $parents): RecurringCharge
+    private function chargeOf(ForecastCandidate $candidate, Collection $byId): RecurringCharge
     {
         $recent = array_slice($candidate->transactionIds, -self::AMOUNT_CHARGES);
         $amount = (int) round(collect($recent)->map(fn (string $id): int => abs((int) $byId->get($id)?->amount))->median());
@@ -82,12 +80,13 @@ class RecurringCharges
             name: $candidate->name,
             accountId: $candidate->accountId,
             currencyCode: $candidate->currencyCode,
-            categoryId: $candidate->categoryId === null ? null : ($parents[$candidate->categoryId] ?? null),
             frequency: $candidate->frequency,
             amount: $amount,
             monthly: (int) round($yearly / 12),
             yearly: $yearly,
             lastChargedOn: $candidate->lastChargedOn,
+            nextChargeOn: $candidate->nextDate,
+            transactionIds: $candidate->transactionIds,
         );
     }
 }

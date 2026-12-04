@@ -2,19 +2,26 @@
 
 namespace App\Services\Forecast;
 
-use App\Enums\ForecastSuggestionKind;
 use App\Models\Account;
-use App\Models\ForecastDismissal;
-use App\Models\ForecastRecurringDrop;
+use App\Models\ForecastRecurringKind;
+use App\Models\ForecastRecurringView;
 use App\Models\User;
 use App\Services\Forecast\Data\RecurringCharge;
 
 /**
- * The "Recurring transactions" card of one space: each recurring charge
- * (see RecurringCharges) with its account, whether the user is dropping it
- * (from which month, and how much that took off the forecast, which is
- * less than the charge when its category had less left) or keeping it,
- * and what they all cost a month, per currency. Dropped and kept charges stay listed.
+ * The Transactions page's "Recurring charges" panel of one space: each
+ * recurring charge (see RecurringCharges) with its account, and what they
+ * all cost a month and a year, per currency. The transactions each charge
+ * was detected from mark its rows, and `unreviewedCount` is what its header
+ * button counts: the charges not classified yet or new to the user, each
+ * once. A charge is new (`isNew`) until the user opens the panel with it in
+ * it (see ForecastRecurringViewController).
+ *
+ * A charge's `kind` (`subscription` or `fixed`) is the one the user moved it
+ * to (see ForecastRecurringKindController), and `kindSource` says who set it;
+ * both are null for a charge nobody classified yet. Sync adaptation: the fork
+ * does not take upstream's AI classification, so nothing here writes the
+ * `ai` source, and nothing is sent anywhere to classify a charge.
  *
  * An account name still encrypted on the owner's device goes out empty, and
  * so does a charge name read from encrypted descriptions alone: the client
@@ -22,61 +29,94 @@ use App\Services\Forecast\Data\RecurringCharge;
  */
 class RecurringChargesPresenter
 {
-    public function __construct(
-        private readonly RecurringCharges $charges,
-        private readonly RecurringChargeDrops $drops,
-    ) {}
+    public function __construct(private readonly RecurringCharges $charges) {}
 
     /**
-     * @return array{charges: list<array<string, mixed>>, totals: list<array{currencyCode: string, monthly: int}>}
+     * `today` is the owner's day the charges were detected on, which the
+     * Transactions page's panel tells a late charge by (sync adaptation:
+     * never the browser's clock).
+     *
+     * @return array{charges: list<array<string, mixed>>, totals: list<array{currencyCode: string, monthly: int, yearly: int}>, unreviewedCount: int, today: string}
      */
     public function present(User $user, string $spaceId): array
     {
-        $charges = $this->charges->for($user, $spaceId);
+        $today = $user->localToday()->toDateString();
+        $charges = $this->charges->for($user, $spaceId, $today);
         $accounts = Account::query()->whereKey(array_unique(array_map(fn (RecurringCharge $charge): string => $charge->accountId, $charges)))->get(['id', 'name', 'name_iv'])
             ->mapWithKeys(fn (Account $account): array => [$account->id => $account->readableName()]);
-        $expenseCategoryIds = $this->drops->expenseCategoryIds($user);
-        $drops = ForecastRecurringDrop::query()->where('user_id', $user->id)->forSpace($spaceId)->with('adjustment')->get()->keyBy('charge_key');
-        $kept = ForecastDismissal::query()->where('user_id', $user->id)->forSpace($spaceId)->where('kind', ForecastSuggestionKind::Kept)->pluck('fingerprint')->flip();
-        $totals = [];
-
-        foreach ($charges as $charge) {
-            $totals[$charge->currencyCode] = ($totals[$charge->currencyCode] ?? 0) + $charge->monthly;
-        }
+        $kinds = ForecastRecurringKind::query()->where('user_id', $user->id)->forSpace($spaceId)->get()->keyBy('charge_key');
+        $seen = $this->seenKeys($user, $spaceId, $charges);
+        $presented = array_map(fn (RecurringCharge $charge): array => $this->chargeOf($charge, $accounts->get($charge->accountId), $kinds->get($charge->key), ! isset($seen[$charge->key])), $charges);
 
         return [
-            'charges' => array_map(fn (RecurringCharge $charge): array => [
-                'key' => $charge->key,
-                'name' => $charge->name,
-                'accountId' => $charge->accountId,
-                'accountName' => $accounts->get($charge->accountId),
-                'currencyCode' => $charge->currencyCode,
-                'frequency' => $charge->frequency->value,
-                'amount' => $charge->amount,
-                'monthly' => $charge->monthly,
-                'yearly' => $charge->yearly,
-                'lastChargedOn' => $charge->lastChargedOn,
-                'canDrop' => $this->drops->canDrop($charge, $expenseCategoryIds),
-                'drop' => $this->dropOf($drops->get($charge->key)),
-                'kept' => $kept->has($charge->key),
-            ], $charges),
-            'totals' => array_map(fn (string $currency, int $monthly): array => ['currencyCode' => $currency, 'monthly' => $monthly], array_keys($totals), $totals),
+            'charges' => $presented,
+            'totals' => $this->totals($charges),
+            'unreviewedCount' => count(array_filter($presented, fn (array $charge): bool => $charge['kind'] === null || $charge['isNew'])),
+            'today' => $today,
         ];
     }
 
     /**
-     * @return array{id: string, month: string, reduction: int}|null
+     * @return array<string, mixed>
      */
-    private function dropOf(?ForecastRecurringDrop $drop): ?array
+    private function chargeOf(RecurringCharge $charge, ?string $accountName, ?ForecastRecurringKind $kind, bool $isNew): array
     {
-        if ($drop === null) {
-            return null;
+        return [
+            'key' => $charge->key,
+            'name' => $charge->name,
+            'accountId' => $charge->accountId,
+            'accountName' => $accountName,
+            'currencyCode' => $charge->currencyCode,
+            'frequency' => $charge->frequency->value,
+            'amount' => $charge->amount,
+            'monthly' => $charge->monthly,
+            'yearly' => $charge->yearly,
+            'lastChargedOn' => $charge->lastChargedOn,
+            'nextChargeOn' => $charge->nextChargeOn,
+            'transactionIds' => $charge->transactionIds,
+            'kind' => $kind?->kind?->value,
+            'kindSource' => $kind?->source->value,
+            'isNew' => $isNew,
+        ];
+    }
+
+    /**
+     * The keys of `$charges` the user has seen in the space, as array keys.
+     *
+     * @param  list<RecurringCharge>  $charges
+     * @return array<string, int>
+     */
+    private function seenKeys(User $user, string $spaceId, array $charges): array
+    {
+        if ($charges === []) {
+            return [];
         }
 
-        return [
-            'id' => $drop->id,
-            'month' => ForecastCalendar::monthKey($drop->adjustment->starts_on->toDateString()),
-            'reduction' => $drop->reduction,
-        ];
+        return ForecastRecurringView::query()
+            ->where('user_id', $user->id)
+            ->forSpace($spaceId)
+            ->whereIn('charge_key', array_map(fn (RecurringCharge $charge): string => $charge->key, $charges))
+            ->pluck('charge_key')
+            ->flip()
+            ->all();
+    }
+
+    /**
+     * What the charges cost a month and a year, per currency.
+     *
+     * @param  list<RecurringCharge>  $charges
+     * @return list<array{currencyCode: string, monthly: int, yearly: int}>
+     */
+    private function totals(array $charges): array
+    {
+        $totals = [];
+
+        foreach ($charges as $charge) {
+            $totals[$charge->currencyCode] ??= ['currencyCode' => $charge->currencyCode, 'monthly' => 0, 'yearly' => 0];
+            $totals[$charge->currencyCode]['monthly'] += $charge->monthly;
+            $totals[$charge->currencyCode]['yearly'] += $charge->yearly;
+        }
+
+        return array_values($totals);
     }
 }

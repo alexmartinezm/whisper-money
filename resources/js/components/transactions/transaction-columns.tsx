@@ -27,6 +27,7 @@ import {
 import { type Category } from '@/types/category';
 import { type Label } from '@/types/label';
 import { type DecryptedTransaction } from '@/types/transaction';
+import { type ReactNode } from 'react';
 
 interface CreateColumnsOptions {
     categories: Category[];
@@ -60,6 +61,11 @@ interface CreateColumnsOptions {
     displayRow?: DisplayRow;
     /** A short tag after a row's description, or nothing. */
     badgeOf?: (transaction: DecryptedTransaction) => string | null | undefined;
+    /**
+     * Something to click right after a row's description (an icon button),
+     * or nothing.
+     */
+    markOf?: (transaction: DecryptedTransaction) => ReactNode;
 }
 
 export function createTransactionColumns({
@@ -81,6 +87,7 @@ export function createTransactionColumns({
     statementPayments,
     displayRow,
     badgeOf,
+    markOf,
 }: CreateColumnsOptions): ColumnDef<DecryptedTransaction>[] {
     return [
         {
@@ -133,6 +140,7 @@ export function createTransactionColumns({
             onUnsplit,
             displayRow,
             badgeOf,
+            markOf,
         }),
         {
             accessorKey: 'creditor_name',

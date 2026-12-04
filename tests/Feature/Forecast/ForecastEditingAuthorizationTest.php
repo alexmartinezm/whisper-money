@@ -3,6 +3,7 @@
 use App\Enums\AccountType;
 use App\Enums\ForecastSuggestionKind;
 use App\Features\Forecast;
+use App\Features\RecurringChargesInTransactions;
 use App\Models\Account;
 use App\Models\AccountBalance;
 use App\Models\Category;
@@ -16,6 +17,8 @@ use App\Models\ForecastItemOverride;
 use App\Models\ForecastItemVersion;
 use App\Models\ForecastMatch;
 use App\Models\ForecastRecurringDrop;
+use App\Models\ForecastRecurringKind;
+use App\Models\ForecastRecurringView;
 use App\Models\ForecastReviewCompletion;
 use App\Models\ForecastSnapshot;
 use App\Models\Space;
@@ -23,8 +26,10 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Services\Forecast\Data\RecurringCharge;
 use App\Services\Forecast\RecurringCharges;
+use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Laravel\Pennant\Feature;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /*
  * Every forecast edit names rows by id, in the URL or in the body, and the
@@ -99,6 +104,8 @@ function forecastAuthzWrites(): array
         'alerts' => ForecastAlert::query()->orderBy('id')->get(['id', 'snoozed_until', 'resolved_at'])->toArray(),
         'drops' => ForecastRecurringDrop::query()->orderBy('id')->get(['id', 'reduction'])->toArray(),
         'kept' => ForecastDismissal::query()->where('kind', ForecastSuggestionKind::Kept)->orderBy('id')->pluck('id')->all(),
+        'kinds' => ForecastRecurringKind::query()->orderBy('id')->get(['id', 'kind'])->toArray(),
+        'views' => ForecastRecurringView::query()->orderBy('id')->get(['id', 'charge_key', 'seen_at'])->toArray(),
     ];
 }
 
@@ -388,16 +395,17 @@ it('starts over only the user\'s own forecast in the active space, and keeps som
 })->with('foreign rows');
 
 /*
- * The "Recurring transactions" card names a charge by its key in the body,
- * and a drop to undo by id in the URL (sync adaptation). A key is looked up
- * among the charges the user pays in their active space, on the accounts the
- * forecast includes, so one of someone else's, of another space or of an
- * account set aside reads as missing.
+ * The Transactions page's "Recurring charges" panel names a charge by its
+ * key in the body (sync adaptation). A key is looked up among the charges
+ * the user pays in their active space, on the accounts the forecast
+ * includes, so one of someone else's, of another space or of an account set
+ * aside reads as missing. Keeping and dropping a charge, and undoing either,
+ * went with upstream #1458.
  */
 
 /**
  * Books a gym the source pays every month on its checking account, and
- * returns that charge's key, as the source's own card names it.
+ * returns that charge's key, as the source's own panel names it.
  *
  * @param  array{account: Account, category: Category}  $rows
  */
@@ -414,86 +422,190 @@ function forecastAuthzCharge(array $rows): string
     return collect($charges)->firstOrFail(fn (RecurringCharge $charge): bool => $charge->name === 'Basic Fit')->key;
 }
 
-dataset('charge endpoints', [
-    'drop it (POST forecast/recurring-charges/drops)' => 'forecast.recurring-charges.drops.store',
-    'keep it (POST forecast/recurring-charges/keeps)' => 'forecast.recurring-charges.keeps.store',
-]);
-
-it('refuses to drop or keep a charge of someone else, or of another space, and writes nothing', function (string $route, string $whose) {
-    $key = forecastAuthzCharge($this->rows[$whose]);
-    $before = forecastAuthzWrites();
-
-    $this->actingAs($this->user)->post(route($route), ['key' => $key])->assertNotFound();
-
-    expect(forecastAuthzWrites())->toBe($before);
-})->with('charge endpoints')->with('foreign rows');
-
-it('drops or keeps a charge of the user\'s own with the same request', function (string $route) {
-    $key = forecastAuthzCharge($this->rows['mine']);
-    $before = forecastAuthzWrites();
-
-    $this->actingAs($this->user)->post(route($route), ['key' => $key])->assertRedirect()->assertSessionHasNoErrors();
-
-    expect(forecastAuthzWrites())->not->toBe($before);
-})->with('charge endpoints');
-
-it('reads a charge on an account of the user\'s own that is archived or left out of the forecast as missing', function (string $route, string $state) {
+it('reads a charge on an account of the user\'s own that is archived or left out of the forecast as missing', function (string $state) {
+    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
     $key = forecastAuthzCharge($this->rows['mine']);
     forecastAuthzSetAside($this->rows['mine']['account'], $state);
     $before = forecastAuthzWrites();
 
-    $this->actingAs($this->user)->post(route($route), ['key' => $key])->assertNotFound();
+    $this->actingAs($this->user)->put(route('forecast.recurring-charges.kinds.update'), ['key' => $key, 'kind' => 'fixed'])->assertNotFound();
 
-    expect(forecastAuthzWrites())->toBe($before);
-})->with('charge endpoints')->with('set-aside accounts');
+    $opened = $this->actingAs($this->user)->getJson(route('forecast.recurring-charges.show', $key))->assertNotFound();
 
-/**
- * A drop of the source's, lowering an estimate of its checking account.
- *
- * @param  array{account: Account}  $rows
+    $marked = $this->actingAs($this->user)->from(route('transactions.index'))
+        ->post(route('forecast.recurring-charges.views.store'), ['keys' => [$key]]);
+
+    expect($opened->json())->not->toHaveKeys(['months', 'transactions'])
+        ->and($opened->getContent())->not->toContain('GYM')
+        ->and([$marked->status(), $marked->headers->get('Location')])->toBe([302, route('transactions.index')])
+        ->and(forecastAuthzWrites())->toBe($before)
+        ->and(ForecastRecurringKind::query()->count())->toBe(0)
+        ->and(ForecastRecurringView::query()->count())->toBe(0);
+})->with('set-aside accounts');
+
+/*
+ * The Transactions page's panel moves a charge between Subscriptions and
+ * Fixed by its key in the body (upstream #1451). The key is looked up among
+ * the charges the user pays in their active space (RecurringChargeRequest),
+ * so one of someone else's, of another space, or one nobody pays reads as
+ * missing, and nothing is stored under it (sync adaptation). The panel's own
+ * flag is on, as its route needs.
  */
-function forecastAuthzDrop(array $rows): ForecastRecurringDrop
-{
-    $account = $rows['account'];
-    $owned = ['user_id' => $account->user_id, 'space_id' => $account->space_id];
-    $adjustment = ForecastEstimateAdjustment::factory()->create([...$owned, 'account_id' => $account->id, 'starts_on' => '2026-12-01', 'ends_on' => null, 'amount' => 1000]);
+it('refuses to move a charge of someone else, or of another space, between kinds, and writes nothing', function (string $whose) {
+    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
+    $key = forecastAuthzCharge($this->rows[$whose]);
+    $before = forecastAuthzWrites();
 
-    return ForecastRecurringDrop::factory()->create([...$owned, 'forecast_estimate_adjustment_id' => $adjustment->id, 'reduction' => 4500, 'adjustment_amount' => 1000, 'created_adjustment' => false]);
-}
+    $this->actingAs($this->user)->put(route('forecast.recurring-charges.kinds.update'), ['key' => $key, 'kind' => 'fixed'])->assertNotFound();
 
-it('refuses to undo a drop of someone else, or of another space, and writes nothing', function (string $whose) {
-    $drop = forecastAuthzDrop($this->rows[$whose]);
-    $before = [forecastAuthzWrites(), $drop->adjustment->fresh()->amount];
-
-    $this->actingAs($this->user)->delete(route('forecast.recurring-charges.drops.destroy', $drop))->assertNotFound();
-
-    expect([forecastAuthzWrites(), $drop->adjustment->fresh()->amount])->toBe($before);
+    expect(forecastAuthzWrites())->toBe($before)
+        ->and(ForecastRecurringKind::query()->count())->toBe(0);
 })->with('foreign rows');
 
-it('undoes a drop of the user\'s own with the same request', function () {
-    $drop = forecastAuthzDrop($this->rows['mine']);
+it('refuses to move a charge under a key nobody pays, and writes nothing', function () {
+    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
+    forecastAuthzCharge($this->rows['mine']);
+    $before = forecastAuthzWrites();
 
-    $this->actingAs($this->user)->delete(route('forecast.recurring-charges.drops.destroy', $drop))->assertRedirect();
+    $this->actingAs($this->user)->put(route('forecast.recurring-charges.kinds.update'), ['key' => sha1('nobody pays this'), 'kind' => 'fixed'])->assertNotFound();
 
-    expect(ForecastRecurringDrop::query()->whereKey($drop->id)->exists())->toBeFalse()
-        ->and($drop->adjustment->fresh()->amount)->toBe(5500);
+    expect(forecastAuthzWrites())->toBe($before)
+        ->and(ForecastRecurringKind::query()->count())->toBe(0);
+});
+
+it('moves a charge of the user\'s own between kinds with the same request', function () {
+    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
+    $key = forecastAuthzCharge($this->rows['mine']);
+
+    $this->actingAs($this->user)->put(route('forecast.recurring-charges.kinds.update'), ['key' => $key, 'kind' => 'fixed'])->assertRedirect()->assertSessionHasNoErrors();
+
+    expect(ForecastRecurringKind::query()->sole())
+        ->user_id->toBe($this->user->id)
+        ->space_id->toBe($this->user->activeSpace()->id)
+        ->charge_key->toBe($key);
 });
 
 /*
- * Letting go of a kept charge works by the key alone, so a kept charge that
- * stopped repeating can still go: it only ever deletes the user's own, in
- * their active space, whoever else kept a charge under the same key.
+ * Opening the panel marks the charges it showed as seen, by their keys in
+ * the body (upstream #1460). Upstream stores any key under the user and
+ * their space without looking it up; here a key is looked up among the
+ * charges the user pays in their active space (sync adaptation), so one of
+ * someone else's, of another space or one nobody pays is dropped: the
+ * response is the same as for one of the user's own, and nothing is stored.
  */
-it('lets go of the user\'s own kept charge only, never another\'s under the same key', function (string $whose) {
-    $key = RecurringCharge::keyOf($this->rows[$whose]['account']->id, 'basic fit');
-    $kept = fn (array $rows): ForecastDismissal => ForecastDismissal::factory()->create([
-        'user_id' => $rows['account']->user_id, 'space_id' => $rows['account']->space_id, 'fingerprint' => $key, 'kind' => ForecastSuggestionKind::Kept,
-    ]);
-    $theirs = $kept($this->rows[$whose]);
-    $mine = $kept($this->rows['mine']);
 
-    $this->actingAs($this->user)->delete(route('forecast.recurring-charges.keeps.destroy'), ['key' => $key])->assertRedirect();
+/**
+ * Marks `$keys` seen from the Transactions page, as the panel does, and
+ * returns the response's status and where it sends the user back to.
+ *
+ * @param  list<string>  $keys
+ * @return array{int, string|null}
+ */
+function forecastAuthzMarkSeen(User $user, array $keys): array
+{
+    $response = test()->actingAs($user)->from(route('transactions.index'))
+        ->post(route('forecast.recurring-charges.views.store'), ['keys' => $keys]);
 
-    expect(ForecastDismissal::query()->pluck('id')->all())->toBe([$theirs->id])
-        ->and($mine->fresh())->toBeNull();
+    return [$response->status(), $response->headers->get('Location')];
+}
+
+it('answers a key of someone else\'s charge, or of another space\'s, as one of the user\'s own, and stores nothing', function (string $whose) {
+    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
+    forecastAuthzCharge($this->rows['mine']);
+    $key = forecastAuthzCharge($this->rows[$whose]);
+    $before = forecastAuthzWrites();
+
+    expect(forecastAuthzMarkSeen($this->user, [$key]))->toBe([302, route('transactions.index')])
+        ->and(forecastAuthzWrites())->toBe($before)
+        ->and(ForecastRecurringView::query()->count())->toBe(0);
 })->with('foreign rows');
+
+it('answers a key nobody pays as one of the user\'s own, and stores nothing', function () {
+    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
+    forecastAuthzCharge($this->rows['mine']);
+    $before = forecastAuthzWrites();
+
+    expect(forecastAuthzMarkSeen($this->user, [sha1('nobody pays this')]))->toBe([302, route('transactions.index')])
+        ->and(forecastAuthzWrites())->toBe($before)
+        ->and(ForecastRecurringView::query()->count())->toBe(0);
+});
+
+it('marks a charge of the user\'s own as seen with the same request, under the user and their active space', function () {
+    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
+    $key = forecastAuthzCharge($this->rows['mine']);
+
+    expect(forecastAuthzMarkSeen($this->user, [$key]))->toBe([302, route('transactions.index')])
+        ->and(ForecastRecurringView::query()->sole())
+        ->user_id->toBe($this->user->id)
+        ->space_id->toBe($this->user->activeSpace()->id)
+        ->charge_key->toBe($key);
+});
+
+it('stores only the user\'s own keys out of a mix, once each, keeping the day each was first seen', function () {
+    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
+    $mine = forecastAuthzCharge($this->rows['mine']);
+    $foreign = [forecastAuthzCharge($this->rows['stranger']), forecastAuthzCharge($this->rows['elsewhere']), forecastAuthzCharge($this->rows['member']), sha1('nobody pays this')];
+
+    expect(forecastAuthzMarkSeen($this->user, [$foreign[0], $mine, ...array_slice($foreign, 1)]))->toBe([302, route('transactions.index')]);
+    $firstSeenAt = ForecastRecurringView::query()->sole()->seen_at;
+
+    $this->travel(1)->day();
+
+    expect(forecastAuthzMarkSeen($this->user, [$mine, ...$foreign]))->toBe([302, route('transactions.index')])
+        ->and(ForecastRecurringView::query()->pluck('charge_key')->all())->toBe([$mine])
+        ->and(ForecastRecurringView::query()->sole()->seen_at->equalTo($firstSeenAt))->toBeTrue();
+});
+
+/*
+ * Opening a charge (upstream #1459) names it by its key in the URL, which
+ * ShowRecurringChargeRequest looks up among the charges the user pays in
+ * their active space, as moving it between kinds does: one of someone
+ * else's, of another space or one nobody pays reads as missing and sends no
+ * figure or transaction. A key that is not 40 lowercase hex characters
+ * matches no route at all. The key is not a row's id, so ScopesForecastEdits
+ * has nothing to look up here.
+ */
+it('refuses to open a charge of someone else, or of another space, and sends nothing of it', function (string $whose) {
+    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
+    forecastAuthzCharge($this->rows['mine']);
+    $key = forecastAuthzCharge($this->rows[$whose]);
+
+    $response = $this->actingAs($this->user)->getJson(route('forecast.recurring-charges.show', $key))->assertNotFound();
+
+    expect($response->json())->not->toHaveKeys(['months', 'transactions'])
+        ->and($response->getContent())->not->toContain('GYM');
+})->with('foreign rows');
+
+it('refuses to open a charge under a key nobody pays', function () {
+    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
+    forecastAuthzCharge($this->rows['mine']);
+
+    $response = $this->actingAs($this->user)->getJson(route('forecast.recurring-charges.show', sha1('nobody pays this')))->assertNotFound();
+
+    expect($response->json())->not->toHaveKeys(['months', 'transactions']);
+});
+
+it('matches no route for a key that is not 40 lowercase hex characters', function (string $key) {
+    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
+    forecastAuthzCharge($this->rows['mine']);
+
+    expect(fn () => app('router')->getRoutes()->match(Request::create("/forecast/recurring-charges/{$key}")))
+        ->toThrow(NotFoundHttpException::class);
+
+    $this->actingAs($this->user)->getJson("/forecast/recurring-charges/{$key}")->assertNotFound();
+})->with([
+    'upper case' => [strtoupper(sha1('gym'))],
+    'one short' => [substr(sha1('gym'), 0, 39)],
+    'one long' => [sha1('gym').'a'],
+    'not hex' => [str_repeat('z', 40)],
+]);
+
+it('opens a charge of the user\'s own with the same request', function () {
+    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
+    $key = forecastAuthzCharge($this->rows['mine']);
+
+    $this->actingAs($this->user)->getJson(route('forecast.recurring-charges.show', $key))
+        ->assertOk()
+        ->assertJsonCount(12, 'months')
+        ->assertJsonCount(7, 'transactions');
+});

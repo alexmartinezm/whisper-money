@@ -55,6 +55,11 @@ export interface Features {
     customDashboards: boolean;
     /** The cash-flow forecast and the reorganised user menu that ships with it. */
     forecast: boolean;
+    /**
+     * The Transactions page shows the "Recurring charges" button, panel and
+     * row marks. Its own flag: it does not need `forecast`.
+     */
+    recurringInTransactions: boolean;
 }
 
 /** A bank connection that stopped syncing until the user reconnects it. */

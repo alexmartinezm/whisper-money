@@ -1,3 +1,4 @@
+import { backClosesTestHistory } from '@/hooks/back-closes-test-history';
 import { captureEvent } from '@/lib/posthog';
 import { evaluateRulesForNewTransaction } from '@/lib/rule-engine';
 import { transactionSyncService } from '@/services/transaction-sync';
@@ -7,6 +8,7 @@ import type { Label } from '@/types/label';
 import type { DecryptedTransaction } from '@/types/transaction';
 import { todayDateString } from '@/utils/date';
 import {
+    act,
     cleanup,
     fireEvent,
     render,
@@ -14,7 +16,7 @@ import {
     waitFor,
 } from '@testing-library/react';
 import type React from 'react';
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EditTransactionDialog } from './edit-transaction-dialog';
@@ -2307,7 +2309,7 @@ describe('the row actions in the edit dialog', () => {
         onOpenChange = vi.fn(),
         mode = 'edit' as 'edit' | 'create',
     } = {}) {
-        render(
+        return render(
             <EditTransactionDialog
                 transaction={transaction}
                 categories={[]}
@@ -2434,6 +2436,74 @@ describe('the row actions in the edit dialog', () => {
 
         expect(onOpenChange).toHaveBeenCalledWith(false);
         expect(rowActions.onUnsplit).toHaveBeenCalledWith(part);
+    });
+
+    describe('and the browser back', () => {
+        let history: Awaited<ReturnType<typeof backClosesTestHistory>>;
+
+        beforeEach(async () => {
+            history = await backClosesTestHistory();
+        });
+
+        afterEach(() => {
+            history.stop();
+            vi.restoreAllMocks();
+        });
+
+        it('closes on back, and the page never sees the pop', async () => {
+            const onOpenChange = vi.fn();
+            renderDialog({ onOpenChange });
+
+            expect(window.history.state).toEqual({ page: 'transactions' });
+
+            act(() => window.history.back());
+
+            await waitFor(() =>
+                expect(onOpenChange).toHaveBeenCalledWith(false),
+            );
+            expect(history.page).not.toHaveBeenCalled();
+            expect(window.location.pathname).toBe('/start');
+        });
+
+        it('gives its entry back silently when it closes for a split', async () => {
+            const go = vi.spyOn(window.history, 'go');
+            const rowActions = rowActionHandlers();
+            const onSuccess = vi.fn();
+
+            // The page's own state closes the dialog, as a real page's does:
+            // the pop comes from Split closing it, not from an unmount.
+            function Page() {
+                const [open, setOpen] = useState(true);
+
+                return (
+                    <EditTransactionDialog
+                        transaction={rowTransaction}
+                        categories={[]}
+                        accounts={[]}
+                        banks={[]}
+                        labels={[]}
+                        open={open}
+                        onOpenChange={setOpen}
+                        onSuccess={onSuccess}
+                        rowActions={rowActions}
+                        mode="edit"
+                    />
+                );
+            }
+
+            render(<Page />);
+            expect(go).not.toHaveBeenCalled();
+
+            openMoreActions();
+            fireEvent.click(
+                await screen.findByRole('menuitem', { name: 'Split' }),
+            );
+            expect(rowActions.onSplit).toHaveBeenCalledWith(rowTransaction);
+
+            await waitFor(() => expect(go).toHaveBeenCalledWith(-1));
+            await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+            expect(history.page).not.toHaveBeenCalled();
+        });
     });
 
     it('hides the menu without row actions, and when creating', () => {
