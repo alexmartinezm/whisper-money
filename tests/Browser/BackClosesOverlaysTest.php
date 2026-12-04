@@ -156,9 +156,9 @@ it('leaves a level of the user menu sheet, then the sheet, before leaving the pa
 
 it('keeps the visit when an entry of the user menu sheet navigates', function () {
     $page = openUserMenuSheet(transactionsFromDashboard(390, 844))
-        ->click('[data-testid="user-menu-sheet"] a[href$="/budgets"]')
+        ->click('[data-testid="user-menu-sheet"] a[href$="/accounts"]')
         ->wait(1)
-        ->assertPathIs('/budgets')
+        ->assertPathIs('/accounts')
         ->assertMissing('[data-testid="user-menu-sheet"]');
 
     goBack($page)->assertPathIs('/transactions');
@@ -180,11 +180,11 @@ it('keeps the visit when an entry inside a level of the user menu sheet navigate
 it('keeps the visit when the entry tapped was already prefetched', function () {
     // A prefetched visit can resolve before the sheet's entry is popped.
     $page = openUserMenuSheet(transactionsFromDashboard(390, 844))
-        ->hover('[data-testid="user-menu-sheet"] a[href$="/budgets"]')
+        ->hover('[data-testid="user-menu-sheet"] a[href$="/accounts"]')
         ->wait(2)
-        ->click('[data-testid="user-menu-sheet"] a[href$="/budgets"]')
+        ->click('[data-testid="user-menu-sheet"] a[href$="/accounts"]')
         ->wait(1)
-        ->assertPathIs('/budgets')
+        ->assertPathIs('/accounts')
         ->assertMissing('[data-testid="user-menu-sheet"]');
 
     goBack($page)->assertPathIs('/transactions');

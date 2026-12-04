@@ -510,9 +510,9 @@ describe('user menu (phone)', () => {
         const sheet = openSheet();
 
         expect(screen.queryByRole('menu')).toBeNull();
-        expect(groupLinks(sheet, 'Money')).toEqual(['/budgets']);
+        expect(groupLinks(sheet, 'Money')).toEqual(['/accounts']);
         expect(
-            within(sheet).getByText('Spending limits and savings goals'),
+            within(sheet).getByText('Balances and net worth'),
         ).toBeInTheDocument();
         expect(groupLinks(sheet, 'Organize')).toEqual([
             '/settings/categories',
@@ -528,15 +528,17 @@ describe('user menu (phone)', () => {
         expect(within(sheet).queryByText('Admin')).toBeNull();
     });
 
-    it('adds Accounts after Budgets once Forecast takes its tab', () => {
+    it('adds Forecast after Accounts with its flag, and never Planning', () => {
         setPage({ forecast: true });
         mobile.value = true;
         render(<NavUser />);
 
-        expect(groupLinks(openSheet(), 'Money')).toEqual([
-            '/budgets',
-            '/accounts',
-        ]);
+        const sheet = openSheet();
+
+        expect(groupLinks(sheet, 'Money')).toEqual(['/accounts', '/forecast']);
+        expect(
+            within(sheet).queryByRole('link', { name: /planning/i }),
+        ).toBeNull();
     });
 
     /*
@@ -544,21 +546,21 @@ describe('user menu (phone)', () => {
      * last in Money, whenever its flag is on (sync adaptation).
      */
     it.each([
-        { forecast: false, recurringTransactions: false, money: ['/budgets'] },
+        { forecast: false, recurringTransactions: false, money: ['/accounts'] },
         {
             forecast: false,
             recurringTransactions: true,
-            money: ['/budgets', '/recurring'],
+            money: ['/accounts', '/recurring'],
         },
         {
             forecast: true,
             recurringTransactions: false,
-            money: ['/budgets', '/accounts'],
+            money: ['/accounts', '/forecast'],
         },
         {
             forecast: true,
             recurringTransactions: true,
-            money: ['/budgets', '/accounts', '/recurring'],
+            money: ['/accounts', '/forecast', '/recurring'],
         },
     ])(
         'lists Recurring in More whenever its flag is on: %o',
@@ -817,16 +819,18 @@ describe('user menu sheet and the browser back', () => {
         const go = vi.spyOn(window.history, 'go');
         render(<NavUser />);
         const sheet = openSheet();
-        const budgets = within(sheet).getByRole('link', { name: /^planning/i });
+        const accounts = within(sheet).getByRole('link', {
+            name: /^accounts/i,
+        });
 
         act(() => {
             // Inertia's visit has already pushed the new page.
-            window.history.pushState({ page: 'budgets' }, '', '/budgets');
-            fireEvent.click(budgets);
+            window.history.pushState({ page: 'accounts' }, '', '/accounts');
+            fireEvent.click(accounts);
         });
 
         expect(go).toHaveBeenCalledOnce();
         expect(go).toHaveBeenCalledWith(-2);
-        expect(window.location.pathname).toBe('/budgets');
+        expect(window.location.pathname).toBe('/accounts');
     });
 });

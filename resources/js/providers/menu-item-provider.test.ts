@@ -7,6 +7,7 @@ import {
     getMobileNavItems,
     getMoreNavItems,
     getOrganizeNavItems,
+    isMorePage,
     isNavItemActive,
     isSettingsPage,
 } from './menu-item-provider';
@@ -17,6 +18,11 @@ const features = (overrides: Partial<Features> = {}) =>
 const mobileBar = (flags: Partial<Features>, locale: string) =>
     getMobileNavItems(getMainNavItems(features(flags), locale)).map(
         (item) => item.mobileTitle,
+    );
+
+const moreGroup = (flags: Partial<Features>) =>
+    getMoreNavItems(getMainNavItems(features(flags), 'en')).map(
+        (item) => item.id,
     );
 
 describe('menu item provider', () => {
@@ -38,18 +44,18 @@ describe('menu item provider', () => {
         ]);
     });
 
-    it('keeps the mobile bar as it was with the flag off, Accounts included', () => {
+    it('puts Planning on the mobile bar and leaves Accounts to More (owner decision)', () => {
         expect(mobileBar({}, 'es')).toEqual([
             'Inicio',
             'Cashflow',
-            'Cuentas',
             'Movim.',
+            'Plan',
         ]);
         expect(mobileBar({}, 'en')).toEqual([
             'Home',
             'Cashflow',
-            'Accounts',
             'Movements',
+            'Plan',
         ]);
     });
 
@@ -64,25 +70,24 @@ describe('menu item provider', () => {
         expect(mobileBar({}, 'de-DE')).toEqual([
             'Home',
             'Cashflow',
-            'Accounts',
             'Movements',
+            'Plan',
         ]);
         expect(getMobileLabel('more', 'de-DE')).toBe('More');
     });
 
     it('labels the mobile bar in French', () => {
         // The fork's own French labels, kept until the rename (sync adaptation).
-        const flagOff = ['Accueil', 'Cashflow', 'Comptes', 'Mouv.'];
-        const flagOn = ['Accueil', 'Cashflow', 'Prévision', 'Mouv.'];
+        const bar = ['Accueil', 'Cashflow', 'Mouv.', 'Plan'];
 
-        expect(mobileBar({}, 'fr')).toEqual(flagOff);
-        expect(mobileBar({}, 'fr-FR')).toEqual(flagOff);
-        expect(mobileBar({ forecast: true }, 'fr')).toEqual(flagOn);
-        expect(mobileBar({ forecast: true }, 'fr-FR')).toEqual(flagOn);
+        expect(mobileBar({}, 'fr')).toEqual(bar);
+        expect(mobileBar({}, 'fr-FR')).toEqual(bar);
+        expect(mobileBar({ forecast: true }, 'fr')).toEqual(bar);
+        expect(mobileBar({ forecast: true }, 'fr-FR')).toEqual(bar);
         expect(getMobileLabel('more', 'fr')).toBe('Plus');
     });
 
-    it('puts Forecast after Cashflow with the flag on, in both the sidebar and the mobile bar', () => {
+    it('puts Forecast after Cashflow in the sidebar with the flag on', () => {
         const items = getMainNavItems(features({ forecast: true }), 'es');
 
         expect(items.map((item) => item.title)).toEqual([
@@ -95,35 +100,35 @@ describe('menu item provider', () => {
         ]);
     });
 
-    it('swaps Accounts for Forecast in the mobile bar with the flag on', () => {
+    it('keeps Forecast off the mobile bar with the flag on', () => {
         expect(mobileBar({ forecast: true }, 'es')).toEqual([
             'Inicio',
             'Cashflow',
-            'Previsión',
             'Movim.',
+            'Plan',
         ]);
         expect(mobileBar({ forecast: true }, 'en')).toEqual([
             'Home',
             'Cashflow',
-            'Forecast',
             'Movements',
+            'Plan',
         ]);
     });
 
-    it('gives the French bar its Forecast label (sync adaptation)', () => {
+    it('keeps Forecast off the French bar too', () => {
         expect(mobileBar({ forecast: true }, 'fr')).toEqual([
             'Accueil',
             'Cashflow',
-            'Prévision',
             'Mouv.',
+            'Plan',
         ]);
     });
 
     /*
      * The fork's Recurring item (sync adaptation): the four combinations of
      * the two flags, for the sidebar, the mobile bar and More. The bar keeps
-     * upstream's four tabs in every one; Recurring stays in the sidebar and
-     * opens from More, after Planning and Accounts.
+     * the same four tabs in every one; Recurring stays in the sidebar and
+     * opens from More, after Accounts and Forecast.
      */
     it.each([
         {
@@ -135,8 +140,8 @@ describe('menu item provider', () => {
                 'Transactions',
                 'Planning',
             ],
-            bar: ['Accueil', 'Cashflow', 'Comptes', 'Mouv.'],
-            more: ['budgets'],
+            bar: ['Accueil', 'Cashflow', 'Mouv.', 'Plan'],
+            more: ['accounts'],
         },
         {
             flags: { recurringTransactions: true },
@@ -148,8 +153,8 @@ describe('menu item provider', () => {
                 'Planning',
                 'Recurring',
             ],
-            bar: ['Accueil', 'Cashflow', 'Comptes', 'Mouv.'],
-            more: ['budgets', 'recurring'],
+            bar: ['Accueil', 'Cashflow', 'Mouv.', 'Plan'],
+            more: ['accounts', 'recurring'],
         },
         {
             flags: { forecast: true },
@@ -161,8 +166,8 @@ describe('menu item provider', () => {
                 'Transactions',
                 'Planning',
             ],
-            bar: ['Accueil', 'Cashflow', 'Prévision', 'Mouv.'],
-            more: ['budgets', 'accounts'],
+            bar: ['Accueil', 'Cashflow', 'Mouv.', 'Plan'],
+            more: ['accounts', 'forecast'],
         },
         {
             flags: { forecast: true, recurringTransactions: true },
@@ -175,8 +180,8 @@ describe('menu item provider', () => {
                 'Planning',
                 'Recurring',
             ],
-            bar: ['Accueil', 'Cashflow', 'Prévision', 'Mouv.'],
-            more: ['budgets', 'accounts', 'recurring'],
+            bar: ['Accueil', 'Cashflow', 'Mouv.', 'Plan'],
+            more: ['accounts', 'forecast', 'recurring'],
         },
     ])(
         'lays out the sidebar, the mobile bar and More with $flags (sync adaptation)',
@@ -189,14 +194,27 @@ describe('menu item provider', () => {
         },
     );
 
-    it('moves Budgets into More, and Accounts after it once Forecast takes its tab', () => {
-        const more = (flags: Partial<Features>) =>
-            getMoreNavItems(getMainNavItems(features(flags), 'en')).map(
-                (item) => item.id,
-            );
+    it('moves Accounts into More, and Forecast after it with its flag', () => {
+        expect(moreGroup({})).toEqual(['accounts']);
+        expect(moreGroup({ forecast: true })).toEqual(['accounts', 'forecast']);
+    });
 
-        expect(more({})).toEqual(['budgets']);
-        expect(more({ forecast: true })).toEqual(['budgets', 'accounts']);
+    it('drops only the Cashflow tab without its flag, whatever the other two', () => {
+        for (const flags of [
+            {},
+            { forecast: true },
+            { recurringTransactions: true },
+            { forecast: true, recurringTransactions: true },
+        ]) {
+            expect(mobileBar({ ...flags, cashflow: false }, 'en')).toEqual([
+                'Home',
+                'Movements',
+                'Plan',
+            ]);
+            expect(moreGroup({ ...flags, cashflow: false })).toEqual(
+                moreGroup(flags),
+            );
+        }
     });
 
     it('keeps the bar at four tabs plus More in every flag state', () => {
@@ -253,5 +271,35 @@ describe('menu item provider', () => {
         expect(isSettingsPage('/settings/billing')).toBe(true);
         expect(isSettingsPage('/settings/categories')).toBe(false);
         expect(isSettingsPage('/transactions')).toBe(false);
+    });
+
+    it("lights More on the pages only the sheet leads to and on settings, never on a tab's", () => {
+        const everyFlag = { forecast: true, recurringTransactions: true };
+        const lit = (url: string, flags: Partial<Features> = everyFlag) =>
+            isMorePage(url, getMainNavItems(features(flags), 'en'));
+
+        for (const url of [
+            '/accounts',
+            '/accounts/0194d20b-2b25-7000-8000-000000000001?period=1y',
+            '/forecast',
+            '/recurring',
+            '/settings/categories',
+            '/monthly-summary',
+            '/settings/appearance',
+        ]) {
+            expect(lit(url), url).toBe(true);
+        }
+        for (const url of [
+            '/dashboard',
+            '/cashflow',
+            '/transactions',
+            '/budgets',
+            '/budgets/0194d20b-2b25-7000-8000-000000000002',
+        ]) {
+            expect(lit(url), url).toBe(false);
+        }
+        // Accounts opens from More with or without Forecast.
+        expect(lit('/accounts', {})).toBe(true);
+        expect(lit('/budgets', {})).toBe(false);
     });
 });
