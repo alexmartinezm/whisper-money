@@ -153,7 +153,7 @@ describe('the SDK module', () => {
         }
     });
 
-    it('hands widgets no modal root and nothing of the history', () => {
+    it('exports none of the modal roots nor the back-closes hook', () => {
         const modals: unknown[] = [
             Dialog,
             AlertDialog,
