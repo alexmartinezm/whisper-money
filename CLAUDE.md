@@ -2,6 +2,12 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+<!-- fork:start: alexmartinezm/whisper-money only; upstream text stays untouched -->
+## This fork
+
+Read [docs/agents/README.md](docs/agents/README.md) first: the fork's own agent notes (what to read in which order, process rules with their reasons, such as every `gh` command carrying `-R alexmartinezm/whisper-money` and no production data in the repository, the brief template and the evals). Fork code rules stay in `.ai/rules`.
+<!-- fork:end -->
+
 ## Project Overview
 
 Whisper Money is a privacy-first personal finance app. Your data is never shared with third parties—you are the owner. It uses Laravel 13 (PHP 8.4) backend with React 19 frontend via Inertia.js v3.
