@@ -51,9 +51,13 @@ python3 evals/upstream-sync-triage/eval.py run --label 2026-12-05-baseline --rep
 - `eval.py grade <results file>` prints the score of a past run.
 - `eval.py prompt up-1348` prints one prompt, to answer by hand: the eval then
   works as a checklist, comparing the answer with `expected` in `cases.jsonl`.
+- `eval.py selftest` checks the parser, the grader and `compare` without
+  calling any agent; run it after changing the script.
 
 Each case and run is graded pass/fail; the script prints the score per run,
-the mean and the failures, and writes `results/<label>.jsonl`.
+the mean and the failures, and writes `results/<label>.jsonl`. The label is a
+plain file name (letters, digits, `.`, `_`, `-`) and must be new: an existing
+results file is never overwritten.
 
 ## Compare a change
 

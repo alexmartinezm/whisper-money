@@ -87,21 +87,39 @@ def build_prompt(case: dict, context_paths: list[str]) -> str:
     )
 
 
+LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+
+
+def normalize(answer: dict) -> dict:
+    """`class` and `reason` as strings; anything else becomes `unparsed` or an empty reason."""
+    klass, reason = answer.get("class"), answer.get("reason")
+    return {
+        "class": klass.strip().lower() if isinstance(klass, str) else "unparsed",
+        "reason": reason if isinstance(reason, str) else "",
+    }
+
+
 def parse_answer(text: str) -> dict:
-    """The last JSON object in the text that has a `class` (braces inside strings are fine)."""
+    """The last top-level JSON object in the text that has a `class`.
+
+    Braces inside strings are fine, and an object nested inside another one is never taken
+    for the answer: scanning resumes after the end of each object it decodes.
+    """
     decoder = json.JSONDecoder()
     found = None
-    for start in (i for i, ch in enumerate(text) if ch == "{"):
+    position = text.find("{")
+    while position != -1:
         try:
-            answer, _ = decoder.raw_decode(text, start)
+            answer, end = decoder.raw_decode(text, position)
         except json.JSONDecodeError:
+            position = text.find("{", position + 1)
             continue
         if isinstance(answer, dict) and "class" in answer:
             found = answer
+        position = text.find("{", end)
     if found is None:
         return {"class": "unparsed", "reason": text.strip()[-300:]}
-    reason = found.get("reason")
-    return {"class": str(found["class"]).strip().lower(), "reason": reason if isinstance(reason, str) else ""}
+    return normalize(found)
 
 
 def grade(case: dict, answer: dict) -> bool:
@@ -131,7 +149,17 @@ def ask_agent(agent: str, prompt: str, timeout: int) -> str:
     return done.stdout
 
 
+def results_path(label: str) -> Path:
+    """results/<label>.jsonl, for a label that is a plain file name (no path, no `..`)."""
+    if not LABEL.fullmatch(label) or ".." in label:
+        sys.exit(f"bad label {label!r}: use letters, digits, '.', '_' and '-' only (e.g. 2026-12-05-baseline)")
+    return HERE / "results" / f"{label}.jsonl"
+
+
 def cmd_run(args: argparse.Namespace) -> None:
+    out = results_path(args.label)
+    if out.exists():
+        sys.exit(f"{out.relative_to(REPO)} already exists: choose another --label")
     cases = load_cases(args.only)
     prompts = {c["id"]: build_prompt(c, args.context) for c in cases}
     cited = cited_cases(args.context)
@@ -156,7 +184,6 @@ def cmd_run(args: argparse.Namespace) -> None:
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         rows = list(pool.map(one, jobs))
 
-    out = HERE / "results" / f"{args.label}.jsonl"
     out.parent.mkdir(exist_ok=True)
     meta = {
         "meta": True,
@@ -166,7 +193,11 @@ def cmd_run(args: argparse.Namespace) -> None:
         "repeat": args.repeat,
         "cited": cited,
     }
-    out.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in [meta, *rows]) + "\n")
+    try:
+        with out.open("x") as file:  # exclusive: a run with the same label started meanwhile is not overwritten
+            file.write("\n".join(json.dumps(r, ensure_ascii=False) for r in [meta, *rows]) + "\n")
+    except FileExistsError:
+        sys.exit(f"{out.relative_to(REPO)} was created by another run meanwhile; this run's answers were not saved")
     print(f"wrote {out.relative_to(REPO)}")
     report(read_results(str(out)))
 
@@ -186,6 +217,7 @@ def read_results(path: str) -> list[dict]:
         case = cases.get(r["id"])
         if case is None:
             continue
+        r.update(normalize(r))
         r["expected"] = case["expected"]
         r["pass"] = grade(case, r)
         r["cited"] = r["id"] in cited
@@ -250,6 +282,61 @@ def cmd_prompt(args: argparse.Namespace) -> None:
         print(build_prompt(case, args.context))
 
 
+def cmd_selftest(args: argparse.Namespace) -> None:
+    """Checks of the parser, the grader, results reading and compare. Calls no agent."""
+    case = {"expected": ["partial", "port"], "must_mention": ["bell"]}
+    take = {"expected": ["take"], "must_mention": []}
+
+    assert parse_answer('x {"class":"partial","reason":"Drop {announce()}."} y') == {"class": "partial", "reason": "Drop {announce()}."}
+    assert parse_answer('{"class":"skip","reason":"docs","example":{"class":"take","reason":"other"}}')["class"] == "skip"
+    assert parse_answer('first {"class":"take","reason":"a"} then {"class":"skip","reason":"b"}')["class"] == "skip"
+    assert parse_answer('{"note": {"class":"take","reason":"nested"}}')["class"] == "unparsed"
+    assert parse_answer("no json here")["class"] == "unparsed"
+    assert parse_answer('{"class": 3, "reason": "x"}')["class"] == "unparsed"
+    for bad in ('{"class":"take","reason":null}', '{"class":"take","reason":{}}', '{"class":"take"}', '{"class":"take","reason":"  "}'):
+        assert not grade(take, parse_answer(bad)), bad
+    assert grade(case, parse_answer('{"class":"Partial","reason":"No bell here."}'))
+    assert not grade(case, parse_answer('{"class":"partial","reason":"No reason given."}'))
+
+    for label in ("../x", "a/b", "/tmp/x", ".hidden", "a..b", "", "x" * 101):
+        try:
+            results_path(label)
+        except SystemExit:
+            continue
+        raise AssertionError(f"label accepted: {label!r}")
+    assert results_path("2026-12-05-baseline").name == "2026-12-05-baseline.jsonl"
+
+    with tempfile.TemporaryDirectory() as tmp:
+        cases = load_cases()
+        first, second = cases[0]["id"], cases[1]["id"]
+        before, after = Path(tmp, "before.jsonl"), Path(tmp, "after.jsonl")
+        before.write_text("\n".join(json.dumps(r) for r in [
+            {"meta": True, "cited": [first]},
+            {"id": first, "run": 1, "class": cases[0]["expected"][0], "reason": None},
+            {"id": first, "run": 2, "class": ["take"], "reason": "x"},
+        ]) + "\n")
+        rows = read_results(str(before))
+        assert [r["pass"] for r in rows] == [False, False], "a stored answer without a string reason or class must fail"
+        assert all(r["cited"] for r in rows)
+        after.write_text("\n".join(json.dumps(r) for r in [
+            {"meta": True, "cited": []},
+            {"id": first, "run": 1, "class": cases[0]["expected"][0], "reason": " ".join(cases[0]["must_mention"]) or "ok"},
+            {"id": second, "run": 1, "class": cases[1]["expected"][0], "reason": " ".join(cases[1]["must_mention"]) or "ok"},
+        ]) + "\n")
+        assert pass_rates(read_results(str(after))) == {first: 1.0, second: 1.0}
+        import contextlib
+        import io
+
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            cmd_compare(argparse.Namespace(before=str(before), after=str(after)))
+        lines = printed.getvalue().splitlines()
+        assert any(line.startswith("only in one file") and second in line for line in lines)
+        assert any(line.split()[:3] == ["total", "0.0", "1.0"] for line in lines), lines
+
+    print("selftest: all checks passed")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -277,6 +364,9 @@ def main() -> None:
     p.add_argument("case")
     p.add_argument("--context", action="append")
     p.set_defaults(func=cmd_prompt)
+
+    t = sub.add_parser("selftest", help="check the parser, the grader and compare (no agent call)")
+    t.set_defaults(func=cmd_selftest)
 
     args = parser.parse_args()
     if getattr(args, "context", None) is None and args.command in ("run", "prompt"):
