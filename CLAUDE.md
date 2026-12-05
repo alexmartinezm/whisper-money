@@ -41,7 +41,7 @@ vendor/bin/pint --dirty   # PHP code formatting
 ### Testing
 
 ```bash
-php artisan test --exclue-testsuite=Browser     # Run all tests
+php artisan test --exclude-testsuite=Browser     # Run all tests
 php artisan test tests/Feature/ExampleTest.php  # Run specific file
 php artisan test --filter=testName              # Filter by test name
 ```
