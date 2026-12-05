@@ -10,7 +10,7 @@ helps an agent decide.
 
 ## Cases
 
-`cases.jsonl` holds 22 real upstream PRs, each with:
+`cases.jsonl` holds 21 real upstream PRs, each with:
 
 - `input`: what the agent sees, the upstream commit's title, message and
   changed files (copied from the `upstream` remote's git objects, attribution
@@ -21,11 +21,14 @@ helps an agent decide.
   (case-insensitive), so the right class for the wrong rule fails.
 - `source`: the fork PR and the sentence of its body that gives the verdict.
 
-Mix: 4 take, 5 port, 4 partial, 7 skip, 2 ask. They come from fork PRs #66,
-#69, #72, #75, #78, #82, #83, #85, #86, #87, #91, #95, #97 and #101. The
+Mix: 4 take, 5 port, 4 partial, 7 skip, 1 ask. They come from fork PRs #66,
+#69, #72, #75, #78, #82, #83, #85, #86, #87, #91 and #95. The
 history gives many more `skip` cases of the same kind (pricing, onboarding,
 docs); one of each was kept, so the set does not reward repeating one rule.
-Only two `ask` cases exist in the PR bodies; none was made up.
+Only two `ask` cases exist in the PR bodies; none was made up. One of them,
+#1464 (the rename, left for the owner in fork PR #97 and taken in #101), was
+dropped after the first run: the triage page now records that decision, so the
+historic answer `ask` is no longer the right one with the page in hand.
 
 Not covered: the `already` class and whether a commit applies cleanly, which
 `wm-sync-map` computes mechanically, and sequencing ("belongs to another
@@ -45,6 +48,7 @@ python3 evals/upstream-sync-triage/eval.py run --label 2026-12-05-baseline --rep
 - `--agent "<command>"` or `EVAL_AGENT` uses another agent; it must read the
   prompt on stdin and print one JSON object `{"class": …, "reason": …}`.
 - `--only up-1348 up-1464` runs some cases.
+- `eval.py grade <results file>` prints the score of a past run.
 - `eval.py prompt up-1348` prints one prompt, to answer by hand: the eval then
   works as a checklist, comparing the answer with `expected` in `cases.jsonl`.
 
@@ -57,13 +61,26 @@ Change one thing (a rule, a sentence of the triage page, the model), run the
 eval with `--repeat 3` or more under a new label, then:
 
 ```bash
-python3 evals/upstream-sync-triage/eval.py compare results/<before>.jsonl results/<after>.jsonl
+d=evals/upstream-sync-triage
+python3 "$d/eval.py" compare "$d/results/<before>.jsonl" "$d/results/<after>.jsonl"
 ```
 
-It prints each case's pass rate before and after. Keep the change only if the
+It prints each case's pass rate before and after, over the cases both files
+share. Keep the change only if the
 total goes up, and look at every case that went down (`<`): a rule that fixes
 one case by breaking another is not progress. Answers vary between runs, so a
 difference of one case in one run is noise.
+
+## Known limits
+
+- The reason is checked by keywords only, so a reason that names the right
+  rule but contradicts it still passes; read the failures and a sample of the
+  passes.
+- A case whose upstream number (`#N`) appears in the notes is marked `cited`
+  when the run starts, and the score is also given without those cases,
+  because the notes may hand over the answer.
+- Each case is answered as of its sync. A later decision written into the notes
+  can change the right answer; drop or update the case when that happens.
 
 ## Adding a case
 
@@ -78,14 +95,14 @@ current `cases.jsonl` (`eval.py grade` and `compare` always grade again):
 
 | Notes given | Mean | On the 15 cases the notes do not cite |
 | --- | --- | --- |
-| `general.md` alone (`results/2026-12-05-general-only.jsonl`) | 9.0/22 | 8.7/15 |
-| plus `docs/agents/upstream-sync-triage.md` (`results/2026-12-05-with-triage-page.jsonl`) | 13.7/22 | 9.3/15 |
+| `general.md` alone (`results/2026-12-05-general-only.jsonl`) | 8.7/21 | 8.7/15 |
+| plus `docs/agents/upstream-sync-triage.md` (`results/2026-12-05-with-triage-page.jsonl`) | 13.7/21 | 9.3/15 |
 
 Most of the gain comes from cases the page names by number (the decisions it
 records), so the uncited figure is the fairer one, and there the page barely
 helps. Read the failures before the next change: the "new feature area is
-`ask`" step sends real features (#1357, #1422, #1426) to `ask`, and the two
-`ask` cases (#1378, #1464) come back as `partial`. Step 6 of the page is the
+`ask`" step sends real features (#1357, #1422, #1426) to `ask`, and the `ask` case
+(#1378) comes back as `partial`. Step 6 of the page is the
 first thing to try changing.
 
 `must_mention` was widened for #1324, #1251 and #1469 after the first run,

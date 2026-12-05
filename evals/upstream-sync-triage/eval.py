@@ -84,22 +84,36 @@ def build_prompt(case: dict, context_paths: list[str]) -> str:
 
 
 def parse_answer(text: str) -> dict:
-    for match in reversed(re.findall(r"\{[^{}]*\}", text, re.S)):
+    """The last JSON object in the text that has a `class` (braces inside strings are fine)."""
+    decoder = json.JSONDecoder()
+    found = None
+    for start in (i for i, ch in enumerate(text) if ch == "{"):
         try:
-            answer = json.loads(match)
+            answer, _ = decoder.raw_decode(text, start)
         except json.JSONDecodeError:
             continue
         if isinstance(answer, dict) and "class" in answer:
-            return {"class": str(answer["class"]).strip().lower(), "reason": str(answer.get("reason", ""))}
-    return {"class": "unparsed", "reason": text.strip()[-300:]}
+            found = answer
+    if found is None:
+        return {"class": "unparsed", "reason": text.strip()[-300:]}
+    return {"class": str(found["class"]).strip().lower(), "reason": str(found.get("reason", ""))}
 
 
 def grade(case: dict, answer: dict) -> bool:
-    if answer["class"] not in case["expected"]:
+    if answer["class"] not in case["expected"] or not answer["reason"].strip():
         return False
     keywords = case.get("must_mention") or []
     reason = answer["reason"].lower()
     return not keywords or any(k.lower() in reason for k in keywords)
+
+
+def cited_cases(context_paths: list[str]) -> list[str]:
+    """Cases whose upstream PR number (#N) appears in the notes: the notes may hand over the answer.
+
+    Fork PR numbers stay far below the upstream numbers of the cases, so `#N` is unambiguous.
+    """
+    context = "".join((REPO / p).read_text() for p in context_paths if (REPO / p).exists())
+    return [c["id"] for c in load_cases() if re.search(rf"#{c['upstream_pr']}\b", context)]
 
 
 def ask_agent(agent: str, prompt: str, timeout: int) -> str:
@@ -137,7 +151,14 @@ def cmd_run(args: argparse.Namespace) -> None:
 
     out = HERE / "results" / f"{args.label}.jsonl"
     out.parent.mkdir(exist_ok=True)
-    meta = {"meta": True, "label": args.label, "agent": args.agent, "context": args.context, "repeat": args.repeat}
+    meta = {
+        "meta": True,
+        "label": args.label,
+        "agent": args.agent,
+        "context": args.context,
+        "repeat": args.repeat,
+        "cited": cited_cases(args.context),
+    }
     out.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in [meta, *rows]) + "\n")
     print(f"wrote {out.relative_to(REPO)}")
     report(read_results(str(out)))
@@ -146,12 +167,12 @@ def cmd_run(args: argparse.Namespace) -> None:
 def read_results(path: str) -> list[dict]:
     """Rows of a results file, graded again against the current cases.jsonl.
 
-    A case whose upstream PR number appears in the notes given to the agent is marked
-    `cited`: the notes may hand it the answer, so the score is also shown without them.
+    A case whose upstream PR number appeared in the notes the agent was given is marked
+    `cited` (recorded at run time): the score is also shown without those cases.
     """
     rows = [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()]
     meta = next((r for r in rows if r.get("meta")), {})
-    context = "".join((REPO / p).read_text() for p in meta.get("context", []) if (REPO / p).exists())
+    cited = set(meta.get("cited", []))
     cases = {c["id"]: c for c in load_cases()}
     graded = []
     for r in (r for r in rows if not r.get("meta")):
@@ -160,7 +181,7 @@ def read_results(path: str) -> list[dict]:
             continue
         r["expected"] = case["expected"]
         r["pass"] = grade(case, r)
-        r["cited"] = re.search(rf"#{case['upstream_pr']}\b", context) is not None
+        r["cited"] = r["id"] in cited
         graded.append(r)
     return graded
 
@@ -198,18 +219,23 @@ def pass_rates(rows: list[dict]) -> dict[str, float]:
 def cmd_compare(args: argparse.Namespace) -> None:
     rows_a, rows_b = read_results(args.before), read_results(args.after)
     a, b = pass_rates(rows_a), pass_rates(rows_b)
+    shared = set(a) & set(b)
+    if shared != set(a) | set(b):
+        print(f"only in one file, left out of the totals: {', '.join(sorted((set(a) | set(b)) - shared))}")
+    a = {k: v for k, v in a.items() if k in shared}
+    b = {k: v for k, v in b.items() if k in shared}
     cited = {r["id"] for r in rows_a + rows_b if r.get("cited")}
     print(f"{'case':<10} {'before':>6} {'after':>6}")
-    for case in sorted(set(a) | set(b)):
-        before, after = a.get(case, float("nan")), b.get(case, float("nan"))
+    for case in sorted(shared):
+        before, after = a[case], b[case]
         mark = " <" if after < before else (" >" if after > before else "")
         note = "  (cited in the notes)" if case in cited else ""
         print(f"{case:<10} {before:6.2f} {after:6.2f}{mark}{note}")
-    print(f"{'total':<10} {sum(a.values()):6.1f} {sum(b.values()):6.1f}   (of {len(set(a) | set(b))}; keep the change only if after > before)")
-    if cited:
+    print(f"{'total':<10} {sum(a.values()):6.1f} {sum(b.values()):6.1f}   (of {len(shared)}; keep the change only if after > before)")
+    if cited & shared:
         ua = sum(v for k, v in a.items() if k not in cited)
         ub = sum(v for k, v in b.items() if k not in cited)
-        print(f"{'uncited':<10} {ua:6.1f} {ub:6.1f}   (of {len(set(a) | set(b)) - len(cited)}; the fairer figure)")
+        print(f"{'uncited':<10} {ua:6.1f} {ub:6.1f}   (of {len(shared - cited)}; the fairer figure)")
 
 
 def cmd_prompt(args: argparse.Namespace) -> None:
