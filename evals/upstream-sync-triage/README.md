@@ -47,7 +47,7 @@ python3 evals/upstream-sync-triage/eval.py run --label 2026-12-05-baseline --rep
 - `--context <file>` (repeatable) replaces the notes given to the agent.
 - `--agent "<command>"` or `EVAL_AGENT` uses another agent; it must read the
   prompt on stdin and print one JSON object `{"class": …, "reason": …}`.
-- `--only up-1348 up-1464` runs some cases.
+- `--only up-1348 up-1378` runs some cases.
 - `eval.py grade <results file>` prints the score of a past run.
 - `eval.py prompt up-1348` prints one prompt, to answer by hand: the eval then
   works as a checklist, comparing the answer with `expected` in `cases.jsonl`.

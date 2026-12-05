@@ -67,6 +67,10 @@ Answer with exactly one line of JSON and nothing else:
 def load_cases(only: list[str] | None = None) -> list[dict]:
     cases = [json.loads(line) for line in (HERE / "cases.jsonl").read_text().splitlines() if line.strip()]
     if only:
+        known = {c["id"] for c in cases} | {str(c["upstream_pr"]) for c in cases}
+        unknown = [o for o in only if o not in known]
+        if unknown:
+            sys.exit(f"unknown case: {', '.join(unknown)}")
         cases = [c for c in cases if c["id"] in only or str(c["upstream_pr"]) in only]
     return cases
 
@@ -96,7 +100,8 @@ def parse_answer(text: str) -> dict:
             found = answer
     if found is None:
         return {"class": "unparsed", "reason": text.strip()[-300:]}
-    return {"class": str(found["class"]).strip().lower(), "reason": str(found.get("reason", ""))}
+    reason = found.get("reason")
+    return {"class": str(found["class"]).strip().lower(), "reason": reason if isinstance(reason, str) else ""}
 
 
 def grade(case: dict, answer: dict) -> bool:
@@ -128,12 +133,14 @@ def ask_agent(agent: str, prompt: str, timeout: int) -> str:
 
 def cmd_run(args: argparse.Namespace) -> None:
     cases = load_cases(args.only)
+    prompts = {c["id"]: build_prompt(c, args.context) for c in cases}
+    cited = cited_cases(args.context)
     jobs = [(case, run) for run in range(1, args.repeat + 1) for case in cases]
 
     def one(job: tuple[dict, int]) -> dict:
         case, run = job
         try:
-            raw = ask_agent(args.agent, build_prompt(case, args.context), args.timeout)
+            raw = ask_agent(args.agent, prompts[case["id"]], args.timeout)
         except subprocess.TimeoutExpired:
             raw = "timeout"
         answer = parse_answer(raw)
@@ -157,7 +164,7 @@ def cmd_run(args: argparse.Namespace) -> None:
         "agent": args.agent,
         "context": args.context,
         "repeat": args.repeat,
-        "cited": cited_cases(args.context),
+        "cited": cited,
     }
     out.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in [meta, *rows]) + "\n")
     print(f"wrote {out.relative_to(REPO)}")
