@@ -64,8 +64,14 @@ Answer with exactly one line of JSON and nothing else:
 """
 
 
+def read_jsonl_lines(path: Path) -> list[str]:
+    """Records split on "\\n" only: `splitlines()` would also split on U+2028 and U+2029,
+    which JSON allows raw inside a string."""
+    return path.read_text(encoding="utf-8").split("\n")
+
+
 def load_cases(only: list[str] | None = None) -> list[dict]:
-    cases = [json.loads(line) for line in (HERE / "cases.jsonl").read_text().splitlines() if line.strip()]
+    cases = [json.loads(line) for line in read_jsonl_lines(HERE / "cases.jsonl") if line.strip()]
     if only:
         known = {c["id"] for c in cases} | {str(c["upstream_pr"]) for c in cases}
         unknown = [o for o in only if o not in known]
@@ -102,21 +108,23 @@ def normalize(answer: dict) -> dict:
 def parse_answer(text: str) -> dict:
     """The last top-level JSON object in the text that has a `class`.
 
-    Braces inside strings are fine, and an object nested inside another one is never taken
-    for the answer: scanning resumes after the end of each object it decodes.
+    Braces inside strings are fine. Scanning decodes whole objects and arrays and resumes
+    after their end, so an object nested inside another object or inside an array
+    (`[{"class": ...}]`) is never taken for the answer.
     """
     decoder = json.JSONDecoder()
     found = None
-    position = text.find("{")
-    while position != -1:
+    start = re.compile(r"[\[{]")
+    match = start.search(text)
+    while match:
         try:
-            answer, end = decoder.raw_decode(text, position)
+            answer, end = decoder.raw_decode(text, match.start())
         except json.JSONDecodeError:
-            position = text.find("{", position + 1)
+            match = start.search(text, match.start() + 1)
             continue
         if isinstance(answer, dict) and "class" in answer:
             found = answer
-        position = text.find("{", end)
+        match = start.search(text, end)
     if found is None:
         return {"class": "unparsed", "reason": text.strip()[-300:]}
     return normalize(found)
@@ -195,7 +203,7 @@ def cmd_run(args: argparse.Namespace) -> None:
     }
     try:
         with out.open("x") as file:  # exclusive: a run with the same label started meanwhile is not overwritten
-            file.write("\n".join(json.dumps(r, ensure_ascii=False) for r in [meta, *rows]) + "\n")
+            file.write("\n".join(json.dumps(r) for r in [meta, *rows]) + "\n")
     except FileExistsError:
         sys.exit(f"{out.relative_to(REPO)} was created by another run meanwhile; this run's answers were not saved")
     print(f"wrote {out.relative_to(REPO)}")
@@ -208,7 +216,7 @@ def read_results(path: str) -> list[dict]:
     A case whose upstream PR number appeared in the notes the agent was given is marked
     `cited` (recorded at run time): the score is also shown without those cases.
     """
-    rows = [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()]
+    rows = [json.loads(line) for line in read_jsonl_lines(Path(path)) if line.strip()]
     meta = next((r for r in rows if r.get("meta")), {})
     cited = set(meta.get("cited", []))
     cases = {c["id"]: c for c in load_cases()}
@@ -292,6 +300,9 @@ def cmd_selftest(args: argparse.Namespace) -> None:
     assert parse_answer('first {"class":"take","reason":"a"} then {"class":"skip","reason":"b"}')["class"] == "skip"
     assert parse_answer('{"note": {"class":"take","reason":"nested"}}')["class"] == "unparsed"
     assert parse_answer("no json here")["class"] == "unparsed"
+    assert parse_answer('[{"class":"take","reason":"wrapped in a list"}]')["class"] == "unparsed"
+    assert parse_answer('see [1] then [{"class":"take","reason":"a"}]')["class"] == "unparsed"
+    assert parse_answer('[note] {"class":"skip","reason":"after a bracket in prose"}')["class"] == "skip"
     assert parse_answer('{"class": 3, "reason": "x"}')["class"] == "unparsed"
     for bad in ('{"class":"take","reason":null}', '{"class":"take","reason":{}}', '{"class":"take"}', '{"class":"take","reason":"  "}'):
         assert not grade(take, parse_answer(bad)), bad
@@ -324,6 +335,13 @@ def cmd_selftest(args: argparse.Namespace) -> None:
             {"id": second, "run": 1, "class": cases[1]["expected"][0], "reason": " ".join(cases[1]["must_mention"]) or "ok"},
         ]) + "\n")
         assert pass_rates(read_results(str(after))) == {first: 1.0, second: 1.0}
+
+        separators = Path(tmp, "separators.jsonl")
+        reason = "Line\u2028and paragraph\u2029separators, Pi\u00f1a " + (" ".join(cases[0]["must_mention"]) or "ok")
+        row = {"id": first, "run": 1, "class": cases[0]["expected"][0], "reason": reason}
+        separators.write_text(json.dumps({"meta": True}) + "\n" + json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
+        stored = read_results(str(separators))
+        assert len(stored) == 1 and stored[0]["reason"] == reason and stored[0]["pass"], "U+2028/U+2029 must not split a record"
         import contextlib
         import io
 
