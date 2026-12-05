@@ -1,0 +1,94 @@
+# Eval: upstream sync triage
+
+Measures one decision of the fork's most frequent agent job, the upstream sync
+(41 of the 80 first-parent commits on `main` between 2026-08-01 and 2026-12-04):
+given an upstream PR, does the agent answer `take`, `port`, `partial`, `skip`
+or `ask` as the fork actually did? The rules under test are the fork's written
+notes, by default `.ai/rules/general.md` and
+`docs/agents/upstream-sync-triage.md`; the eval tells whether a change to them
+helps an agent decide.
+
+## Cases
+
+`cases.jsonl` holds 22 real upstream PRs, each with:
+
+- `input`: what the agent sees, the upstream commit's title, message and
+  changed files (copied from the `upstream` remote's git objects, attribution
+  lines removed; nothing from any database).
+- `expected`: the classes that pass. Two are accepted where the fork's PR
+  shows both are defensible (a port that also leaves hunks out).
+- `must_mention`: when set, the answer's reason must contain one of these words
+  (case-insensitive), so the right class for the wrong rule fails.
+- `source`: the fork PR and the sentence of its body that gives the verdict.
+
+Mix: 4 take, 5 port, 4 partial, 7 skip, 2 ask. They come from fork PRs #66,
+#69, #72, #75, #78, #82, #83, #85, #86, #87, #91, #95, #97 and #101. The
+history gives many more `skip` cases of the same kind (pricing, onboarding,
+docs); one of each was kept, so the set does not reward repeating one rule.
+Only two `ask` cases exist in the PR bodies; none was made up.
+
+Not covered: the `already` class and whether a commit applies cleanly, which
+`wm-sync-map` computes mechanically, and sequencing ("belongs to another
+wave"), which is planning, not triage.
+
+## Run
+
+From the repository root, on a machine with the `claude` CLI signed in (the
+default agent runs Claude Haiku with no tools, from an empty temporary
+directory, with the prompt on stdin):
+
+```bash
+python3 evals/upstream-sync-triage/eval.py run --label 2026-12-05-baseline --repeat 3
+```
+
+- `--context <file>` (repeatable) replaces the notes given to the agent.
+- `--agent "<command>"` or `EVAL_AGENT` uses another agent; it must read the
+  prompt on stdin and print one JSON object `{"class": …, "reason": …}`.
+- `--only up-1348 up-1464` runs some cases.
+- `eval.py prompt up-1348` prints one prompt, to answer by hand: the eval then
+  works as a checklist, comparing the answer with `expected` in `cases.jsonl`.
+
+Each case and run is graded pass/fail; the script prints the score per run,
+the mean and the failures, and writes `results/<label>.jsonl`.
+
+## Compare a change
+
+Change one thing (a rule, a sentence of the triage page, the model), run the
+eval with `--repeat 3` or more under a new label, then:
+
+```bash
+python3 evals/upstream-sync-triage/eval.py compare results/<before>.jsonl results/<after>.jsonl
+```
+
+It prints each case's pass rate before and after. Keep the change only if the
+total goes up, and look at every case that went down (`<`): a rule that fixes
+one case by breaking another is not progress. Answers vary between runs, so a
+difference of one case in one run is noise.
+
+## Adding a case
+
+Take it from a merged sync PR whose body states the verdict, quote that
+sentence in `source`, and copy the upstream commit's title, message and file
+list into `input`. Never take a case from production data or invent one.
+
+## Results so far
+
+2026-12-05, default agent (Claude Haiku), three runs each, graded with the
+current `cases.jsonl` (`eval.py grade` and `compare` always grade again):
+
+| Notes given | Mean | On the 15 cases the notes do not cite |
+| --- | --- | --- |
+| `general.md` alone (`results/2026-12-05-general-only.jsonl`) | 9.0/22 | 8.7/15 |
+| plus `docs/agents/upstream-sync-triage.md` (`results/2026-12-05-with-triage-page.jsonl`) | 13.7/22 | 9.3/15 |
+
+Most of the gain comes from cases the page names by number (the decisions it
+records), so the uncited figure is the fairer one, and there the page barely
+helps. Read the failures before the next change: the "new feature area is
+`ask`" step sends real features (#1357, #1422, #1426) to `ask`, and the two
+`ask` cases (#1378, #1464) come back as `partial`. Step 6 of the page is the
+first thing to try changing.
+
+`must_mention` was widened for #1324, #1251 and #1469 after the first run,
+because answers with the right class gave a reason the fork's PR also gives
+(the dashboard, the owner's today, `WhisperMoneyServer.php`); the figures above
+use the widened list.
