@@ -118,11 +118,14 @@ spread, then one change at a time (labels in `results/`):
 | step 6 reads "new feature area" narrowly (`2026-12-06-step6-features-taken`) | 14.3/21 | 11.0/15 | yes |
 | plus: an excluded mechanism is ported onto the fork's own (`2026-12-06-excluded-mechanism-port`) | 15.0/21 | 10.7/15 | no |
 | plus: only files the notes name are fork-owned (`2026-12-06-named-files-only`) | 15.3/21 | 10.7/15 | no |
+| step 6 change, applied only after steps 1 to 5 (`2026-12-06-step6-after-exclusions`) | 16.3/21 | 11.3/15 | yes (current page) |
 
 The two later changes raised the total through cited cases but not the
 uncited figure, so they were reverted. Still failing often: the beta case
 (#1370) and the forecast trend (#1426) come back as `skip` or `take`, and the
-step 6 change costs cited cases (#1382 now reads as `take`).
+first step 6 change cost cited cases until its precedence was stated (the
+last row, added after review: a standing exclusion or a recorded decision
+always wins).
 
 `must_mention` was widened for #1324, #1251 and #1469 after the first run,
 because answers with the right class gave a reason the fork's PR also gives
