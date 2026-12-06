@@ -103,7 +103,7 @@ duplication check in the `linter` job is a required check and will catch that.
 
 ## Architecture
 
-### Backend (Laravel 12)
+### Backend (Laravel 13)
 
 - **Streamlined structure**: No middleware files in `app/Http/Middleware/`, configuration in `bootstrap/app.php`
 - **Commands auto-register**: Files in `app/Console/Commands/` are automatically available
