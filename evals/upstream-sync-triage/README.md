@@ -109,6 +109,21 @@ helps. Read the failures before the next change: the "new feature area is
 (#1378) comes back as `partial`. Step 6 of the page is the
 first thing to try changing.
 
+2026-12-06, same settings. A second run of the unchanged page measured the
+spread, then one change at a time (labels in `results/`):
+
+| Run | Mean | Uncited | Kept |
+| --- | --- | --- | --- |
+| unchanged page, second run (`2026-12-06-with-triage-page`) | 14.3/21 | 8.3/15 | baseline |
+| step 6 reads "new feature area" narrowly (`2026-12-06-step6-features-taken`) | 14.3/21 | 11.0/15 | yes |
+| plus: an excluded mechanism is ported onto the fork's own (`2026-12-06-excluded-mechanism-port`) | 15.0/21 | 10.7/15 | no |
+| plus: only files the notes name are fork-owned (`2026-12-06-named-files-only`) | 15.3/21 | 10.7/15 | no |
+
+The two later changes raised the total through cited cases but not the
+uncited figure, so they were reverted. Still failing often: the beta case
+(#1370) and the forecast trend (#1426) come back as `skip` or `take`, and the
+step 6 change costs cited cases (#1382 now reads as `take`).
+
 `must_mention` was widened for #1324, #1251 and #1469 after the first run,
 because answers with the right class gave a reason the fork's PR also gives
 (the dashboard, the owner's today, `WhisperMoneyServer.php`); the figures above
