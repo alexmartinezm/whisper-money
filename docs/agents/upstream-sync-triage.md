@@ -46,6 +46,13 @@ points are the rules this page applies.
    copy that renames what users see, privacy text, a migration that deletes or
    transforms data, a new dependency or a runtime bump, billing, telemetry.
    Why: these change the product, and the owner chooses the product.
+   Read "new feature area" narrowly (2026-12-06): a feature upstream ships in an
+   area the fork already has (new projections, new settings, new notices, new
+   columns and the copy that comes with them) is taken, as `take`, or `port`
+   and `partial` when steps 3 and 4 apply. Why: in the fork's history every such
+   feature was taken; the sync plans decide areas wave by wave, not per PR. Only
+   a product change the fork has not chosen goes to the owner: one from the list
+   above, or removing a page or feature users already have.
 7. **`take` only when none of the above applies.** A `conflict` from the
    inventory means "does not apply alone", not "port": a commit that builds on an
    earlier candidate conflicts too until that one is taken.
