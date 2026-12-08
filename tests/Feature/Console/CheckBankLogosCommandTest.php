@@ -152,3 +152,22 @@ test('command clears locally hosted logos whose file is missing', function () {
     expect($bank->fresh()->logo)->toBeNull();
     Http::assertNothingSent();
 });
+
+test('the broken logo report goes to every admin in ADMIN_EMAIL', function () {
+    Mail::fake();
+
+    config(['mail.admin_email' => 'first@example.com, second@example.com']);
+
+    Bank::factory()->create(['logo' => 'https://bank-broken.test/logo.png']);
+
+    Http::fake(['https://bank-broken.test/*' => Http::response('', 404)]);
+
+    artisan('banks:check-logos')
+        ->expectsOutputToContain('Sent broken logo report to first@example.com, second@example.com.')
+        ->assertSuccessful();
+
+    Mail::assertSent(
+        BrokenBankLogosReportEmail::class,
+        fn (BrokenBankLogosReportEmail $mail): bool => $mail->hasTo('first@example.com') && $mail->hasTo('second@example.com'),
+    );
+});
