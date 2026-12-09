@@ -3301,5 +3301,15 @@
     "AI not enabled. You can turn it on anytime in Settings > Plan and billing.": "IA non activée. Vous pouvez l'activer à tout moment dans Configuration > Forfait et facturation.",
     "We couldn’t check which transactions match.": "Nous n’avons pas pu vérifier quelles transactions correspondent.",
     "1 transaction without a category": "1 transaction sans catégorie",
-    ":count transactions without a category": ":count transactions sans catégorie"
+    ":count transactions without a category": ":count transactions sans catégorie",
+    ":provider has stopped syncing": ":provider ne se synchronise plus",
+    "Reconnect :provider": "Reconnecter :provider",
+    "If something is not working when you try, just reply to this email and we will help you.": "Si quelque chose ne fonctionne pas quand vous essayez, répondez simplement à cet e-mail et nous vous aiderons.",
+    "The permission you gave us to read :provider ran out on :date, and since then no new transactions have arrived from it.": "L'autorisation que vous nous avez donnée pour lire :provider a expiré le :date, et depuis, aucune nouvelle transaction n'en est arrivée.",
+    ":provider stopped answering our requests on :date, and since then no new transactions have arrived from it.": ":provider a cessé de répondre à nos requêtes le :date, et depuis, aucune nouvelle transaction n'en est arrivée.",
+    "Review :provider": "Vérifier :provider",
+    "Your banks have stopped syncing": "Vos banques ne se synchronisent plus",
+    "Your balances and reports are missing everything that happened since then. Reconnecting takes a couple of minutes, and the next sync brings in the transactions you missed, as far back as your bank allows.": "Il manque à vos soldes et à vos rapports tout ce qui s'est passé depuis. La reconnexion prend quelques minutes, et la prochaine synchronisation récupère les transactions manquées, aussi loin que votre banque le permet.",
+    "Your banks are still not syncing": "Vos banques ne se synchronisent toujours pas",
+    ":provider is still not syncing": ":provider ne se synchronise toujours pas"
 }

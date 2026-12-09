@@ -20,4 +20,5 @@ enum DripEmailType: string
     case ConnectionExpiring = 'connection_expiring';
     case InactiveNoBank = 'inactive_no_bank';
     case TrialEnding = 'trial_ending';
+    case BankReconnect = 'bank_reconnect';
 }
