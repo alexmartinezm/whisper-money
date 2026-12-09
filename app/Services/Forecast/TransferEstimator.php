@@ -3,9 +3,11 @@
 namespace App\Services\Forecast;
 
 use App\Models\Account;
+use App\Models\Transaction;
 use App\Models\User;
 use App\Services\Forecast\Data\CalendarMonth;
 use App\Services\Forecast\Data\TransferEstimate;
+use App\Services\Forecast\Data\TransferLeg;
 use Illuminate\Database\Eloquent\Collection;
 
 /**
@@ -31,6 +33,11 @@ use Illuminate\Database\Eloquent\Collection;
  * from), one from them is money coming in. A transfer whose other leg is
  * not in the app is not internal; it stays in its category, see
  * EstimateCalculator.
+ *
+ * Sync adaptation: a pair whose transfers follow income carries the share
+ * of the income it moves on (`incomeSharePpm`), unless the money is owed to
+ * a card or a loan; see IncomeFollowingTransfers, which then moves it with
+ * the income instead of at this median.
  */
 class TransferEstimator
 {
@@ -40,6 +47,7 @@ class TransferEstimator
         private readonly ForecastHistory $history,
         private readonly TransferPairer $pairer,
         private readonly EstimateTiming $timing,
+        private readonly IncomeFollowingTransfers $following,
     ) {}
 
     /**
@@ -48,7 +56,9 @@ class TransferEstimator
      */
     public function estimate(User $user, string $spaceId, Collection $included, string $startDate, int $horizonMonths): array
     {
-        $moves = $this->movesByPair($user, $spaceId, $included, $startDate);
+        $transactions = $this->history->estimableTransactions($user, $spaceId, ForecastCalendar::monthStart($startDate, -self::MEDIAN_MONTHS), $startDate);
+        $legs = $this->pairer->pair($transactions);
+        $moves = $this->movesByPair($transactions, $legs, $included);
 
         if ($moves === []) {
             return [];
@@ -57,9 +67,9 @@ class TransferEstimator
         $accountIds = $this->accountIdsOf($moves);
         $firstDates = $this->history->firstTransactionDates($user, $accountIds);
         // An account named on the device only reads as '' (sync adaptation).
-        $names = Account::query()->where('user_id', $user->id)->whereIn('id', $accountIds)->get(['id', 'name', 'name_iv'])
-            ->mapWithKeys(fn (Account $account): array => [$account->id => $account->readableName()])
-            ->all();
+        $accounts = Account::query()->where('user_id', $user->id)->whereIn('id', $accountIds)->get(['id', 'name', 'name_iv', 'type'])->keyBy('id');
+        $names = $accounts->map(fn (Account $account): string => $account->readableName())->all();
+        $following = $this->followingPairs($user, $spaceId, $startDate, $transactions, $included, $accounts);
         $estimates = [];
 
         foreach ($moves as $pair => $byMonthAndDay) {
@@ -77,11 +87,42 @@ class TransferEstimator
                 $day = $this->timing->incomeDay($byMonthAndDay, $pastMonths) ?? 1;
                 $pairNames = [(string) ($names[$from] ?? ''), (string) ($names[$to] ?? '')];
 
-                array_push($estimates, ...$this->monthly($from, $to, $pairNames, $median, $moved, $day, $startDate, $horizonMonths));
+                array_push($estimates, ...$this->monthly($from, $to, $pairNames, $median, $moved, $day, $startDate, $horizonMonths, $following[$from.'|'.$to] ?? null));
             }
         }
 
         return $estimates;
+    }
+
+    /**
+     * The pairs whose transfers follow income (sync adaptation, see
+     * IncomeFollowingTransfers), learnt from the complete months before the
+     * start and read against every income up to it, what paid a line the
+     * user made included. Only a pair leaving an account the forecast
+     * includes counts, since the transfer then moves with that account's
+     * projected income, and never one that pays a card or a loan.
+     *
+     * @param  Collection<int, Transaction>  $transactions  The history the median is learnt from.
+     * @param  Collection<int, Account>  $included
+     * @param  Collection<string, Account>  $accounts  Every account a pair names, by id.
+     * @return array<string, array{sharePpm: int, pending: int}> Keyed by `from|to` account ids: the share of the income each moves on, in millionths, and what it still has to move.
+     */
+    private function followingPairs(User $user, string $spaceId, string $startDate, Collection $transactions, Collection $included, Collection $accounts): array
+    {
+        $from = ForecastCalendar::monthStart($startDate, -self::MEDIAN_MONTHS);
+        $to = ForecastCalendar::previousDay(ForecastCalendar::monthStart($startDate));
+        $history = $this->history->transactions($user, $spaceId, ForecastCalendar::addDays($from, -IncomeFollowingTransfers::DAYS_AFTER_INCOME), $startDate);
+        $includedIds = array_flip($included->modelKeys());
+
+        return array_filter(
+            $this->following->pairs($transactions, $history, $this->pairer->pair($history), $from, $to, $startDate),
+            function (string $pair) use ($includedIds, $accounts): bool {
+                [$source, $destination] = explode('|', $pair);
+
+                return isset($includedIds[$source]) && ! IncomeFollowingTransfers::isOwedTo($accounts->get($destination)?->type);
+            },
+            ARRAY_FILTER_USE_KEY,
+        );
     }
 
     /**
@@ -90,13 +131,13 @@ class TransferEstimator
      * order, and an amount is positive when it went from the first to the
      * second.
      *
+     * @param  Collection<int, Transaction>  $transactions  The history the median is learnt from.
+     * @param  array<string, TransferLeg>  $legs  By transaction id.
      * @param  Collection<int, Account>  $included
      * @return array<string, array<string, array<int, int>>> By pair, `Y-m` month, then day.
      */
-    private function movesByPair(User $user, string $spaceId, Collection $included, string $startDate): array
+    private function movesByPair(Collection $transactions, array $legs, Collection $included): array
     {
-        $transactions = $this->history->estimableTransactions($user, $spaceId, ForecastCalendar::monthStart($startDate, -self::MEDIAN_MONTHS), $startDate);
-        $legs = $this->pairer->pair($transactions);
         $includedIds = array_flip($included->modelKeys());
         $moves = [];
 
@@ -173,9 +214,10 @@ class TransferEstimator
      * already moved something.
      *
      * @param  array{string, string}  $names  The accounts' names, from first.
+     * @param  array{sharePpm: int, pending: int}|null  $following  Set when the pair follows income (sync adaptation).
      * @return list<TransferEstimate>
      */
-    private function monthly(string $from, string $to, array $names, int $median, int $moved, int $day, string $startDate, int $horizonMonths): array
+    private function monthly(string $from, string $to, array $names, int $median, int $moved, int $day, string $startDate, int $horizonMonths, ?array $following): array
     {
         $estimates = [];
 
@@ -185,7 +227,7 @@ class TransferEstimator
             $amount = max($median - $alreadyMoved, 0);
 
             if ($amount > 0 || $alreadyMoved > 0) {
-                $estimates[] = new TransferEstimate($from, $to, $names[0], $names[1], $month->key, $amount, $median, $alreadyMoved, $month->date(max(min($day, $month->lastDay), $month->firstDay)));
+                $estimates[] = new TransferEstimate($from, $to, $names[0], $names[1], $month->key, $amount, $median, $alreadyMoved, $month->date(max(min($day, $month->lastDay), $month->firstDay)), $following['sharePpm'] ?? null, [], $following['pending'] ?? 0);
             }
         }
 

@@ -44,6 +44,11 @@ export interface ForecastOccurrence {
     date: string;
     occurrenceDate: string;
     amount: number;
+    /**
+     * An estimated transfer that leaves its account as income lands in it
+     * (fork-only): the projector lets it take up the income's uncertainty.
+     */
+    followsIncome?: boolean;
 }
 
 export interface ProjectionAccount {
@@ -77,12 +82,29 @@ export interface MonthlyEstimate {
     profile?: number[] | null;
 }
 
+/**
+ * A transfer that follows income (fork-only): each day income lands in
+ * `accountId`, `sharePpm` millionths of it move on to
+ * `destinationAccountId`, as occurrences of `itemId`; `pending` is what it
+ * still has to move, on the start date, of income that already landed. See
+ * following.ts.
+ */
+export interface FollowingTransfer {
+    itemId: string;
+    accountId: string;
+    destinationAccountId: string;
+    sharePpm: number;
+    pending?: number;
+}
+
 export interface ProjectionInput {
     accounts: ProjectionAccount[];
     occurrences: ForecastOccurrence[];
     estimates?: MonthlyEstimate[];
     startDate: string;
     horizonMonths: number;
+    /** The transfers the engine works out from the input's income (fork-only). */
+    followingTransfers?: FollowingTransfer[];
 }
 
 export interface ProjectedMonth {

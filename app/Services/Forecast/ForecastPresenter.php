@@ -5,6 +5,7 @@ namespace App\Services\Forecast;
 use App\Enums\ForecastAlertLevel;
 use App\Models\Account;
 use App\Models\User;
+use App\Services\Forecast\Data\FollowingTransfer;
 use App\Services\Forecast\Data\ForecastContext;
 use App\Services\Forecast\Data\ForecastPlan;
 use App\Services\Forecast\Data\MonthlyEstimate;
@@ -370,6 +371,8 @@ class ForecastPresenter
             )),
             'startDate' => $today,
             'horizonMonths' => $months,
+            // The transfers the client engine works out from the income (sync adaptation).
+            'followingTransfers' => array_map(fn (FollowingTransfer $transfer): array => $transfer->toArray(), $plan->input->followingTransfers),
         ];
     }
 }
