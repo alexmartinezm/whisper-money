@@ -4,6 +4,7 @@ namespace App\Services\Forecast;
 
 use App\Enums\BudgetPeriodType;
 use App\Models\Budget;
+use App\Models\BudgetPeriod;
 use App\Models\Category;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -16,17 +17,33 @@ use Illuminate\Database\Eloquent\Builder;
  * to its median. Catch-all and archived budgets never count; several budgets
  * that fit the same parent add up. Amounts are the latest period's regular
  * limit, in the user's currency: the latest period is often one generated
- * ahead, and a one-off amount set on it is about that month alone.
+ * ahead, and a one-off amount set on it is about that month alone. That
+ * month takes the one-off amount instead (sync adaptation: the fork's
+ * one-off budget periods), from one period only.
  */
 class ForecastBudgetTargets
 {
     /**
-     * @param  array<string, string>  $parents  Each category's top-level ancestor.
-     * @return array<string, int> Monthly limit by parent category id.
+     * The largest budget amount the forecast reads, in minor units: the
+     * ceiling of its own edits (see ScopesForecastEdits). A budget period
+     * takes any amount, and one near the top of an integer would overflow
+     * once budgets add up, so a larger one counts as this.
      */
-    public function monthlyByParent(User $user, string $spaceId, array $parents): array
+    private const MAX_AMOUNT = 100_000_000_000_000;
+
+    /**
+     * Each parent's regular monthly limit and, for the months a period
+     * holds a one-off amount, that month's own limit (sync adaptation:
+     * upstream's monthlyByParent() gave one limit for every month). A
+     * period counts for the month most of its days fall in.
+     *
+     * @param  array<string, string>  $parents  Each category's top-level ancestor.
+     * @return array<string, array{regular: int, months: array<string, int>}> By parent category id; `months` by `Y-m`.
+     */
+    public function limitsByParent(User $user, string $spaceId, array $parents): array
     {
-        $targets = [];
+        $regular = [];
+        $oneOff = [];
 
         $budgets = $this->budgets($user, $spaceId)
             ->where('period_type', BudgetPeriodType::Monthly)
@@ -36,14 +53,68 @@ class ForecastBudgetTargets
 
         foreach ($budgets as $budget) {
             $parent = $this->soleParent($budget, $parents);
-            $limit = $budget->periods->first()?->regularAllocatedAmount();
+            $latest = $budget->periods->first();
 
-            if ($parent !== null && $limit !== null) {
-                $targets[$parent] = ($targets[$parent] ?? 0) + (int) $limit;
+            if ($parent === null || $latest === null) {
+                continue;
+            }
+
+            $limit = min($latest->regularAllocatedAmount(), self::MAX_AMOUNT);
+
+            $regular[$parent] = ($regular[$parent] ?? 0) + $limit;
+
+            foreach ($this->oneOffMonths($budget) as $month => $amount) {
+                $oneOff[$parent][$month] = ($oneOff[$parent][$month] ?? 0) + $amount - $limit;
             }
         }
 
-        return $targets;
+        $limits = [];
+
+        foreach ($regular as $parent => $limit) {
+            $limits[$parent] = [
+                'regular' => $limit,
+                'months' => array_map(fn (int $difference): int => max($limit + $difference, 0), $oneOff[$parent] ?? []),
+            ];
+        }
+
+        return $limits;
+    }
+
+    /**
+     * The one-off amount of each month a budget has one for. A month
+     * stands on one period only: when two of them are about the same month
+     * (a budget that starts mid-month, around a long month), the later one
+     * counts, one-off or not.
+     *
+     * @return array<string, int> By `Y-m` month.
+     */
+    private function oneOffMonths(Budget $budget): array
+    {
+        $amounts = [];
+        $taken = [];
+
+        // The periods come latest first.
+        foreach ($budget->periods as $period) {
+            $month = $this->monthOf($period);
+
+            if (! isset($taken[$month]) && $period->hasOneOffAllocation()) {
+                $amounts[$month] = min((int) $period->allocated_amount, self::MAX_AMOUNT);
+            }
+
+            $taken[$month] = true;
+        }
+
+        return $amounts;
+    }
+
+    /**
+     * The `Y-m` month a period is about: the one its middle day falls in.
+     */
+    private function monthOf(BudgetPeriod $period): string
+    {
+        $days = (int) $period->start_date->diffInDays($period->end_date);
+
+        return $period->start_date->copy()->addDays(intdiv($days, 2))->format('Y-m');
     }
 
     /**
