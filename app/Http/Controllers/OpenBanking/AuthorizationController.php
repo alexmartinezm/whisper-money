@@ -18,6 +18,7 @@ use App\Models\BankingConnection;
 use App\Models\User;
 use App\Services\AccountUserCurrencyService;
 use App\Services\Banking\EnableBankingSessionShape;
+use App\Support\BankLogo;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Http\JsonResponse;
@@ -71,7 +72,7 @@ class AuthorizationController extends Controller
             'state_token' => $stateToken,
             'aspsp_name' => $validated['aspsp_name'],
             'aspsp_country' => $validated['country'],
-            'aspsp_logo' => $validated['logo'] ?? null,
+            'aspsp_logo' => BankLogo::acceptedOrNull($validated['logo'] ?? null),
             'status' => BankingConnectionStatus::Pending,
         ]);
 
