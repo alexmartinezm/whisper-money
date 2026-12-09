@@ -3311,5 +3311,6 @@
     "Your banks have stopped syncing": "Vos banques ne se synchronisent plus",
     "Your balances and reports are missing everything that happened since then. Reconnecting takes a couple of minutes, and the next sync brings in the transactions you missed, as far back as your bank allows.": "Il manque à vos soldes et à vos rapports tout ce qui s'est passé depuis. La reconnexion prend quelques minutes, et la prochaine synchronisation récupère les transactions manquées, aussi loin que votre banque le permet.",
     "Your banks are still not syncing": "Vos banques ne se synchronisent toujours pas",
-    ":provider is still not syncing": ":provider ne se synchronise toujours pas"
+    ":provider is still not syncing": ":provider ne se synchronise toujours pas",
+    "This bank connection was started from a different account. Sign in with that account and connect the bank again.": "Cette connexion bancaire a été lancée depuis un autre compte. Connectez-vous avec ce compte et reconnectez la banque."
 }
