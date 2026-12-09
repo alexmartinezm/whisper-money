@@ -16,6 +16,14 @@ use App\Enums\ForecastEstimateKind;
  * An account with a balance trend adds the trend's band to `band` on
  * each whole month; `pessimisticMin` is the minimum less the estimates' band
  * alone, so the swings of a balance nobody spends from never raise a warning.
+ *
+ * Sync adaptation: `following` is how much of the month's estimated income
+ * the transfers that follow income move on (see
+ * FollowingTransferOccurrences). Income that comes in short is missed first
+ * by the money that would have followed it out, so in `pessimisticMin` the
+ * income's part of the band counts only on the estimated income that stays
+ * in the account. `band` stays whole, and a total never reads it: there the
+ * money only changed accounts.
  */
 final class MonthAccumulator
 {
@@ -41,6 +49,12 @@ final class MonthAccumulator
     public int $concreteExpenses = 0;
 
     public int $transfers = 0;
+
+    /**
+     * The estimated income moved on by transfers that follow income (sync
+     * adaptation).
+     */
+    private int $following = 0;
 
     public int $growth = 0;
 
@@ -106,6 +120,17 @@ final class MonthAccumulator
         $this->trendBand += $other->trendBand;
     }
 
+    /**
+     * Takes its month's figure of the estimated income moved on by the
+     * transfers that follow income (sync adaptation).
+     *
+     * @param  array<string, int>  $byMonth  By `Y-m` month.
+     */
+    public function follow(array $byMonth): void
+    {
+        $this->following = $byMonth[$this->month] ?? 0;
+    }
+
     public function addEstimate(ForecastEstimateKind $kind, int $amount): void
     {
         if ($kind === ForecastEstimateKind::Income) {
@@ -122,8 +147,22 @@ final class MonthAccumulator
 
     private function estimateBand(): int
     {
-        return intdiv($this->estimated * self::EXPENSE_BAND_NUMERATOR, self::EXPENSE_BAND_DENOMINATOR)
-            + intdiv($this->estimatedIncome, self::INCOME_BAND_DENOMINATOR);
+        return $this->expenseBand() + intdiv($this->estimatedIncome, self::INCOME_BAND_DENOMINATOR);
+    }
+
+    private function expenseBand(): int
+    {
+        return intdiv($this->estimated * self::EXPENSE_BAND_NUMERATOR, self::EXPENSE_BAND_DENOMINATOR);
+    }
+
+    /**
+     * The estimates' band as the lowest balance feels it: the income's part
+     * on the income the transfers that follow it leave behind (sync
+     * adaptation).
+     */
+    private function pessimisticBand(): int
+    {
+        return $this->expenseBand() + intdiv(max($this->estimatedIncome - $this->following, 0), self::INCOME_BAND_DENOMINATOR);
     }
 
     /**
@@ -145,7 +184,7 @@ final class MonthAccumulator
             'estimated' => $this->estimated,
             'estimatedIncome' => $this->estimatedIncome,
             'band' => $this->band(),
-            'pessimisticMin' => $min - $this->estimateBand(),
+            'pessimisticMin' => $min - $this->pessimisticBand(),
         ];
     }
 }

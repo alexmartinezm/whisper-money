@@ -30,6 +30,7 @@ class ForecastRestOfMonth
         private readonly ForecastPlanBuilder $builder,
         private readonly ForecastProjector $projector,
         private readonly ForecastAccounts $accounts,
+        private readonly FollowingTransferOccurrences $following,
     ) {}
 
     /**
@@ -53,7 +54,11 @@ class ForecastRestOfMonth
 
         $today = $user->localToday()->toDateString();
         $plan = $this->builder->build($user, $spaceId, $accountIds, 1, $today);
-        $pending = $this->pending($plan, ForecastCalendar::monthKey($today));
+        // A transfer that follows income is worked out again from what is
+        // still pending, so one that followed a line already paid goes with
+        // it (sync adaptation).
+        $input = new ProjectionInput($plan->input->accounts, $this->pending($plan, ForecastCalendar::monthKey($today)), $plan->input->estimates, $plan->input->startDate, $plan->input->horizonMonths, $plan->input->followingTransfers);
+        $pending = $this->following->derive($input)['occurrences'];
         $selected = array_flip($accountIds);
 
         return [
@@ -61,7 +66,7 @@ class ForecastRestOfMonth
             'currencyCode' => (string) $user->currency_code,
             'lines' => $this->lines($plan, $pending, $selected),
             'estimates' => $this->estimates($user, $plan->categoryEstimates),
-            'endBalance' => $this->endBalance($plan, $pending),
+            'endBalance' => $this->endBalance($input),
         ];
     }
 
@@ -169,13 +174,9 @@ class ForecastRestOfMonth
         );
     }
 
-    /**
-     * @param  list<Occurrence>  $pending
-     */
-    private function endBalance(ForecastPlan $plan, array $pending): int
+    private function endBalance(ProjectionInput $input): int
     {
-        $input = $plan->input;
-        $projection = $this->projector->project(new ProjectionInput($input->accounts, $pending, $input->estimates, $input->startDate, $input->horizonMonths));
+        $projection = $this->projector->project($input);
 
         return array_sum(array_map(fn (array $account): int => (int) $account['months'][0]['close'], $projection['accounts']));
     }

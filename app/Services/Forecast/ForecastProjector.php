@@ -20,7 +20,11 @@ use App\Services\Forecast\Data\ProjectionInput;
  * of it on the close of every whole month it covers (the month the projection
  * starts in is partial, so it does not grow); one with a balance trend grows
  * by the trend's slope instead, and its band widens by the trend's on those
- * same months (see MonthAccumulator). All in integer minor units, so
+ * same months (see MonthAccumulator). Sync adaptation: the transfers that
+ * follow income are worked out first from the input's own income (see
+ * FollowingTransferOccurrences), and the estimated income they move on is
+ * told to each month of the account it leaves, whose pessimistic minimum
+ * reads it. All in integer minor units, so
  * the TypeScript port in resources/js/lib/forecast/project.ts gives the same
  * figures, which tests/Fixtures/forecast-parity.json checks. Exact while
  * amounts times a profile's total weight (or times a rate in basis points)
@@ -35,18 +39,25 @@ final class ForecastProjector
 {
     private const NO_FLOW = ['income' => 0, 'expenses' => 0, 'transfers' => 0];
 
+    public function __construct(private readonly FollowingTransferOccurrences $following = new FollowingTransferOccurrences) {}
+
     /**
      * @return array{accounts: list<array{accountId: string, minimumBalance: int|null, months: list<array<string, int|string|null>>}>, total: list<array<string, int|string|null>>}
      */
     public function project(ProjectionInput $input): array
     {
         $months = $this->months($input->startDate, $input->horizonMonths);
-        $flows = $this->flowsByAccount($input->occurrences);
+        $following = $this->following->derive($input);
+        $flows = $this->flowsByAccount($following['occurrences']);
         $estimates = $this->estimatesByAccount($input->estimates);
         $perAccount = array_map(
             fn (ProjectionAccount $account): array => $this->projectAccount($account, $months, $flows[$account->id] ?? [], $estimates[$account->id] ?? []),
             $input->accounts,
         );
+
+        foreach ($input->accounts as $index => $account) {
+            array_walk($perAccount[$index], fn (MonthAccumulator $month) => $month->follow($following['estimated'][$account->id] ?? []));
+        }
 
         return [
             'accounts' => array_map(

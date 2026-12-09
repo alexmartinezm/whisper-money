@@ -32,7 +32,10 @@ use Illuminate\Database\Eloquent\Collection;
  * included account, because a budget is split across them, and only then
  * narrowed to the selection. A transfer counts when either of its accounts
  * is included and selected; the projector moves only the accounts it
- * projects.
+ * projects. A transfer that follows income moves on the days that income
+ * lands (sync adaptation, see IncomeFollowingTransfers): its occurrences are
+ * in the input, and so is its definition when the account it leaves is
+ * projected, so the engines work it out again after an edit.
  *
  * The forecast page, jobs and MCP tool of the later phases call it; until
  * then only the tests do.
@@ -47,6 +50,7 @@ class ForecastPlanBuilder
         private readonly ForecastAccounts $accounts,
         private readonly TransferEstimator $transfers,
         private readonly ForecastBalanceTrends $trends,
+        private readonly IncomeFollowingTransfers $following,
     ) {}
 
     /**
@@ -66,8 +70,9 @@ class ForecastPlanBuilder
         $trends = $this->trends->for($selected, $startDate);
 
         $selectedEstimates = array_values(array_filter($categoryEstimates, fn (CategoryEstimate $estimate): bool => isset($selectedIds[$estimate->accountId])));
+        $transfers = $this->transfers->estimate($user, $spaceId, $included, $startDate, $horizonMonths);
         $selectedTransfers = array_values(array_filter(
-            $this->transfers->estimate($user, $spaceId, $included, $startDate, $horizonMonths),
+            $this->following->schedule($transfers, $categoryEstimates, $occurrences, $startDate, $horizonMonths),
             fn (TransferEstimate $estimate): bool => isset($selectedIds[$estimate->fromAccountId]) || isset($selectedIds[$estimate->toAccountId]),
         ));
         $touchesSelection = fn (Occurrence $occurrence): bool => isset($selectedIds[$occurrence->accountId])
@@ -80,6 +85,10 @@ class ForecastPlanBuilder
                 array_map(fn (CategoryEstimate $estimate) => $estimate->toMonthlyEstimate(), $selectedEstimates),
                 $startDate,
                 $horizonMonths,
+                // Only where the account the money leaves is projected: its income is then in the input. Read
+                // before the months with nothing to move are dropped, so an income added later is followed too
+                // (sync adaptation).
+                $this->following->definitions(array_filter($transfers, fn (TransferEstimate $estimate): bool => isset($selectedIds[$estimate->fromAccountId]))),
             ),
             $selectedEstimates,
             $items,
@@ -97,11 +106,7 @@ class ForecastPlanBuilder
         $occurrences = [];
 
         foreach ($estimates as $estimate) {
-            $occurrence = $estimate->toOccurrence();
-
-            if ($occurrence !== null) {
-                $occurrences[] = $occurrence;
-            }
+            array_push($occurrences, ...$estimate->toOccurrences());
         }
 
         return $occurrences;

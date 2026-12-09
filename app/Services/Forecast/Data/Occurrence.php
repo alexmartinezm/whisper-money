@@ -9,6 +9,10 @@ namespace App\Services\Forecast\Data;
  * account: a transfer takes it from `accountId` and gives its opposite to
  * `destinationAccountId`.
  *
+ * `followsIncome` (sync adaptation) marks an estimated transfer that leaves
+ * its account as income lands in it (see IncomeFollowingTransfers): the
+ * projector lets it take up the income's uncertainty.
+ *
  * The forecast pages, jobs and MCP tool of the later phases call it; until
  * then only the tests do.
  *
@@ -23,10 +27,11 @@ final readonly class Occurrence
         public string $date,
         public string $occurrenceDate,
         public int $amount,
+        public bool $followsIncome = false,
     ) {}
 
     /**
-     * @param  array{itemId: string, accountId: string, destinationAccountId?: string|null, date: string, occurrenceDate?: string, amount: int}  $data
+     * @param  array{itemId: string, accountId: string, destinationAccountId?: string|null, date: string, occurrenceDate?: string, amount: int, followsIncome?: bool}  $data
      */
     public static function fromArray(array $data): self
     {
@@ -37,6 +42,7 @@ final readonly class Occurrence
             $data['date'],
             $data['occurrenceDate'] ?? $data['date'],
             $data['amount'],
+            $data['followsIncome'] ?? false,
         );
     }
 
@@ -46,7 +52,10 @@ final readonly class Occurrence
     }
 
     /**
-     * @return array{itemId: string, accountId: string, destinationAccountId: string|null, date: string, occurrenceDate: string, amount: int}
+     * `followsIncome` is only there when true, so every other occurrence
+     * keeps upstream's shape (sync adaptation).
+     *
+     * @return array{itemId: string, accountId: string, destinationAccountId: string|null, date: string, occurrenceDate: string, amount: int, followsIncome?: true}
      */
     public function toArray(): array
     {
@@ -57,6 +66,7 @@ final readonly class Occurrence
             'date' => $this->date,
             'occurrenceDate' => $this->occurrenceDate,
             'amount' => $this->amount,
+            ...($this->followsIncome ? ['followsIncome' => true] : []),
         ];
     }
 }
