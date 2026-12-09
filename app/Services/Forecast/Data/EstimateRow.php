@@ -12,11 +12,15 @@ use App\Enums\ForecastEstimateKind;
  * only), what the start month already moved, and the amounts it moved by
  * month and day of the month, which its timing is learnt from. Positive
  * minor units of the account's currency.
+ *
+ * Sync adaptation: `budgetMonths` holds the budget's limit of the months
+ * whose period has a one-off amount, which those months stand on instead.
  */
 final readonly class EstimateRow
 {
     /**
      * @param  array<string, array<int, int>>  $byMonthAndDay  By `Y-m` month, then day of the month.
+     * @param  array<string, int>  $budgetMonths  By `Y-m` month.
      */
     public function __construct(
         public int $median,
@@ -25,6 +29,7 @@ final readonly class EstimateRow
         private ?float $budgetShare = null,
         public ForecastEstimateKind $kind = ForecastEstimateKind::Expense,
         public array $byMonthAndDay = [],
+        private array $budgetMonths = [],
     ) {}
 
     /**
@@ -41,7 +46,7 @@ final readonly class EstimateRow
             }
         }
 
-        return new self($this->median + $row->median, $this->spentNow + $row->spentNow, $this->budgetLimit, $this->budgetShare, $this->kind, $byMonthAndDay);
+        return new self($this->median + $row->median, $this->spentNow + $row->spentNow, $this->budgetLimit, $this->budgetShare, $this->kind, $byMonthAndDay, $this->budgetMonths);
     }
 
     public function basis(): ForecastEstimateBasis
@@ -50,12 +55,13 @@ final readonly class EstimateRow
     }
 
     /**
-     * This account's share of the budget's monthly limit, or null when the
-     * row stands on its median.
+     * This account's share of the budget's limit in the `Y-m` month (the
+     * regular one without a month), or null when the row stands on its
+     * median.
      */
-    public function budgetAmount(): ?int
+    public function budgetAmount(?string $month = null): ?int
     {
-        return $this->budgetLimit === null ? null : (int) floor($this->budgetLimit * ($this->budgetShare ?? 0));
+        return $this->budgetLimit === null ? null : (int) floor($this->limitIn($month) * ($this->budgetShare ?? 0));
     }
 
     /**
@@ -63,12 +69,21 @@ final readonly class EstimateRow
      * account's share of the budget less the concrete lines of the month,
      * never below zero.
      */
-    public function amountFor(int $concreteSpend): int
+    public function amountFor(int $concreteSpend, ?string $month = null): int
     {
         if ($this->budgetLimit === null) {
             return $this->median;
         }
 
-        return (int) floor(max($this->budgetLimit - $concreteSpend, 0) * ($this->budgetShare ?? 0));
+        return (int) floor(max($this->limitIn($month) - $concreteSpend, 0) * ($this->budgetShare ?? 0));
+    }
+
+    /**
+     * The budget's limit in the month: its one-off amount when its period
+     * holds one, the regular limit otherwise (sync adaptation).
+     */
+    private function limitIn(?string $month): int
+    {
+        return $this->budgetMonths[$month ?? ''] ?? (int) $this->budgetLimit;
     }
 }

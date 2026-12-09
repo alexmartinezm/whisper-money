@@ -29,7 +29,8 @@ use Illuminate\Database\Eloquent\Collection;
  * not read as moving nothing. Income and spend are kept apart, each
  * transaction going to the side its category says (uncategorized money by
  * its sign). A spend parent with a budget that fits it (see
- * ForecastBudgetTargets) takes the budget instead, less the concrete lines
+ * ForecastBudgetTargets) takes the budget instead (in a month whose budget
+ * period holds a one-off amount, that amount: sync adaptation), less the concrete lines
  * of that parent in the month, never below zero; the budget covers every
  * account in the user's currency, so each takes the share of it it spent
  * over those months. A parent whose median is under 30 a month in the
@@ -223,7 +224,7 @@ class EstimateCalculator
      * @param  array<string, array<string, array<string, int>>>  $spend
      * @param  array<string, string>  $parents
      * @param  array<string, list<string>>  $pastMonths
-     * @return array<string, array{limit: int, shares: array<string, float>}> By parent category id.
+     * @return array<string, array{limit: int, months: array<string, int>, shares: array<string, float>}> By parent category id; `months` is the limit of the `Y-m` months with a one-off amount.
      */
     private function budgetShares(User $user, string $spaceId, Collection $accounts, array $spend, array $parents, array $pastMonths): array
     {
@@ -235,12 +236,12 @@ class EstimateCalculator
 
         $shares = [];
 
-        foreach ($this->budgets->monthlyByParent($user, $spaceId, $parents) as $parent => $limit) {
+        foreach ($this->budgets->limitsByParent($user, $spaceId, $parents) as $parent => $limit) {
             $weights = $this->weights($eligible, fn (string $accountId): int => $this->pastTotal($spend[$accountId][$parent] ?? [], $pastMonths[$accountId]))
                 ?? $this->weights($eligible, fn (string $accountId): int => array_sum(array_map(fn (array $byMonth): int => $this->pastTotal($byMonth, $pastMonths[$accountId]), $spend[$accountId] ?? [])))
                 ?? [$eligible->first()->id => 1.0];
 
-            $shares[$parent] = ['limit' => $limit, 'shares' => $weights];
+            $shares[$parent] = ['limit' => $limit['regular'], 'months' => $limit['months'], 'shares' => $weights];
         }
 
         return $shares;
@@ -319,7 +320,7 @@ class EstimateCalculator
      * "Other" row of their side unless the user adjusted them.
      *
      * @param  array<string, array<string, array<int, int>>>  $flows  By row, `Y-m` month, then day.
-     * @param  array<string, array{limit: int, shares: array<string, float>}>  $budgetShares
+     * @param  array<string, array{limit: int, months: array<string, int>, shares: array<string, float>}>  $budgetShares
      * @param  array<string, list<ForecastEstimateAdjustment>>  $adjustments
      * @param  list<string>  $pastMonths
      * @return array<string, EstimateRow>
@@ -348,6 +349,7 @@ class EstimateCalculator
                 $budgeted[$bucket]['shares'][$account->id] ?? null,
                 $kind,
                 array_intersect_key($flows[$bucket] ?? [], array_flip($pastMonths)),
+                $budgeted[$bucket]['months'] ?? [],
             );
             $folds = $row->budgetLimit === null && $row->median < $smallRow && ! isset($adjustments[$bucket]);
             $target = $folds ? self::bucket($kind, self::OTHER) : $bucket;
@@ -387,7 +389,7 @@ class EstimateCalculator
 
         foreach ($months as $index => $month) {
             $adjustment = $this->adjustmentCovering($adjustments, $month);
-            $planned = $adjustment === null ? $row->amountFor($concrete[$month] ?? 0) : max($adjustment->amount, 0);
+            $planned = $adjustment === null ? $row->amountFor($concrete[$month] ?? 0, $month) : max($adjustment->amount, 0);
             $spent = $index === 0 ? $row->spentNow : 0;
             $amount = max($planned - $spent, 0);
 
@@ -400,7 +402,7 @@ class EstimateCalculator
                     basis: $adjustment === null ? $row->basis() : ForecastEstimateBasis::Adjustment,
                     planned: $planned,
                     spent: $spent,
-                    budgetAmount: $adjustment === null ? $row->budgetAmount() : null,
+                    budgetAmount: $adjustment === null ? $row->budgetAmount($month) : null,
                     kind: $row->kind,
                     day: $timing['day'],
                     profile: $timing['profile'],
