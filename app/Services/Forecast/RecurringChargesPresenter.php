@@ -22,6 +22,8 @@ use App\Services\Forecast\Data\RecurringCharge;
  * both are null for a charge nobody classified yet. Sync adaptation: the fork
  * does not take upstream's AI classification, so nothing here writes the
  * `ai` source, and nothing is sent anywhere to classify a charge.
+ * The charges can be up to three days old (see RecurringCharges), so the
+ * ones of an account deleted since are left out.
  *
  * An account name still encrypted on the owner's device goes out empty, and
  * so does a charge name read from encrypted descriptions alone: the client
@@ -41,9 +43,10 @@ class RecurringChargesPresenter
     public function present(User $user, string $spaceId): array
     {
         $today = $user->localToday()->toDateString();
-        $charges = $this->charges->for($user, $spaceId, $today);
-        $accounts = Account::query()->whereKey(array_unique(array_map(fn (RecurringCharge $charge): string => $charge->accountId, $charges)))->get(['id', 'name', 'name_iv'])
+        $all = $this->charges->for($user, $spaceId, $today);
+        $accounts = Account::query()->whereKey(array_unique(array_map(fn (RecurringCharge $charge): string => $charge->accountId, $all)))->get(['id', 'name', 'name_iv'])
             ->mapWithKeys(fn (Account $account): array => [$account->id => $account->readableName()]);
+        $charges = array_values(array_filter($all, fn (RecurringCharge $charge): bool => $accounts->has($charge->accountId)));
         $kinds = ForecastRecurringKind::query()->where('user_id', $user->id)->forSpace($spaceId)->get()->keyBy('charge_key');
         $seen = $this->seenKeys($user, $spaceId, $charges);
         $presented = array_map(fn (RecurringCharge $charge): array => $this->chargeOf($charge, $accounts->get($charge->accountId), $kinds->get($charge->key), ! isset($seen[$charge->key])), $charges);

@@ -36,7 +36,10 @@ use Illuminate\Support\Facades\DB;
  */
 class ForecastStartOver
 {
-    public function __construct(private readonly ForecastSuggestionCount $count) {}
+    public function __construct(
+        private readonly ForecastSuggestionCount $count,
+        private readonly RecurringCharges $recurringCharges,
+    ) {}
 
     public function startOver(User $user, string $spaceId): void
     {
@@ -56,6 +59,7 @@ class ForecastStartOver
         });
 
         $this->count->forget($user, $spaceId);
+        $this->recurringCharges->forget($user, $spaceId);
     }
 
     private function deleteLines(User $user, string $spaceId): void

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Enums\CategorySource;
+use App\Enums\TransactionSource;
 use App\Http\Requests\BulkUpdateTransactionsRequest;
 use App\Http\Requests\IndexTransactionRequest;
 use App\Http\Requests\StoreTransactionRequest;
@@ -18,6 +19,7 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Services\Ai\CategoryOverrideHandler;
 use App\Services\Banking\BalanceSyncService;
+use App\Services\Forecast\RecurringCharges;
 use App\Services\Forecast\RecurringChargesPresenter;
 use App\Services\ManualBalanceAdjuster;
 use App\Services\TransactionDayTotals;
@@ -183,7 +185,7 @@ class TransactionController extends Controller
         ]);
     }
 
-    public function store(StoreTransactionRequest $request, ManualBalanceAdjuster $balanceAdjuster): JsonResponse
+    public function store(StoreTransactionRequest $request, ManualBalanceAdjuster $balanceAdjuster, RecurringCharges $recurringCharges): JsonResponse
     {
         $data = $request->validated();
         $labelIds = $data['label_ids'] ?? null;
@@ -212,6 +214,12 @@ class TransactionController extends Controller
         }, attempts: 5);
 
         $this->recalculateBalanceHistoryIfBackdated($transaction);
+
+        // A file import posts its rows one at a time: forgetting on each keeps
+        // the recurring charges from being frozen on a partial history.
+        if ($transaction->source === TransactionSource::Imported) {
+            $recurringCharges->forget($request->user(), $transaction->space_id);
+        }
 
         return response()->json([
             'data' => $transaction->fresh()->load(['labels']),
