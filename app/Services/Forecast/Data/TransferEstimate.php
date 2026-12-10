@@ -110,13 +110,12 @@ final readonly class TransferEstimate
 
     /**
      * The estimate moving between other accounts, with all it learnt: its
-     * day, its figure, the share of the income it moves on. `$alreadyMoved`
-     * is what went between them this month before the forecast knew (sync
+     * day, its figure, the share of the income it moves on (sync
      * adaptation).
      *
      * @param  array{0: string, 1: string}  $names  The accounts' names, from first.
      */
-    public function movedTo(string $fromAccountId, string $toAccountId, array $names, int $alreadyMoved): self
+    public function movedTo(string $fromAccountId, string $toAccountId, array $names): self
     {
         [$learntFrom, $learntTo] = $this->learntPair();
 
@@ -125,12 +124,20 @@ final readonly class TransferEstimate
             'toAccountId' => $toAccountId,
             'fromAccountName' => $names[0],
             'toAccountName' => $names[1],
-            'amount' => max($this->amount - $alreadyMoved, 0),
-            'moved' => $this->moved + $alreadyMoved,
             'adjusted' => true,
             'learntFromAccountId' => $learntFrom,
             'learntToAccountId' => $learntTo,
         ]);
+    }
+
+    /**
+     * The estimate with part of what it had left to move already moved:
+     * what went between the accounts it was moved to before the forecast
+     * knew (sync adaptation).
+     */
+    public function paid(int $alreadyMoved): self
+    {
+        return $alreadyMoved === 0 ? $this : $this->with(['amount' => max($this->amount - $alreadyMoved, 0), 'moved' => $this->moved + $alreadyMoved]);
     }
 
     /**
