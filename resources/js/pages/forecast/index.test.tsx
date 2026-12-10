@@ -1257,6 +1257,13 @@ describe('the "All accounts" view', () => {
         ).toHaveTextContent(
             '401(k) is projection-only and not counted as money you can spend.',
         );
+        // Beside the filter only while it has room to read; narrower than
+        // that, it goes under it.
+        expect(
+            document.querySelector(
+                '[data-test="forecast-projection-only-note"]',
+            ),
+        ).toHaveClass('min-w-80', 'flex-1');
         expect(
             screen.getByText('Your plan · available money'),
         ).toBeInTheDocument();

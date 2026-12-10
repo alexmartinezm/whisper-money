@@ -389,7 +389,7 @@ function ForecastAllContent({
                 {forecast.scope === 'mine' && (
                     <ProjectionOnlyNote
                         accounts={forecast.accounts}
-                        className="min-w-0 flex-1"
+                        className="min-w-80 flex-1"
                     />
                 )}
             </div>

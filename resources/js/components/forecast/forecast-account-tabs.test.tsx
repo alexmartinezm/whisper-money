@@ -186,6 +186,10 @@ describe('ForecastAccountTabs', () => {
 });
 
 describe('"Available money" in the filter', () => {
+    beforeEach(() => {
+        editor.current = null;
+    });
+
     it('names the accounts it counts and leads to them', () => {
         render(
             <ForecastAccountTabs
@@ -205,6 +209,59 @@ describe('"Available money" in the filter', () => {
         fireEvent.click(option('all'));
         expect(router.visit.mock.calls.at(-1)?.[0]).toBe(
             '/forecast?account=all&horizon=12',
+        );
+    });
+
+    it('caps the width of the trigger only where it names the accounts', () => {
+        const { rerender } = render(
+            <ForecastAccountTabs
+                accounts={ACCOUNTS}
+                selectedId="mine"
+                horizon={12}
+            />,
+        );
+
+        // The button never shrinks, so without a ceiling a long list of names
+        // takes the whole row and leaves the note beside it a sliver.
+        expect(trigger()).toHaveClass('max-w-[min(100%,36rem)]', 'shrink-0');
+        expect(trigger()).not.toHaveClass('max-w-full');
+
+        rerender(
+            <ForecastAccountTabs
+                accounts={ACCOUNTS}
+                selectedId="payroll"
+                horizon={12}
+            />,
+        );
+
+        // One account's name is cut only where its container ends.
+        expect(trigger()).toHaveClass('max-w-full');
+        expect(trigger()).not.toHaveClass('max-w-[min(100%,36rem)]');
+    });
+
+    it('lists the options as blocks of the scrolling list, with the way to choose accounts outside it', () => {
+        editor.current = { open: vi.fn() };
+        render(
+            <ForecastAccountTabs
+                accounts={ACCOUNTS}
+                selectedId="mine"
+                horizon={12}
+            />,
+        );
+
+        openMenu();
+        const list = document.querySelector(
+            '[data-test="forecast-account-menu-list"]',
+        )!;
+
+        // As flex items the options shrink to their `min-h-10` once the list
+        // is taller than the screen, and a hint of several lines then spills
+        // over the next option.
+        expect(option('mine').parentElement).toBe(list);
+        expect(list).toHaveClass('overflow-y-auto');
+        expect(list).not.toHaveClass('flex');
+        expect(list).not.toContainElement(
+            document.querySelector('[data-test="forecast-choose-accounts"]'),
         );
     });
 
