@@ -2,6 +2,7 @@ import { type ForecastEditTarget } from '@/components/forecast/forecast-editor';
 import { accountEstimateGroup } from '@/lib/forecast/all-accounts';
 import { accountLabel, lineLabel } from '@/lib/forecast/format';
 import { groupId, groupName, opensIntoLines } from '@/lib/forecast/plan-rows';
+import { transferTarget } from '@/lib/forecast/transfer-edits';
 import {
     type ForecastAllData,
     type ForecastAllGroup,
@@ -72,6 +73,11 @@ function lineTarget(
     line: ForecastLine,
     column: ForecastMonthColumn,
 ): ForecastEditTarget | null {
+    // A usual transfer between the user's accounts opens its own sheet (fork-only).
+    if (line.source === 'estimate') {
+        return transferTarget(line, column.month);
+    }
+
     const editable =
         line.occurrenceDates[column.month] !== undefined &&
         (column.status !== 'current' || line.current.status === 'pending');
@@ -84,6 +90,11 @@ function currentStatus(
     column: ForecastMonthColumn,
 ): MobileMonthEntry['status'] {
     if (column.status !== 'current') {
+        return null;
+    }
+
+    // A usual transfer the user stopped this month was not paid: nothing moves (fork-only).
+    if (line.transfer?.stoppedMonths.includes(column.month)) {
         return null;
     }
 

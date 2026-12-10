@@ -6,6 +6,7 @@ use App\Models\Budget;
 use App\Models\ForecastEstimateAdjustment;
 use App\Models\ForecastExcludedTransaction;
 use App\Models\ForecastItem;
+use App\Models\ForecastTransferAdjustment;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\Forecast\ForecastCalendar;
@@ -108,6 +109,8 @@ class BacktestCohort
 
         return ForecastItem::query()->toBase()->where('user_id', $userId)->distinct()->pluck('user_id')
             ->merge(ForecastEstimateAdjustment::query()->toBase()->where('user_id', $userId)->distinct()->pluck('user_id'))
+            // What they said about a usual transfer is known today too (sync adaptation, see TransferAdjustments).
+            ->merge(ForecastTransferAdjustment::query()->toBase()->where('user_id', $userId)->distinct()->pluck('user_id'))
             ->merge($excluded)
             ->map(strval(...))
             ->unique()

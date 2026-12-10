@@ -95,6 +95,9 @@ export interface FollowingTransfer {
     destinationAccountId: string;
     sharePpm: number;
     pending?: number;
+    /** The first and last `Y-m` months it moves in, when the user stopped it or moved it to other accounts for some months only. */
+    fromMonth?: string | null;
+    untilMonth?: string | null;
 }
 
 export interface ProjectionInput {

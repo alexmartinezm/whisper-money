@@ -12,6 +12,7 @@ use App\Models\ForecastItemOverride;
 use App\Models\ForecastItemVersion;
 use App\Models\ForecastMatch;
 use App\Models\ForecastSnapshot;
+use App\Models\ForecastTransferAdjustment;
 use App\Models\Space;
 use App\Models\Transaction;
 use App\Models\User;
@@ -32,6 +33,7 @@ function ownedForecastRows(): array
         'item override' => [fn (User $owner) => ForecastItemOverride::factory()->for($item($owner))->create()],
         'match' => [fn (User $owner) => ForecastMatch::factory()->for($item($owner))->create()],
         'estimate adjustment' => [fn (User $owner) => ForecastEstimateAdjustment::factory()->create(['user_id' => $owner->id])],
+        'transfer adjustment' => [fn (User $owner) => ForecastTransferAdjustment::factory()->create(['user_id' => $owner->id])],
         'dismissal' => [fn (User $owner) => ForecastDismissal::factory()->create(['user_id' => $owner->id])],
         'snapshot' => [fn (User $owner) => ForecastSnapshot::factory()->create(['user_id' => $owner->id])],
         'alert' => [fn (User $owner) => ForecastAlert::factory()->create(['user_id' => $owner->id])],

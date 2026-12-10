@@ -11,6 +11,7 @@ use App\Models\ForecastItemOverride;
 use App\Models\ForecastItemVersion;
 use App\Models\ForecastMatch;
 use App\Models\ForecastSnapshot;
+use App\Models\ForecastTransferAdjustment;
 use App\Models\Space;
 use App\Models\Transaction;
 use App\Models\User;
@@ -44,6 +45,7 @@ function forecastRowsInSharedSpace(): array
         'item override' => [fn (User $owner, Space $space) => ForecastItemOverride::factory()->for($item($owner, $space))->create()],
         'match' => [fn (User $owner, Space $space) => ForecastMatch::factory()->for($item($owner, $space))->create()],
         'estimate adjustment' => [$owned(ForecastEstimateAdjustment::class)],
+        'transfer adjustment' => [$owned(ForecastTransferAdjustment::class)],
         'dismissal' => [$owned(ForecastDismissal::class)],
         'snapshot' => [$owned(ForecastSnapshot::class)],
         'alert' => [$owned(ForecastAlert::class)],

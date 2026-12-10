@@ -65,7 +65,30 @@ it('keeps the worked-out transfers figured by hand', function () {
         ->and($moved('what an income already received still has to move leaves on the start date, with what lands that day'))->toBe(['2027-04-10 savi 120000'])
         ->and($moved('a share stays exact on an amount whose product with a million passes 2^53'))->toBe(['2027-04-15 savi 9999990000'])
         // The 400 that come back that day are not income: only the 3,000 move on.
-        ->and($moved('what comes back from the account the income moves on to is a transfer of its own, not income to move on again'))->toBe(['2027-04-28 savi 300000']);
+        ->and($moved('what comes back from the account the income moves on to is a transfer of its own, not income to move on again'))->toBe(['2027-04-28 savi 300000'])
+        // Nine tenths of each 3,000, but for May: the user stopped it that month (see TransferAdjustments).
+        ->and($moved('a following transfer the user stopped for one month moves nothing in it: the income stays, with its band'))->toBe(['2027-04-28 savi 270000', '2027-06-28 savi 270000'])
+        // Half of each income; the 1,000 still to move leave on the start date to where it went then, never to where it goes from May.
+        ->and($moved('a following transfer moved to another account from a month on: each end moves in its own months, and what was still to move leaves with the one in force at the start'))->toBe([
+            '2027-04-10 savi 100000',
+            '2027-04-28 savi 150000',
+            '2027-05-10 fund 20000',
+            '2027-05-28 fund 150000',
+            '2027-06-28 fund 150000',
+        ])
+        ->and($moved('a following transfer that only starts in a later month leaves the start date alone, whatever was still to move'))->toBe(['2027-05-28 savi 150000']);
+});
+
+it('leaves a stopped month\'s income where it landed, with the whole of its band', function () {
+    $months = forecastFollowingFixtures()['a following transfer the user stopped for one month moves nothing in it: the income stays, with its band'][0]['expected']['projection']['accounts'][0]['months'];
+
+    // 500 to start with and 3,000 on each 28th: 2,700 move on in April and June, nothing in May. A tenth of the
+    // income that stays is exposed: 300 of it in April and June, the whole 3,000 in May.
+    expect(array_map(fn (array $month): array => [$month['month'], $month['min'], $month['close'], $month['transfers'], $month['pessimisticMin']], $months))->toBe([
+        ['2027-04', 50000, 80000, -270000, 50000 - 3000],
+        ['2027-05', 80000, 380000, 0, 80000 - 30000],
+        ['2027-06', 380000, 410000, -270000, 380000 - 3000],
+    ]);
 });
 
 it('keeps the figures worked out by hand', function () {

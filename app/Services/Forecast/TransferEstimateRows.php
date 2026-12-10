@@ -7,9 +7,14 @@ use App\Services\Forecast\Data\TransferEstimate;
 /**
  * The usual transfers between the user's accounts (TransferEstimator) as
  * rows of the plan's transfers, in the shape of a line's row so the page
- * shows them next to the transfers the user made. They are read-only: no
- * month holds an occurrence of a line (`occurrenceDates` is empty), so no
- * cell opens a line's edit sheet; `source` is `estimate`.
+ * shows them next to the transfers the user made. No month holds an
+ * occurrence of a line (`occurrenceDates` is empty), so no cell opens a
+ * line's edit sheet; `source` is `estimate`.
+ *
+ * Sync adaptation: upstream leaves them read-only. Here a cell opens the
+ * transfer's own sheet, which stops it, sets its figure or moves it to
+ * other accounts (see TransferAdjustments); `transfer` is what that sheet
+ * needs.
  */
 class TransferEstimateRows
 {
@@ -71,7 +76,22 @@ class TransferEstimateRows
             }
         }
 
+        [$learntFrom, $learntTo] = $first->learntPair();
+        $monthsWhere = fn (string $property): array => array_values(array_map(
+            fn (TransferEstimate $estimate): string => $estimate->month,
+            array_filter($estimates, fn (TransferEstimate $estimate): bool => $estimate->{$property}),
+        ));
+
         return [
+            // What its cells open the transfer's sheet with (sync adaptation, see TransferAdjustments): the pair
+            // the user's adjustments are kept under, and the months they adjusted or stopped it in.
+            'transfer' => [
+                'fromAccountId' => $learntFrom,
+                'toAccountId' => $learntTo,
+                'followsIncome' => $first->followsIncome(),
+                'adjustedMonths' => $monthsWhere('adjusted'),
+                'stoppedMonths' => $monthsWhere('stopped'),
+            ],
             'id' => $first->key(),
             'name' => $first->toAccountName,
             'kind' => 'transfer',

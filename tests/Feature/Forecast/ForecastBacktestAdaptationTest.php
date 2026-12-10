@@ -61,7 +61,7 @@ it('reads the forecast rows, one-offs and budgets of the named user only', funct
     ForecastItem::factory()->create(['user_id' => $other->id, 'account_id' => $otherCharge->account_id]);
     ForecastExcludedTransaction::factory()->create(['transaction_id' => $otherCharge->id]);
     $this->mock(ForecastBacktester::class)->shouldReceive('observe')->andReturn([]);
-    $tables = ['forecast_items', 'forecast_estimate_adjustments', 'forecast_excluded_transactions', 'budgets'];
+    $tables = ['forecast_items', 'forecast_estimate_adjustments', 'forecast_transfer_adjustments', 'forecast_excluded_transactions', 'budgets'];
     $reads = [];
     DB::listen(function (QueryExecuted $query) use ($tables, &$reads): void {
         if (Str::contains($query->sql, $tables)) {
@@ -72,7 +72,7 @@ it('reads the forecast rows, one-offs and budgets of the named user only', funct
     Artisan::call('forecast:backtest', ['user' => $named->email, '--cutoffs' => 1, '--min-count' => 1, '--min-users' => 1]);
 
     expect(Artisan::output())->toContain('Eligible users: 1 (1 active and well kept; left out: 0 who already set up a forecast')
-        ->and($reads)->toHaveCount(4)
+        ->and($reads)->toHaveCount(5)
         ->and(collect($reads)->reject(fn (QueryExecuted $query): bool => in_array($named->id, $query->bindings, true)))->toBeEmpty();
 });
 

@@ -35,7 +35,10 @@ use Illuminate\Database\Eloquent\Collection;
  * projects. A transfer that follows income moves on the days that income
  * lands (sync adaptation, see IncomeFollowingTransfers): its occurrences are
  * in the input, and so is its definition when the account it leaves is
- * projected, so the engines work it out again after an edit.
+ * projected, so the engines work it out again after an edit. What the user
+ * said about a usual transfer (stopped, another figure, other accounts)
+ * is laid over the estimates before any of that (sync adaptation, see
+ * TransferAdjustments).
  *
  * The forecast page, jobs and MCP tool of the later phases call it; until
  * then only the tests do.
@@ -51,6 +54,7 @@ class ForecastPlanBuilder
         private readonly TransferEstimator $transfers,
         private readonly ForecastBalanceTrends $trends,
         private readonly IncomeFollowingTransfers $following,
+        private readonly TransferAdjustments $adjustments,
     ) {}
 
     /**
@@ -70,7 +74,7 @@ class ForecastPlanBuilder
         $trends = $this->trends->for($selected, $startDate);
 
         $selectedEstimates = array_values(array_filter($categoryEstimates, fn (CategoryEstimate $estimate): bool => isset($selectedIds[$estimate->accountId])));
-        $transfers = $this->transfers->estimate($user, $spaceId, $included, $startDate, $horizonMonths);
+        $transfers = $this->adjustments->apply($user, $spaceId, $this->transfers->estimate($user, $spaceId, $included, $startDate, $horizonMonths), $startDate);
         $selectedTransfers = array_values(array_filter(
             $this->following->schedule($transfers, $categoryEstimates, $occurrences, $startDate, $horizonMonths),
             fn (TransferEstimate $estimate): bool => isset($selectedIds[$estimate->fromAccountId]) || isset($selectedIds[$estimate->toAccountId]),
@@ -88,7 +92,7 @@ class ForecastPlanBuilder
                 // Only where the account the money leaves is projected: its income is then in the input. Read
                 // before the months with nothing to move are dropped, so an income added later is followed too
                 // (sync adaptation).
-                $this->following->definitions(array_filter($transfers, fn (TransferEstimate $estimate): bool => isset($selectedIds[$estimate->fromAccountId]))),
+                $this->following->definitions(array_filter($transfers, fn (TransferEstimate $estimate): bool => isset($selectedIds[$estimate->fromAccountId])), $startDate, $horizonMonths),
             ),
             $selectedEstimates,
             $items,

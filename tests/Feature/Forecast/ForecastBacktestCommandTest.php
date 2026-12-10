@@ -5,6 +5,7 @@ use App\Models\Account;
 use App\Models\AccountBalance;
 use App\Models\Budget;
 use App\Models\ForecastItem;
+use App\Models\ForecastTransferAdjustment;
 use App\Models\User;
 use App\Services\Forecast\Backtest\BacktestObservation;
 use App\Services\Forecast\Backtest\BacktestReport;
@@ -107,6 +108,10 @@ it('leaves out users with too little history, who set up a forecast or whose bud
     $planner = User::factory()->create();
     $plannerAccount = backtestSteadyAccount($planner, 'Planned account');
     ForecastItem::factory()->amount(-10000)->create(['user_id' => $planner->id, 'account_id' => $plannerAccount->id]);
+    // What a user said about a usual transfer is set up by hand too (sync adaptation).
+    $adjuster = User::factory()->create();
+    $adjusterAccount = backtestSteadyAccount($adjuster, 'Adjusted account');
+    ForecastTransferAdjustment::factory()->create(['user_id' => $adjuster->id, 'from_account_id' => $adjusterAccount->id]);
     $budgeter = User::factory()->create();
     backtestSteadyAccount($budgeter, 'Budgeted account');
     Budget::factory()->create(['user_id' => $budgeter->id, 'created_at' => '2026-09-01 10:00:00']);
@@ -120,6 +125,7 @@ it('leaves out users with too little history, who set up a forecast or whose bud
 
     expect($eligibility($newcomer))->toBe('0 (0 active and well kept; left out: 0 who already set up a forecast, 0 with a budget created after the first cut-off)')
         ->and($eligibility($planner))->toBe('0 (1 active and well kept; left out: 1 who already set up a forecast, 0 with a budget created after the first cut-off)')
+        ->and($eligibility($adjuster))->toBe('0 (1 active and well kept; left out: 1 who already set up a forecast, 0 with a budget created after the first cut-off)')
         ->and($eligibility($budgeter))->toBe('0 (1 active and well kept; left out: 0 who already set up a forecast, 1 with a budget created after the first cut-off)')
         ->and($eligibility($this->user))->toBe('1 (1 active and well kept; left out: 0 who already set up a forecast, 0 with a budget created after the first cut-off)');
 });

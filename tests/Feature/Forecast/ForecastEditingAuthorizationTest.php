@@ -21,6 +21,7 @@ use App\Models\ForecastRecurringKind;
 use App\Models\ForecastRecurringView;
 use App\Models\ForecastReviewCompletion;
 use App\Models\ForecastSnapshot;
+use App\Models\ForecastTransferAdjustment;
 use App\Models\Space;
 use App\Models\Transaction;
 use App\Models\User;
@@ -99,6 +100,7 @@ function forecastAuthzWrites(): array
         'versions' => ForecastItemVersion::query()->count(),
         'overrides' => ForecastItemOverride::query()->count(),
         'adjustments' => ForecastEstimateAdjustment::query()->count(),
+        'transfer adjustments' => ForecastTransferAdjustment::query()->orderBy('id')->get(['id', 'ends_on'])->toArray(),
         'settings' => ForecastAccountSetting::query()->count(),
         'exclusions' => ForecastExcludedTransaction::query()->count(),
         'alerts' => ForecastAlert::query()->orderBy('id')->get(['id', 'snoozed_until', 'resolved_at'])->toArray(),
@@ -319,6 +321,109 @@ it('snoozes the user\'s own alert with the same request', function () {
 });
 
 /*
+ * A usual transfer between the user's accounts is named by its two accounts
+ * in the body (sync adaptation, see TransferAdjustments). The pair is looked
+ * up among the transfers the forecast learns for the user in their active
+ * space, so the accounts of someone else, or of another space, read as a
+ * transfer that does not exist. An account it is moved to is validated
+ * like any other account in a body.
+ */
+
+/**
+ * Books three months of a transfer of 300 from the source's checking
+ * account to its savings account, which its forecast then learns.
+ *
+ * @param  array{account: Account, savings: Account}  $rows
+ */
+function forecastAuthzUsualTransfer(array $rows): void
+{
+    foreach (['2026-08-20', '2026-09-20', '2026-10-20'] as $date) {
+        Transaction::withoutEvents(function () use ($rows, $date): void {
+            forecastCharge($rows['account'], $date, -30000, 'TO SAVINGS', attributes: ['space_id' => $rows['account']->space_id]);
+            forecastCharge($rows['savings'], $date, 30000, 'FROM CHECKING', attributes: ['space_id' => $rows['savings']->space_id]);
+        });
+    }
+}
+
+/**
+ * The body that names a source's usual transfer.
+ *
+ * @param  array{account: Account, savings: Account}  $rows
+ * @return array<string, mixed>
+ */
+function forecastAuthzTransferBody(array $rows): array
+{
+    return ['from_account_id' => $rows['account']->id, 'to_account_id' => $rows['savings']->id, 'month' => '2026-12', 'scope' => 'from_here', 'amount' => 0];
+}
+
+it('reads a usual transfer of someone else, or of another space, as missing, and writes nothing', function (string $whose) {
+    forecastAuthzUsualTransfer($this->rows['mine']);
+    forecastAuthzUsualTransfer($this->rows[$whose]);
+    // Theirs is stopped already: undoing it must not reach their row.
+    ForecastTransferAdjustment::factory()->create([
+        'user_id' => $this->rows[$whose]['account']->user_id,
+        'space_id' => $this->rows[$whose]['account']->space_id,
+        'from_account_id' => $this->rows[$whose]['account']->id,
+        'to_account_id' => $this->rows[$whose]['savings']->id,
+    ]);
+    $before = forecastAuthzWrites();
+
+    $this->actingAs($this->user)->post(route('forecast.transfers.store'), forecastAuthzTransferBody($this->rows[$whose]))->assertNotFound();
+    $this->actingAs($this->user)->delete(route('forecast.transfers.destroy'), forecastAuthzTransferBody($this->rows[$whose]))->assertNotFound();
+    // One end the user's own, the other theirs: still no transfer of the user's.
+    $this->actingAs($this->user)->post(route('forecast.transfers.store'), [...forecastAuthzTransferBody($this->rows['mine']), 'to_account_id' => $this->rows[$whose]['savings']->id])->assertNotFound();
+
+    expect(forecastAuthzWrites())->toBe($before);
+})->with('foreign rows');
+
+it('refuses to move a usual transfer to an account of someone else, or of another space, and writes nothing', function (string $field, string $whose) {
+    forecastAuthzUsualTransfer($this->rows['mine']);
+    $mine = $this->rows['mine'];
+    $before = forecastAuthzWrites();
+
+    $this->actingAs($this->user)->post(route('forecast.transfers.store'), [
+        ...forecastAuthzTransferBody($mine),
+        'amount' => null,
+        'new_from_account_id' => $mine['account']->id,
+        'new_to_account_id' => $mine['savings']->id,
+        $field => $this->rows[$whose]['account']->id,
+    ])->assertSessionHasErrors($field);
+
+    expect(forecastAuthzWrites())->toBe($before);
+})->with(['new_from_account_id', 'new_to_account_id'])->with('foreign rows');
+
+it('refuses to move a usual transfer to an account of the user\'s own that is archived or left out of the forecast', function (string $state) {
+    forecastAuthzUsualTransfer($this->rows['mine']);
+    $mine = $this->rows['mine'];
+    $account = Account::factory()->create(['user_id' => $this->user->id, 'space_id' => $this->user->activeSpace()->id, 'type' => AccountType::Savings, 'currency_code' => 'EUR']);
+    forecastAuthzSetAside($account, $state);
+    $before = forecastAuthzWrites();
+
+    $this->actingAs($this->user)->post(route('forecast.transfers.store'), [...forecastAuthzTransferBody($mine), 'amount' => null, 'new_from_account_id' => $mine['account']->id, 'new_to_account_id' => $account->id])
+        ->assertSessionHasErrors('new_to_account_id');
+
+    expect(forecastAuthzWrites())->toBe($before);
+})->with('set-aside accounts');
+
+it('adjusts the user\'s own usual transfer with the same requests, under the user and their active space', function () {
+    forecastAuthzUsualTransfer($this->rows['mine']);
+    $mine = $this->rows['mine'];
+    $other = Account::factory()->create(['user_id' => $this->user->id, 'space_id' => $this->user->activeSpace()->id, 'type' => AccountType::Savings, 'currency_code' => 'EUR']);
+
+    $this->actingAs($this->user)->post(route('forecast.transfers.store'), [...forecastAuthzTransferBody($mine), 'new_from_account_id' => $mine['account']->id, 'new_to_account_id' => $other->id])
+        ->assertRedirect()->assertSessionHasNoErrors();
+
+    expect(ForecastTransferAdjustment::query()->orderBy('amount')->get()->map(fn (ForecastTransferAdjustment $adjustment): array => $adjustment->only(['user_id', 'space_id', 'from_account_id', 'to_account_id', 'amount', 'new_to_account_id']))->all())->toBe([
+        ['user_id' => $this->user->id, 'space_id' => $this->user->activeSpace()->id, 'from_account_id' => $mine['account']->id, 'to_account_id' => $mine['savings']->id, 'amount' => null, 'new_to_account_id' => $other->id],
+        ['user_id' => $this->user->id, 'space_id' => $this->user->activeSpace()->id, 'from_account_id' => $mine['account']->id, 'to_account_id' => $mine['savings']->id, 'amount' => 0, 'new_to_account_id' => null],
+    ]);
+
+    $this->actingAs($this->user)->delete(route('forecast.transfers.destroy'), forecastAuthzTransferBody($mine))->assertRedirect()->assertSessionHasNoErrors();
+
+    expect(ForecastTransferAdjustment::query()->count())->toBe(0);
+});
+
+/*
  * Starting over names no row: it deletes the forecast of the signed-in user
  * in their active space. Each of the three others keeps every forecast row
  * it has, in every forecast table, while the user's own go (sync
@@ -328,10 +433,10 @@ it('snoozes the user\'s own alert with the same request', function () {
 /**
  * Gives one source a row in each forecast table its rows above leave empty:
  * a version and an override of its line, a one-off exclusion of its charge,
- * an estimate, a charge dropped from it, a dismissed suggestion, a frozen
- * month and account settings.
+ * an estimate, a charge dropped from it, a usual transfer stopped, a
+ * dismissed suggestion, a frozen month and account settings.
  *
- * @param  array{account: Account, line: ForecastItem, transaction: Transaction}  $rows
+ * @param  array{account: Account, savings: Account, line: ForecastItem, transaction: Transaction}  $rows
  */
 function forecastAuthzFillEveryTable(array $rows): void
 {
@@ -343,6 +448,7 @@ function forecastAuthzFillEveryTable(array $rows): void
     ForecastExcludedTransaction::factory()->create(['transaction_id' => $rows['transaction']->id]);
     $adjustment = ForecastEstimateAdjustment::factory()->create([...$owned, 'account_id' => $account->id]);
     ForecastRecurringDrop::factory()->create([...$owned, 'forecast_estimate_adjustment_id' => $adjustment->id]);
+    ForecastTransferAdjustment::factory()->create([...$owned, 'from_account_id' => $account->id, 'to_account_id' => $rows['savings']->id]);
     ForecastDismissal::factory()->create($owned);
     ForecastSnapshot::factory()->create($owned);
     ForecastReviewCompletion::factory()->create($owned);
@@ -371,6 +477,7 @@ function forecastAuthzForecastOf(array $rows): array
             ->whereIn('transaction_id', Transaction::query()->select('id')->where('user_id', $userId)->where('space_id', $spaceId))->count(),
         'adjustments' => $owned(ForecastEstimateAdjustment::class),
         'drops' => $owned(ForecastRecurringDrop::class),
+        'transfer adjustments' => $owned(ForecastTransferAdjustment::class),
         'dismissals' => $owned(ForecastDismissal::class),
         'snapshots' => $owned(ForecastSnapshot::class),
         'completions' => $owned(ForecastReviewCompletion::class),
