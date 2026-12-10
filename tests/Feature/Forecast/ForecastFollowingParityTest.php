@@ -63,7 +63,9 @@ it('keeps the worked-out transfers figured by hand', function () {
         ->and($moved('an income that is gone takes what followed it along: the stale occurrence is dropped'))->toBe([])
         // Half of the 400 landing on the 10th, and the 1,000 still to move.
         ->and($moved('what an income already received still has to move leaves on the start date, with what lands that day'))->toBe(['2027-04-10 savi 120000'])
-        ->and($moved('a share stays exact on an amount whose product with a million passes 2^53'))->toBe(['2027-04-15 savi 9999990000']);
+        ->and($moved('a share stays exact on an amount whose product with a million passes 2^53'))->toBe(['2027-04-15 savi 9999990000'])
+        // The 400 that come back that day are not income: only the 3,000 move on.
+        ->and($moved('what comes back from the account the income moves on to is a transfer of its own, not income to move on again'))->toBe(['2027-04-28 savi 300000']);
 });
 
 it('keeps the figures worked out by hand', function () {
@@ -75,7 +77,9 @@ it('keeps the figures worked out by hand', function () {
         ->and($april('a small following transfer leaves most of the income\'s band in place'))->toMatchArray(['min' => 32000, 'band' => 38000, 'pessimisticMin' => 32000 - 8000 - 27000])
         ->and($april('a transfer that does not follow income leaves the band whole, and so does a marked one without its definition'))->toMatchArray(['min' => 32000, 'band' => 38000, 'pessimisticMin' => 32000 - 38000])
         // 5.00 to start with, a line's 1,000 half moved on, and an estimated 200 half moved on: 100 of estimate stays exposed.
-        ->and($april('what follows a line\'s income takes nothing off the band of the income that is estimated'))->toMatchArray(['min' => 500, 'band' => 2000, 'pessimisticMin' => 500 - 1000]);
+        ->and($april('what follows a line\'s income takes nothing off the band of the income that is estimated'))->toMatchArray(['min' => 500, 'band' => 2000, 'pessimisticMin' => 500 - 1000])
+        // 200 to start with and the same 200 month of spend; the 3,000 go on and 400 come back.
+        ->and($april('what comes back from the account the income moves on to is a transfer of its own, not income to move on again'))->toMatchArray(['min' => 2000, 'transfers' => -260000, 'close' => 20000 + 300000 - 20000 - 260000]);
 });
 
 it('never narrows a total\'s band: there the money only changed accounts', function (array $fixture) {

@@ -37,7 +37,10 @@ use Illuminate\Database\Eloquent\Collection;
  * Sync adaptation: a pair whose transfers follow income carries the share
  * of the income it moves on (`incomeSharePpm`), unless the money is owed to
  * a card or a loan; see IncomeFollowingTransfers, which then moves it with
- * the income instead of at this median.
+ * the income instead of at this median. Its two ways are not netted: a
+ * share of the income cannot say what comes back, so what comes back is an
+ * estimate of its own, the median of what came back each month, on its own
+ * usual day.
  */
 class TransferEstimator
 {
@@ -70,11 +73,13 @@ class TransferEstimator
         $accounts = Account::query()->where('user_id', $user->id)->whereIn('id', $accountIds)->get(['id', 'name', 'name_iv', 'type'])->keyBy('id');
         $names = $accounts->map(fn (Account $account): string => $account->readableName())->all();
         $following = $this->followingPairs($user, $spaceId, $startDate, $transactions, $included, $accounts);
+        $following = $this->usuallyMoving($following, $transactions, $legs, $included, $startDate, $firstDates);
+        $moves = $following === [] ? $moves : $this->movesByPair($transactions, $legs, $included, $following);
         $estimates = [];
 
         foreach ($moves as $pair => $byMonthAndDay) {
             [$from, $to] = explode('|', (string) $pair);
-            $pastMonths = $this->pastMonths($startDate, max($firstDates[$from] ?? $startDate, $firstDates[$to] ?? $startDate));
+            $pastMonths = $this->pastMonthsOf((string) $pair, $startDate, $firstDates);
             $median = $this->median($byMonthAndDay, $pastMonths);
 
             if ($median < 0) {
@@ -98,7 +103,10 @@ class TransferEstimator
      * The pairs whose transfers follow income (sync adaptation, see
      * IncomeFollowingTransfers), learnt from the complete months before the
      * start and read against every income up to it, what paid a line the
-     * user made included. Only a pair leaving an account the forecast
+     * user made included. The history starts twice as far back as a
+     * transfer reaches: a transfer of the days before the months then finds
+     * all the income it could take, so it takes none that a transfer of the
+     * months moved. Only a pair leaving an account the forecast
      * includes counts, since the transfer then moves with that account's
      * projected income, and never one that pays a card or a loan.
      *
@@ -111,7 +119,7 @@ class TransferEstimator
     {
         $from = ForecastCalendar::monthStart($startDate, -self::MEDIAN_MONTHS);
         $to = ForecastCalendar::previousDay(ForecastCalendar::monthStart($startDate));
-        $history = $this->history->transactions($user, $spaceId, ForecastCalendar::addDays($from, -IncomeFollowingTransfers::DAYS_AFTER_INCOME), $startDate);
+        $history = $this->history->transactions($user, $spaceId, ForecastCalendar::addDays($from, -2 * IncomeFollowingTransfers::MAX_DAYS_AFTER_INCOME), $startDate);
         $includedIds = array_flip($included->modelKeys());
 
         return array_filter(
@@ -126,17 +134,47 @@ class TransferEstimator
     }
 
     /**
+     * The pairs that follow income and have a median of their own way to
+     * move: one whose way moved in too few months has no estimate to carry
+     * its share, so its two accounts stay netted, as upstream projects
+     * them (sync adaptation).
+     *
+     * @param  array<string, array{sharePpm: int, pending: int}>  $following
+     * @param  Collection<int, Transaction>  $transactions  The history the median is learnt from.
+     * @param  array<string, TransferLeg>  $legs  By transaction id.
+     * @param  Collection<int, Account>  $included
+     * @param  array<string, string>  $firstDates  `Y-m-d` by account id.
+     * @return array<string, array{sharePpm: int, pending: int}>
+     */
+    private function usuallyMoving(array $following, Collection $transactions, array $legs, Collection $included, string $startDate, array $firstDates): array
+    {
+        if ($following === []) {
+            return [];
+        }
+
+        $moves = $this->movesByPair($transactions, $legs, $included, $following);
+
+        return array_filter(
+            $following,
+            fn (string $pair): bool => $this->median($moves[$pair] ?? [], $this->pastMonthsOf($pair, $startDate, $firstDates)) > 0,
+            ARRAY_FILTER_USE_KEY,
+        );
+    }
+
+    /**
      * What moved between each pair of accounts, at least one of them
      * included, by month and day. A pair is keyed by its two account ids in
      * order, and an amount is positive when it went from the first to the
-     * second.
+     * second. Two accounts with a way that follows income are two pairs,
+     * one each way, never netted (sync adaptation).
      *
      * @param  Collection<int, Transaction>  $transactions  The history the median is learnt from.
      * @param  array<string, TransferLeg>  $legs  By transaction id.
      * @param  Collection<int, Account>  $included
+     * @param  array<string, mixed>  $following  The pairs that follow income, keyed by `from|to` account ids.
      * @return array<string, array<string, array<int, int>>> By pair, `Y-m` month, then day.
      */
-    private function movesByPair(Collection $transactions, array $legs, Collection $included): array
+    private function movesByPair(Collection $transactions, array $legs, Collection $included, array $following = []): array
     {
         $includedIds = array_flip($included->modelKeys());
         $moves = [];
@@ -149,7 +187,7 @@ class TransferEstimator
                 continue;
             }
 
-            $forward = strcmp($from, $to) < 0;
+            $forward = strcmp($from, $to) < 0 || isset($following[$from.'|'.$to]) || isset($following[$to.'|'.$from]);
             $pair = $forward ? $from.'|'.$to : $to.'|'.$from;
             $date = $transaction->transaction_date->toDateString();
             $month = ForecastCalendar::monthKey($date);
@@ -175,6 +213,20 @@ class TransferEstimator
         }
 
         return array_values(array_unique($ids));
+    }
+
+    /**
+     * The months a pair's median is taken over: those since both its
+     * accounts' first transaction.
+     *
+     * @param  array<string, string>  $firstDates  `Y-m-d` by account id.
+     * @return list<string>
+     */
+    private function pastMonthsOf(string $pair, string $startDate, array $firstDates): array
+    {
+        [$from, $to] = explode('|', $pair);
+
+        return $this->pastMonths($startDate, max($firstDates[$from] ?? $startDate, $firstDates[$to] ?? $startDate));
     }
 
     /**

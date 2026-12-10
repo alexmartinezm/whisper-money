@@ -1388,5 +1388,150 @@
                 ]
             }
         }
+    },
+    {
+        "name": "what comes back from the account the income moves on to is a transfer of its own, not income to move on again",
+        "input": {
+            "accounts": [
+                {
+                    "id": "business",
+                    "openingBalance": 20000,
+                    "annualRateBps": null,
+                    "minimumBalance": null,
+                    "trendSlope": null,
+                    "trendBand": null
+                },
+                {
+                    "id": "savings",
+                    "openingBalance": 500000,
+                    "annualRateBps": null,
+                    "minimumBalance": null,
+                    "trendSlope": null,
+                    "trendBand": null
+                }
+            ],
+            "occurrences": [
+                {
+                    "itemId": "transfer-estimate:savings:business",
+                    "accountId": "savings",
+                    "destinationAccountId": "business",
+                    "date": "2027-04-28",
+                    "occurrenceDate": "2027-04-28",
+                    "amount": -40000
+                }
+            ],
+            "estimates": [
+                {
+                    "accountId": "business",
+                    "month": "2027-04",
+                    "amount": 300000,
+                    "kind": "income",
+                    "categoryId": null,
+                    "day": 28,
+                    "profile": null
+                },
+                {
+                    "accountId": "business",
+                    "month": "2027-04",
+                    "amount": 20000,
+                    "kind": "expense",
+                    "categoryId": null,
+                    "day": null,
+                    "profile": null
+                }
+            ],
+            "startDate": "2027-04-01",
+            "horizonMonths": 1,
+            "followingTransfers": [
+                {
+                    "itemId": "transfer-estimate:business:savings",
+                    "accountId": "business",
+                    "destinationAccountId": "savings",
+                    "sharePpm": 1000000,
+                    "pending": 0
+                }
+            ]
+        },
+        "expected": {
+            "occurrences": [
+                {
+                    "itemId": "transfer-estimate:savings:business",
+                    "accountId": "savings",
+                    "destinationAccountId": "business",
+                    "date": "2027-04-28",
+                    "occurrenceDate": "2027-04-28",
+                    "amount": -40000
+                },
+                {
+                    "itemId": "transfer-estimate:business:savings",
+                    "accountId": "business",
+                    "destinationAccountId": "savings",
+                    "date": "2027-04-28",
+                    "occurrenceDate": "2027-04-28",
+                    "amount": -300000,
+                    "followsIncome": true
+                }
+            ],
+            "projection": {
+                "accounts": [
+                    {
+                        "accountId": "business",
+                        "minimumBalance": null,
+                        "months": [
+                            {
+                                "month": "2027-04",
+                                "min": 2000,
+                                "minDate": "2027-04-27",
+                                "close": 40000,
+                                "income": 300000,
+                                "expenses": 20000,
+                                "transfers": -260000,
+                                "growth": 0,
+                                "estimated": 20000,
+                                "estimatedIncome": 300000,
+                                "band": 38000,
+                                "pessimisticMin": -6000
+                            }
+                        ]
+                    },
+                    {
+                        "accountId": "savings",
+                        "minimumBalance": null,
+                        "months": [
+                            {
+                                "month": "2027-04",
+                                "min": 500000,
+                                "minDate": "2027-04-01",
+                                "close": 760000,
+                                "income": 0,
+                                "expenses": 0,
+                                "transfers": 260000,
+                                "growth": 0,
+                                "estimated": 0,
+                                "estimatedIncome": 0,
+                                "band": 0,
+                                "pessimisticMin": 500000
+                            }
+                        ]
+                    }
+                ],
+                "total": [
+                    {
+                        "month": "2027-04",
+                        "min": 502000,
+                        "minDate": "2027-04-27",
+                        "close": 800000,
+                        "income": 300000,
+                        "expenses": 20000,
+                        "transfers": 0,
+                        "growth": 0,
+                        "estimated": 20000,
+                        "estimatedIncome": 300000,
+                        "band": 38000,
+                        "pessimisticMin": 464000
+                    }
+                ]
+            }
+        }
     }
 ]

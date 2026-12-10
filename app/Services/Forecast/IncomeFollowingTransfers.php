@@ -22,17 +22,21 @@ use Illuminate\Support\Collection;
  * moves, and draws a shortfall that never happens.
  *
  * A pair of accounts follows income when, over the complete months
- * TransferEstimator learns from, every transfer from the first to the second
- * was income that had landed in the first within DAYS_AFTER_INCOME days,
- * moved on (each unit of income counts once, see FollowingIncomeLedger). One
- * transfer that took more than had just come in, and the pair stays as
- * upstream projects it: it is not the income being moved on, and may well
- * cause a shortfall. Its share is the part of the first account's income
- * that went on to the second over those months, in millionths. The month in
- * progress teaches nothing: half a month of income says little about what
- * follows it. TransferEstimator leaves out a transfer to a credit card or a
- * loan, which is owed whatever comes in, and one out of an account the
- * forecast does not include.
+ * TransferEstimator learns from, its transfers from the first to the second
+ * were income that had landed in the first within DAYS_AFTER_INCOME days,
+ * moved on, with the income that had waited up to MAX_DAYS_AFTER_INCOME
+ * days to leave, whole, along with it (each unit of income counts once, see
+ * FollowingIncomeLedger). A month whose transfers took more than had just
+ * come in is left out when it is the odd one of three, as a median leaves
+ * it out; taking more as a habit, and the pair stays as upstream projects
+ * it: it is not the income being moved on, and may well cause a shortfall.
+ * Its share is the part of the first account's income that went on to the
+ * second over those months, in millionths. The month in progress teaches
+ * nothing: half a month of income says little about what follows it.
+ * TransferEstimator leaves out a transfer to a credit card or a loan, which
+ * is owed whatever comes in, and one out of an account the forecast does
+ * not include; and it projects what comes back from the second account as a
+ * transfer of its own, at its own median, instead of netting the two.
  *
  * Such a transfer is projected as it behaves: each day income lands in the
  * account, that share of it moves on, and on the first day what it still
@@ -46,6 +50,12 @@ use Illuminate\Support\Collection;
 class IncomeFollowingTransfers
 {
     public const DAYS_AFTER_INCOME = 3;
+
+    /**
+     * How long an income may wait and still be income moved on, by the
+     * transfer of its pair that moves on a later one.
+     */
+    public const MAX_DAYS_AFTER_INCOME = 10;
 
     /**
      * The account types a transfer into is owed, whatever the income.
@@ -69,7 +79,7 @@ class IncomeFollowingTransfers
      * the median is learnt from teach what a pair does.
      *
      * @param  Collection<int, Transaction>  $transactions  The history the median is learnt from.
-     * @param  Collection<int, Transaction>  $history  Every transaction, from DAYS_AFTER_INCOME days before `$from` to `$startDate`, oldest first, each with its category.
+     * @param  Collection<int, Transaction>  $history  Every transaction, from twice MAX_DAYS_AFTER_INCOME days before `$from` to `$startDate`, oldest first, each with its category.
      * @param  array<string, TransferLeg>  $legs  The history's, by transaction id, see TransferPairer.
      * @param  string  $from  The first day of the complete months learnt from.
      * @param  string  $to  Their last day.
