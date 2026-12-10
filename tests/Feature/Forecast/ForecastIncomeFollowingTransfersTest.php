@@ -400,21 +400,51 @@ describe('a transfer that does not follow income stays as upstream projects it',
         $checking = Account::factory()->create(['user_id' => $this->user->id, 'name' => 'Daily', 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
         AccountBalance::factory()->create(['account_id' => $checking->id, 'balance_date' => '2026-12-08', 'balance' => 50000]);
 
-        // August's pay left the day it came; the transfer of 1 September moved older money.
+        // August's pay left the day it came; the transfer of 1 September
+        // moved older money, in one of the two months the pair moved anything.
         forecastCharge($checking, '2026-08-31', 10000, 'PAYROLL', $this->salary);
         sweepBetween($checking, $this->shared, '2026-08-31', 10000);
         sweepBetween($checking, $this->shared, '2026-09-01', 10000);
-        foreach (['2026-10-15', '2026-11-15'] as $date) {
-            forecastCharge($checking, $date, 10000, 'PAYROLL', $this->salary);
-            sweepBetween($checking, $this->shared, $date, 10000);
-        }
+        forecastCharge($checking, '2026-10-15', 10000, 'PAYROLL', $this->salary);
+        sweepBetween($checking, $this->shared, '2026-10-15', 10000);
 
         $january = collect(sweepPlan($this->user)->transferEstimates)->first(fn (TransferEstimate $estimate): bool => $estimate->fromAccountId === $checking->id && $estimate->month === '2027-01');
 
         expect($january)->incomeSharePpm->toBeNull()->amount->toBe(10000);
     });
 
-    it('keeps the net of a pair whose money also comes back', function () {
+    it('leaves out the one month of three whose transfer took more than had come in, as the median does', function () {
+        $checking = Account::factory()->create(['user_id' => $this->user->id, 'name' => 'Daily', 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
+        AccountBalance::factory()->create(['account_id' => $checking->id, 'balance_date' => '2026-12-08', 'balance' => 50000]);
+
+        // September's transfer moved 4,000 of older money on top of the pay.
+        foreach (['2026-09' => 500000, '2026-10' => 100000, '2026-11' => 100000] as $month => $moved) {
+            forecastCharge($checking, "{$month}-15", 100000, 'PAYROLL', $this->salary);
+            sweepBetween($checking, $this->shared, "{$month}-15", $moved);
+        }
+
+        $plan = sweepPlan($this->user);
+        $january = collect($plan->transferEstimates)->first(fn (TransferEstimate $estimate): bool => $estimate->fromAccountId === $checking->id && $estimate->month === '2027-01');
+
+        expect($january)->incomeSharePpm->toBe(1_000_000)->amount->toBe(100000)
+            ->and(sweepLandings($plan, $checking, $this->shared, '2027-01'))->toBe(['2027-01-15' => 100000]);
+    });
+
+    it('keeps a pair whole when two of its three months took more than had come in', function () {
+        $checking = Account::factory()->create(['user_id' => $this->user->id, 'name' => 'Daily', 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
+        AccountBalance::factory()->create(['account_id' => $checking->id, 'balance_date' => '2026-12-08', 'balance' => 50000]);
+
+        foreach (['2026-09' => 101000, '2026-10' => 100000, '2026-11' => 102000] as $month => $moved) {
+            forecastCharge($checking, "{$month}-15", 100000, 'PAYROLL', $this->salary);
+            sweepBetween($checking, $this->shared, "{$month}-15", $moved);
+        }
+
+        $january = collect(sweepPlan($this->user)->transferEstimates)->first(fn (TransferEstimate $estimate): bool => $estimate->fromAccountId === $checking->id && $estimate->month === '2027-01');
+
+        expect($january)->incomeSharePpm->toBeNull()->amount->toBe(101000)->date->toBe('2027-01-15');
+    });
+
+    it('projects what comes back as a transfer of its own, so the account keeps the net of the two', function () {
         $checking = Account::factory()->create(['user_id' => $this->user->id, 'name' => 'Daily', 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
         AccountBalance::factory()->create(['account_id' => $checking->id, 'balance_date' => '2026-12-08', 'balance' => 50000]);
 
@@ -425,9 +455,75 @@ describe('a transfer that does not follow income stays as upstream projects it',
             sweepBetween($this->shared, $checking, "{$month}-15", 90000);
         }
 
+        $plan = sweepPlan($this->user);
+        $january = collect($plan->transferEstimates)->where('month', '2027-01');
+        $months = sweepMonths($plan, $checking);
+
+        // The pay moves on whole with the income, and the 900 come back on
+        // their own day: moving the 1,000 alone would close 900 a month short.
+        expect($january->firstWhere('fromAccountId', $checking->id))->incomeSharePpm->toBe(1_000_000)->amount->toBe(100000)
+            ->and($january->firstWhere('toAccountId', $checking->id))->fromAccountId->toBe($this->shared->id)->incomeSharePpm->toBeNull()->amount->toBe(90000)->date->toBe('2027-01-15')
+            ->and(sweepLandings($plan, $checking, $this->shared, '2027-01'))->toBe(['2027-01-10' => 100000])
+            ->and(sweepLandings($plan, $this->shared, $checking, '2027-01'))->toBe(['2027-01-15' => 90000])
+            ->and($months['2027-01'])->toMatchArray(['income' => 100000, 'transfers' => -10000, 'close' => $months['2026-12']['close'] + 90000]);
+    });
+
+    it('keeps the net of a pair one way of which follows income in too few months to have a median of its own', function () {
+        $checking = Account::factory()->create(['user_id' => $this->user->id, 'name' => 'Daily', 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
+        $second = Account::factory()->create(['user_id' => $this->user->id, 'name' => 'Second', 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
+        AccountBalance::factory()->create(['account_id' => $checking->id, 'balance_date' => '2026-12-08', 'balance' => 500000]);
+
+        // A standing order out each month; the other account is paid on
+        // the 20th, and once sent 900 of its pay back.
+        foreach (['2026-09' => 90000, '2026-10' => 100000, '2026-11' => 110000] as $month => $moved) {
+            sweepBetween($checking, $second, "{$month}-05", $moved);
+            forecastCharge($second, "{$month}-20", 100000, 'PAYROLL', $this->salary);
+        }
+        sweepBetween($second, $checking, '2026-11-20', 90000);
+
+        $january = collect(sweepPlan($this->user)->transferEstimates)->filter(fn (TransferEstimate $estimate): bool => $estimate->touches($checking->id) && $estimate->month === '2027-01')->values();
+
+        // 900, 1,000 and 1,100 less the 900: the middle month nets 900.
+        expect($january)->toHaveCount(1)
+            ->and($january[0])->fromAccountId->toBe($checking->id)->incomeSharePpm->toBeNull()->amount->toBe(90000)->date->toBe('2027-01-05');
+    });
+
+    it('reads far enough back for a transfer from before the months to take its own income, not what a later one moved', function () {
+        $checking = Account::factory()->create(['user_id' => $this->user->id, 'name' => 'Daily', 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
+        AccountBalance::factory()->create(['account_id' => $checking->id, 'balance_date' => '2026-12-08', 'balance' => 50000]);
+
+        // Two pays in August: the first left for another account on the
+        // 23rd, the second waited and left with the 500 of 1 September.
+        forecastCharge($checking, '2026-08-21', 100000, 'PAYROLL', $this->salary);
+        forecastCharge($checking, '2026-08-22', 100000, 'PAYROLL', $this->salary);
+        forecastCharge($checking, '2026-09-01', 50000, 'CLIENT INVOICE', $this->freelance);
+        sweepBetween($checking, $this->savings, '2026-08-23', 100000);
+        sweepBetween($checking, $this->shared, '2026-09-01', 150000);
+        foreach (['2026-10' => 100000, '2026-11' => 110000] as $month => $moved) {
+            forecastCharge($checking, "{$month}-15", 100000, 'PAYROLL', $this->salary);
+            sweepBetween($checking, $this->shared, "{$month}-15", $moved);
+        }
+
         $january = collect(sweepPlan($this->user)->transferEstimates)->first(fn (TransferEstimate $estimate): bool => $estimate->fromAccountId === $checking->id && $estimate->month === '2027-01');
 
-        expect($january)->incomeSharePpm->toBeNull()->amount->toBe(10000);
+        expect($january)->toAccountId->toBe($this->shared->id)->incomeSharePpm->toBe(1_000_000);
+    });
+
+    it('keeps the net of a pair whose money also comes back when neither way follows income', function () {
+        $checking = Account::factory()->create(['user_id' => $this->user->id, 'name' => 'Daily', 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
+        AccountBalance::factory()->create(['account_id' => $checking->id, 'balance_date' => '2026-12-08', 'balance' => 100000]);
+
+        // A standing order on the 10th, before the pay of the 25th, and 200 of it back on the 15th.
+        foreach (['2026-09', '2026-10', '2026-11'] as $month) {
+            forecastCharge($checking, "{$month}-25", 200000, 'PAYROLL', $this->salary);
+            sweepBetween($checking, $this->shared, "{$month}-10", 50000);
+            sweepBetween($this->shared, $checking, "{$month}-15", 20000);
+        }
+
+        $january = collect(sweepPlan($this->user)->transferEstimates)->filter(fn (TransferEstimate $estimate): bool => $estimate->touches($checking->id) && $estimate->month === '2027-01')->values();
+
+        expect($january)->toHaveCount(1)
+            ->and($january[0])->fromAccountId->toBe($checking->id)->incomeSharePpm->toBeNull()->amount->toBe(30000)->date->toBe('2027-01-10');
     });
 
     it('keeps a standing order that leaves before the salary on its usual day, whole', function () {
@@ -586,5 +682,167 @@ describe('a transfer that does not follow income stays as upstream projects it',
         $january = collect(sweepPlan($this->user)->transferEstimates)->first(fn (TransferEstimate $estimate): bool => $estimate->toAccountId === $card->id && $estimate->month === '2027-01');
 
         expect($january)->incomeSharePpm->toBeNull()->amount->toBe(90000)->date->toBe('2027-01-26');
+    });
+});
+
+/*
+ * A pass-through account that also gets a monthly budget back: each income
+ * is moved on to savings, now the day it lands, now a week later with the
+ * next one, once with a little more than had come in; and on the last days
+ * of the month savings sends back what the next month may spend.
+ */
+describe('an account that moves its income on and gets a monthly budget back', function () {
+    beforeEach(function () {
+        $this->daily = Account::factory()->create(['user_id' => $this->user->id, 'name' => 'Daily', 'type' => AccountType::Checking, 'currency_code' => 'EUR']);
+        AccountBalance::factory()->create(['account_id' => $this->daily->id, 'balance_date' => '2026-12-08', 'balance' => 60000]);
+        $food = forecastExpenseCategory($this->user, name: 'Food');
+
+        foreach (['2026-09', '2026-10', '2026-11'] as $month) {
+            forecastCharge($this->daily, "{$month}-23", 300000, 'PAYROLL', $this->salary);
+            forecastCharge($this->daily, "{$month}-30", 260000, 'BENEFIT', $this->benefit);
+
+            foreach ([5, 15, 25] as $day) {
+                forecastCharge($this->daily, sprintf('%s-%02d', $month, $day), -12000, 'MARKET', $food);
+            }
+        }
+        forecastCharge($this->daily, '2026-12-03', -10000, 'MARKET', $food);
+
+        // September: each income leaves the day it lands, the second with 90 more.
+        sweepBetween($this->daily, $this->shared, '2026-09-23', 300000);
+        sweepBetween($this->daily, $this->shared, '2026-09-30', 269000);
+        sweepBetween($this->shared, $this->daily, '2026-09-30', 40000);
+        // October: the pay waits a week and leaves with the benefit.
+        sweepBetween($this->daily, $this->shared, '2026-10-30', 560000);
+        sweepBetween($this->shared, $this->daily, '2026-10-31', 250000);
+        // November: each the day it lands.
+        sweepBetween($this->daily, $this->shared, '2026-11-23', 300000);
+        sweepBetween($this->daily, $this->shared, '2026-11-30', 260000);
+        sweepBetween($this->shared, $this->daily, '2026-11-30', 38000);
+    });
+
+    it('follows the income one way and brings the budget back the other, each on its own row', function () {
+        $december = collect(sweepPlan($this->user)->transferEstimates)->filter(fn (TransferEstimate $estimate): bool => $estimate->touches($this->daily->id) && $estimate->month === '2026-12');
+
+        // Every pay and benefit went on, the 90 of older money apart; of
+        // what came back, 400 is the middle month.
+        expect($december)->toHaveCount(2)
+            ->and($december->firstWhere('fromAccountId', $this->daily->id))->toAccountId->toBe($this->shared->id)->incomeSharePpm->toBe(1_000_000)->amount->toBe(560000)
+            ->and($december->firstWhere('toAccountId', $this->daily->id))->fromAccountId->toBe($this->shared->id)->incomeSharePpm->toBeNull()->amount->toBe(40000)->date->toBe('2026-12-30');
+    });
+
+    it('draws no shortfall in the month in progress', function () {
+        $plan = sweepPlan($this->user);
+        $months = sweepMonths($plan, $this->daily);
+
+        expect(sweepLandings($plan, $this->daily, $this->shared, '2026-12'))->toBe(['2026-12-23' => 300000, '2026-12-30' => 260000])
+            ->and(sweepLandings($plan, $this->shared, $this->daily, '2026-12'))->toBe(['2026-12-30' => 40000])
+            // 600.00 to start with, less the 260.00 still to spend, until the 400.00 come back.
+            ->and($months['2026-12'])->toMatchArray(['income' => 560000, 'expenses' => 26000, 'transfers' => -520000, 'min' => 34000, 'close' => 74000])
+            ->and($months['2026-12']['pessimisticMin'])->toBeGreaterThan(0)
+            ->and(app(ForecastAlertEvaluator::class)->evaluate(array_values($months), 0))->toMatchArray(['level' => 'ok', 'month' => null, 'softMonths' => []]);
+    });
+
+    it('shows both ways in the plan and tells get_forecast the same', function () {
+        $rows = collect(app(ForecastPresenter::class)->present($this->user, $this->user->current_space_id, $this->daily->id, 12)['forecast']['plan']['transfers'])->where('source', 'estimate')->keyBy('direction');
+        $response = WhisperMoneyServer::actingAs($this->user)->tool(GetForecast::class, ['account' => $this->daily->id])->assertOk()->assertHasNoErrors();
+        $account = json_decode((string) (fn () => $this->response->toArray()['result']['content'][0]['text'])->call($response), true)['accounts'][0];
+
+        expect($rows['out']['amounts'])->toMatchArray(['2026-12' => -560000, '2027-01' => -560000])
+            ->and($rows['in']['amounts'])->toMatchArray(['2026-12' => 40000, '2027-01' => 40000])
+            ->and($account['alert'])->toMatchArray(['level' => 'ok', 'strong_month' => null, 'soft_months' => []])
+            ->and($account['months'][0])->toMatchArray(['month' => '2026-12', 'alert_level' => 'ok']);
+    });
+});
+
+describe('the income a transfer reaches', function () {
+    /**
+     * A pay of 1,000 on 10 September, and what the ledger says of the
+     * transfers that followed it.
+     *
+     * @param  array<string, int>  $transfers  By date.
+     * @param  array<string, int>  $laterIncome  By date.
+     * @return array<string, array{sharePpm: int, pending: int}>
+     */
+    function followingAfterPay(array $transfers, array $laterIncome = []): array
+    {
+        $ledger = new FollowingIncomeLedger('2026-09-01', '2026-09-30');
+
+        foreach (['2026-09-10' => 100000, ...$laterIncome] as $date => $amount) {
+            $ledger->land('a', $date, $amount);
+        }
+
+        foreach ($transfers as $date => $amount) {
+            $ledger->move('a', 'b', $date, $amount, true);
+        }
+
+        return $ledger->following('2026-10-15');
+    }
+
+    it('reaches an income that waited up to ten days and left with the next one', function () {
+        expect(followingAfterPay(['2026-09-20' => 150000], ['2026-09-20' => 50000]))->toBe(['a|b' => ['sharePpm' => 1_000_000, 'pending' => 0]])
+            ->and(followingAfterPay(['2026-09-21' => 150000], ['2026-09-21' => 50000]))->toBe([]);
+    });
+
+    it('does not reach it for a transfer that moves on no income of its own days: that is a standing order', function () {
+        expect(followingAfterPay(['2026-09-16' => 100000]))->toBe([])
+            ->and(followingAfterPay(['2026-09-16' => 60000]))->toBe([]);
+    });
+
+    it('reaches an income that waited only whole', function () {
+        expect(followingAfterPay(['2026-09-20' => 120000], ['2026-09-20' => 50000]))->toBe([]);
+    });
+
+    it('leaves what a transfer left behind to a later one only for three days', function () {
+        expect(followingAfterPay(['2026-09-10' => 40000, '2026-09-13' => 60000]))->toBe(['a|b' => ['sharePpm' => 1_000_000, 'pending' => 0]])
+            ->and(followingAfterPay(['2026-09-10' => 40000, '2026-09-14' => 60000]))->toBe([]);
+    });
+
+    it('takes a transfer of the first days after the months for the share, never as a month of its own', function () {
+        $ledger = new FollowingIncomeLedger('2026-09-01', '2026-11-30');
+
+        // September took 100 more than had come in. November's pay waited
+        // and left with the 200 of 7 December: it is no third month to
+        // outvote September.
+        foreach (['2026-09-10' => 110000, '2026-10-10' => 100000] as $date => $moved) {
+            $ledger->land('a', $date, 100000);
+            $ledger->move('a', 'b', $date, $moved, true);
+        }
+        $ledger->land('a', '2026-11-30', 100000);
+        $ledger->land('a', '2026-12-07', 20000);
+        $ledger->move('a', 'b', '2026-12-07', 120000, true);
+
+        expect($ledger->following('2026-12-09'))->toBe([]);
+    });
+
+    it('does not count in the share an income that came and left before the months learnt from', function () {
+        $ledger = new FollowingIncomeLedger('2026-09-01', '2026-09-30');
+        $ledger->land('a', '2026-08-30', 100000);
+        $ledger->land('a', '2026-09-10', 100000);
+        $ledger->move('a', 'b', '2026-08-30', 100000, false);
+        $ledger->move('a', 'b', '2026-09-10', 100000, true);
+
+        expect($ledger->following('2026-10-15'))->toBe(['a|b' => ['sharePpm' => 1_000_000, 'pending' => 0]]);
+    });
+
+    it('still asks, the first day, only for the income no transfer of the pair has gone by', function () {
+        $ledger = new FollowingIncomeLedger('2026-09-01', '2026-09-30');
+
+        // Half of September's pay stays, each month; October's came six
+        // days ago and nothing has left since.
+        foreach (['2026-09-10', '2026-10-09'] as $date) {
+            $ledger->land('a', $date, 100000);
+        }
+        $ledger->move('a', 'b', '2026-09-10', 50000, true);
+
+        expect($ledger->following('2026-10-15'))->toBe(['a|b' => ['sharePpm' => 500000, 'pending' => 50000]]);
+
+        // Once the pair moved its half that day, the other half is there to stay.
+        $ledger = new FollowingIncomeLedger('2026-09-01', '2026-09-30');
+        foreach (['2026-09-10', '2026-10-09'] as $date) {
+            $ledger->land('a', $date, 100000);
+            $ledger->move('a', 'b', $date, 50000, true);
+        }
+
+        expect($ledger->following('2026-10-15'))->toBe(['a|b' => ['sharePpm' => 500000, 'pending' => 0]]);
     });
 });
