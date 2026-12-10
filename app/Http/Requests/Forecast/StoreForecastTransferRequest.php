@@ -128,14 +128,37 @@ class StoreForecastTransferRequest extends ForecastTransferRequest
         return $this->boolean('estimate');
     }
 
+    public function changesAccounts(): bool
+    {
+        return $this->sentAccounts() !== [];
+    }
+
     /**
-     * The accounts the transfer moves between instead, or null when
-     * neither changes. A side that was not sent stays as it is in force
-     * that month, so a form opened before another edit does not undo it.
+     * The account it leaves instead, or null to leave that side as it is.
+     */
+    public function newFromAccountId(): ?string
+    {
+        return $this->sentAccounts()['new_from_account_id'] ?? null;
+    }
+
+    /**
+     * The account it goes to instead, or null to leave that side as it is.
+     */
+    public function newToAccountId(): ?string
+    {
+        return $this->sentAccounts()['new_to_account_id'] ?? null;
+    }
+
+    /**
+     * The accounts the transfer would move between, as they read now, or
+     * null when neither changes: what the request is validated against.
+     * A side that was not sent stays as it is in force that month, so a
+     * form opened before another edit does not undo it; the writer reads
+     * it again when it stores the change.
      *
      * @return array{0: string, 1: string}|null From, to.
      */
-    public function newAccounts(): ?array
+    private function newAccounts(): ?array
     {
         $sent = $this->sentAccounts();
 

@@ -2,10 +2,12 @@
 
 namespace App\Services\Forecast;
 
+use App\Models\Account;
 use App\Models\ForecastTransferAdjustment;
 use App\Models\User;
 use App\Services\Forecast\Data\TransferEstimate;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Stores what the user says about a usual transfer between their accounts
@@ -75,6 +77,33 @@ class TransferAdjustmentWriter
             ->first(fn (ForecastTransferAdjustment $adjustment): bool => $adjustment->covers($month));
 
         return $moved === null ? [$transfer->fromAccountId, $transfer->toAccountId] : [(string) $moved->new_from_account_id, (string) $moved->new_to_account_id];
+    }
+
+    /**
+     * Either side of the accounts the transfer moves between from a `Y-m`
+     * month on; a side left null stays as it is in force that month. Run
+     * it inside a transaction: it takes the transfer's edits one at a
+     * time, so two of them sent at the same moment, one for each side,
+     * both count, the second reading what the first wrote.
+     *
+     * @throws ValidationException When both sides end on the same account.
+     */
+    public function moveSides(User $user, TransferEstimate $transfer, string $month, ?string $fromAccountId, ?string $toAccountId): void
+    {
+        // The account the history has it leave is always there: its row is the lock every edit of the transfer waits on.
+        Account::query()->whereKey($transfer->fromAccountId)->lockForUpdate()->get(['id']);
+
+        [$from, $to] = $this->accountsIn($user, $transfer, $month);
+        $from = $fromAccountId ?? $from;
+        $to = $toAccountId ?? $to;
+
+        if ($from === $to) {
+            throw ValidationException::withMessages([
+                $toAccountId === null ? 'new_from_account_id' : 'new_to_account_id' => __('Choose two different accounts.'),
+            ]);
+        }
+
+        $this->moveTo($user, $transfer, $month, $from, $to);
     }
 
     /**

@@ -17,6 +17,8 @@ use App\Services\Forecast\ForecastAlertService;
 use App\Services\Forecast\ForecastPlanBuilder;
 use App\Services\Forecast\ForecastPresenter;
 use App\Services\Forecast\ForecastProjector;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Laravel\Pennant\Feature;
@@ -331,6 +333,79 @@ describe('a usual transfer the user stopped', function () {
         expect(array_keys(adjustedTransferMoves($plan, $this->cash, $other)))->toBe(['2026-12-18'])
             ->and(array_keys(adjustedTransferMoves($plan, $this->daily, $other)))->toBe(['2027-01-18', '2027-02-18', '2027-03-18'])
             ->and(adjustedTransferMoves($plan, $this->daily, $this->fund))->toBe([]);
+    });
+
+    it('reads the side an account edit leaves alone when it writes, so two edits sent at the same moment both count', function (string $racedFrom, string $racedTo, ?string $error) {
+        $other = ($this->account)('Other fund', AccountType::Investment, 0);
+        $ids = ['cash' => $this->cash->id, 'fund' => $this->fund->id, 'daily' => $this->daily->id, 'other' => $other->id];
+        // While this request waits its turn to write, another one, validated at the same moment, changes the other side.
+        $raced = false;
+        DB::listen(function (QueryExecuted $query) use (&$raced, $ids, $racedFrom, $racedTo): void {
+            if (! $raced && str_contains($query->sql, 'for update')) {
+                $raced = true;
+                ForecastTransferAdjustment::factory()->create([
+                    'user_id' => $this->user->id,
+                    'from_account_id' => $this->cash->id,
+                    'to_account_id' => $this->fund->id,
+                    'starts_on' => '2026-12-01',
+                    'amount' => null,
+                    'new_from_account_id' => $ids[$racedFrom],
+                    'new_to_account_id' => $ids[$racedTo],
+                ]);
+            }
+        });
+
+        $response = ($this->adjust)($this->cash, $this->fund, ['new_to_account_id' => $other->id]);
+
+        expect($raced)->toBeTrue();
+
+        if ($error === null) {
+            // Its source and this one's destination: neither edit is lost.
+            $response->assertSessionHasNoErrors();
+            $stored = ForecastTransferAdjustment::query()->sole();
+            expect([$stored->new_from_account_id, $stored->new_to_account_id])->toBe([$this->daily->id, $other->id]);
+        } else {
+            // The two would meet on one account: this one is refused and writes nothing. (The other's row is
+            // written here on this request's own connection, so its transaction takes it back with it.)
+            $response->assertSessionHasErrors($error);
+            expect(ForecastTransferAdjustment::query()->where('new_to_account_id', $other->id)->exists())->toBeFalse();
+        }
+    })->with([
+        'the other moved where it leaves from' => ['daily', 'fund', null],
+        'the other moved it to leave from the account this one sends it to' => ['other', 'fund', 'new_to_account_id'],
+    ]);
+
+    it('counts what already went between the new accounts against the figure the user set', function () {
+        $other = ($this->account)('Other fund', AccountType::Investment, 0);
+        // 300 already went to the new fund this month; the contribution of 200 is moved there and raised to 400.
+        usualTransfer($this->cash, $other, '2026-12-04', 30000);
+        ($this->adjust)($this->cash, $this->fund, ['new_to_account_id' => $other->id, 'amount' => 40000, 'scope' => 'month'])->assertSessionHasNoErrors();
+
+        $plan = adjustedTransferPlan($this->user);
+
+        // 100 are left of the 400, not the 200 the history gives less what it could take of the payment.
+        expect(collect($plan->transferEstimates)->firstWhere('month', '2026-12'))->planned->toBe(40000)->moved->toBe(30000)->amount->toBe(10000)
+            ->and(adjustedTransferMoves($plan, $this->cash, $other)['2026-12-18'])->toBe(10000);
+    });
+
+    it('gives a stopped transfer none of what already went between the accounts it shares with another', function () {
+        $other = ($this->account)('Other fund', AccountType::Investment, 0);
+        $pension = ($this->account)('Pension', AccountType::Retirement, 0);
+
+        foreach (['2026-09-11', '2026-10-11', '2026-11-11'] as $date) {
+            usualTransfer($this->cash, $pension, $date, 30000);
+        }
+
+        // Both routines are moved to the new fund; the first one is stopped this month, and 200 already went.
+        usualTransfer($this->cash, $other, '2026-12-04', 20000);
+        ($this->adjust)($this->cash, $pension, ['new_to_account_id' => $other->id, 'amount' => 0, 'scope' => 'month'])->assertSessionHasNoErrors();
+        ($this->adjust)($this->cash, $this->fund, ['new_to_account_id' => $other->id])->assertSessionHasNoErrors();
+
+        $december = collect(adjustedTransferPlan($this->user)->transferEstimates)->where('month', '2026-12')->keyBy('learntToAccountId');
+
+        // The payment is the running contribution's: nothing is left of it, and the stopped one took nothing.
+        expect($december[$pension->id])->stopped->toBeTrue()->moved->toBe(0)->amount->toBe(0)
+            ->and($december[$this->fund->id])->moved->toBe(20000)->amount->toBe(0);
     });
 
     it('reads "this month" on the owner\'s calendar, on either side of UTC', function (string $timezone, string $now, string $over, string $inProgress) {

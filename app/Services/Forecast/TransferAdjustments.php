@@ -61,7 +61,8 @@ class TransferAdjustments
         $counted = $this->pairsCountedIn($estimates, $startMonth);
         $moved = null;
         // What already went between the accounts a transfer is moved to, this month, and no estimate counts:
-        // each transfer moved there takes what it had left to move, so the same payment never pays two.
+        // each transfer moved there takes what it has left to move, at the user's figure when they set one,
+        // so the same payment never pays two and a stopped transfer takes none.
         $alreadyMoved = function (TransferEstimate $estimate, string $pair) use (&$moved, $counted, $startMonth, $startDate, $user, $spaceId): int {
             if ($estimate->month !== $startMonth || isset($counted[$pair])) {
                 return 0;
@@ -81,10 +82,12 @@ class TransferAdjustments
 
             if ($route !== null) {
                 $names = [$accounts->get($route[0])?->readableName() ?? $estimate->fromAccountName, $accounts->get($route[1])?->readableName() ?? ''];
-                $estimate = $estimate->movedTo($route[0], $route[1], $names, $alreadyMoved($estimate, self::pair(...$route)));
+                $estimate = $estimate->movedTo($route[0], $route[1], $names);
             }
 
-            $adjusted[] = self::figured($estimate, self::covering($rows, $estimate->month, false));
+            // The figure first: what already moved is counted against what the month really plans.
+            $estimate = self::figured($estimate, self::covering($rows, $estimate->month, false));
+            $adjusted[] = $route === null ? $estimate : $estimate->paid($alreadyMoved($estimate, self::pair(...$route)));
         }
 
         return $adjusted;

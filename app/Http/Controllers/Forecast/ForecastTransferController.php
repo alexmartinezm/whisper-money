@@ -21,12 +21,12 @@ class ForecastTransferController extends Controller
     public function store(StoreForecastTransferRequest $request, TransferAdjustmentWriter $writer): RedirectResponse
     {
         $transfer = $request->transfer();
-        $accounts = $request->newAccounts();
         $amount = $request->amount();
 
-        DB::transaction(function () use ($request, $writer, $transfer, $accounts, $amount): void {
-            if ($accounts !== null) {
-                $writer->moveTo($request->user(), $transfer, $request->month(), ...$accounts);
+        DB::transaction(function () use ($request, $writer, $transfer, $amount): void {
+            // The side the request leaves alone is read here, under the writer's lock, not when it was validated.
+            if ($request->changesAccounts()) {
+                $writer->moveSides($request->user(), $transfer, $request->month(), $request->newFromAccountId(), $request->newToAccountId());
             }
 
             if ($request->backToEstimatedAmount()) {
