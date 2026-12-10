@@ -14,6 +14,7 @@ use App\Models\ForecastItemOverride;
 use App\Models\ForecastItemVersion;
 use App\Models\ForecastMatch;
 use App\Models\ForecastSnapshot;
+use App\Models\ForecastTransferAdjustment;
 use App\Models\User;
 use App\Models\UserSetting;
 use App\Services\Forecast\Data\ExpandableItem;
@@ -29,6 +30,7 @@ it('creates every forecast model from its factory', function (string $model) {
     ForecastItemVersion::class,
     ForecastItemOverride::class,
     ForecastEstimateAdjustment::class,
+    ForecastTransferAdjustment::class,
     ForecastMatch::class,
     ForecastExcludedTransaction::class,
     ForecastDismissal::class,
@@ -45,6 +47,7 @@ it('stamps a user-owned forecast row with the owner\'s current space', function 
 })->with([
     ForecastItem::class,
     ForecastEstimateAdjustment::class,
+    ForecastTransferAdjustment::class,
     ForecastDismissal::class,
     ForecastSnapshot::class,
     ForecastAlert::class,

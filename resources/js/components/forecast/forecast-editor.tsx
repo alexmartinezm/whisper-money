@@ -6,6 +6,7 @@ import {
 } from '@/components/forecast/forecast-add-sheet';
 import { ForecastEstimateSheet } from '@/components/forecast/forecast-estimate-sheet';
 import { ForecastLineSheet } from '@/components/forecast/forecast-line-sheet';
+import { ForecastTransferSheet } from '@/components/forecast/forecast-transfer-sheet';
 import { accountSheetForecast } from '@/lib/forecast/all-accounts';
 import { type ProjectionInput } from '@/lib/forecast/types';
 import {
@@ -25,6 +26,8 @@ export type ForecastEditTarget =
           /** The account of the category's estimate, out of the "All accounts" view. */
           accountId?: string;
       }
+    /** A usual transfer between the user's accounts (fork-only). */
+    | { kind: 'transfer'; line: ForecastLine; month: string }
     | { kind: 'add'; prefill?: AddPrefill }
     | { kind: 'account' }
     | { kind: 'accounts' };
@@ -47,9 +50,24 @@ export interface ForecastSheetProps {
     onClose: () => void;
 }
 
-/** The account an edit is about, when the target names one. */
-function targetAccountId(target: ForecastEditTarget): string | undefined {
+/**
+ * The account an edit is about, when the target names one. A usual transfer
+ * may leave an account the forecast does not cover (fork-only): its sheet
+ * then opens on the one it goes to.
+ */
+function targetAccountId(
+    target: ForecastEditTarget,
+    covered: string[],
+): string | undefined {
     switch (target.kind) {
+        case 'transfer':
+            return (
+                [
+                    target.line.definition.accountId,
+                    target.line.definition.destinationAccountId,
+                ].find((id) => id != null && covered.includes(id)) ??
+                target.line.accountId
+            );
         case 'line':
             return target.line.accountId;
         case 'estimate':
@@ -63,7 +81,7 @@ function targetAccountId(target: ForecastEditTarget): string | undefined {
 
 /**
  * Holds which edit sheet of the forecast is open (a line, a category's
- * estimate, a new line, the account's settings or the accounts covered)
+ * estimate, a usual transfer, a new line, the account's settings or the accounts covered)
  * and lets the table, the warnings and the figures open them. Out of the "All accounts" view, a
  * sheet edits the account the line, the estimate or the new line is on.
  */
@@ -82,7 +100,12 @@ export function ForecastEditorProvider({
         page.scope !== 'account'
             ? accountSheetForecast(
                   page,
-                  target === null ? null : targetAccountId(target),
+                  target === null
+                      ? null
+                      : targetAccountId(
+                            target,
+                            page.accounts.map((account) => account.id),
+                        ),
               )
             : page;
 
@@ -106,6 +129,14 @@ export function ForecastEditorProvider({
             {children}
             {sheet && target?.kind === 'line' && (
                 <ForecastLineSheet
+                    key={sequence}
+                    {...sheet}
+                    line={target.line}
+                    month={target.month}
+                />
+            )}
+            {sheet && target?.kind === 'transfer' && (
+                <ForecastTransferSheet
                     key={sequence}
                     {...sheet}
                     line={target.line}

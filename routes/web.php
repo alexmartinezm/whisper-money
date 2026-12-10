@@ -27,6 +27,7 @@ use App\Http\Controllers\Forecast\ForecastRecurringViewController;
 use App\Http\Controllers\Forecast\ForecastReviewController;
 use App\Http\Controllers\Forecast\ForecastSpikeController;
 use App\Http\Controllers\Forecast\ForecastStartOverController;
+use App\Http\Controllers\Forecast\ForecastTransferController;
 use App\Http\Controllers\ForecastAlertSnoozeController;
 use App\Http\Controllers\ForecastController;
 use App\Http\Controllers\IntegrationRequestController;
@@ -268,6 +269,8 @@ Route::middleware(['auth', 'verified', 'onboarded', 'subscribed'])->group(functi
         Route::delete('forecast/items/{item}', [ForecastItemController::class, 'destroy'])->name('forecast.items.destroy');
         Route::post('forecast/items/{item}/drift', [ForecastItemDriftController::class, 'store'])->name('forecast.items.drift');
         Route::post('forecast/estimates', [ForecastEstimateController::class, 'store'])->name('forecast.estimates.store');
+        Route::post('forecast/transfers', [ForecastTransferController::class, 'store'])->name('forecast.transfers.store');
+        Route::delete('forecast/transfers', [ForecastTransferController::class, 'destroy'])->name('forecast.transfers.destroy');
         Route::post('forecast/spikes/{transaction}', [ForecastSpikeController::class, 'store'])->name('forecast.spikes.store');
         Route::patch('forecast/accounts/{account}', [ForecastAccountSettingController::class, 'update'])->name('forecast.accounts.update');
         Route::post('forecast/review', [ForecastReviewController::class, 'store'])->name('forecast.review.store');
