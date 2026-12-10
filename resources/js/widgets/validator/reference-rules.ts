@@ -1,6 +1,7 @@
 import ts from 'typescript';
 import {
     CONSTRUCTOR_ONLY_GLOBALS,
+    isForbiddenObjectKey,
     isForbiddenPropertyName,
     SAFE_GLOBALS,
     SAFE_STATIC_METHODS,
@@ -15,6 +16,23 @@ import {
 import { checkSharedGlobalUse, checkWriteTarget } from './global-rules';
 import { isGetForbiddenKey } from './sdk-spec';
 import type { ValidationContext } from './validation-context';
+
+const ELEMENT_HINT =
+    'An element is used, never inspected: render it, return it or pass it as a child or a prop. Keep the values you need in variables of their own.';
+
+/** Report an element whose members are read. Returns true when it reported. */
+function reportElementRead(
+    context: ValidationContext,
+    object: ts.Expression,
+): boolean {
+    if (!context.isElementValue(object)) {
+        return false;
+    }
+
+    context.report(object, 'element-member', ELEMENT_HINT);
+
+    return true;
+}
 
 const COMPUTED_KEY_HINT =
     'To read a computed key use `get(obj, key)` from the SDK, or `list.at(i)` for an array index; to group values by key, use a `new Map()`.';
@@ -118,6 +136,15 @@ export function checkCall(
     const key = node.arguments[1]
         ? literalKeyOf(unwrap(node.arguments[1]))
         : null;
+    const subject = node.arguments[0];
+
+    if (
+        subject &&
+        (context.isImported(node.expression, SDK_MODULE, 'get') ||
+            isObjectStatic(node.expression))
+    ) {
+        reportElementRead(context, subject);
+    }
 
     if (
         key !== null &&
@@ -134,10 +161,22 @@ export function checkCall(
     context.visitChildren(node);
 }
 
+/** `Object.keys(x)`, `Object.values(x)`, `Object.entries(x)`. */
+function isObjectStatic(callee: ts.Expression): boolean {
+    const node = unwrap(callee);
+
+    return (
+        ts.isPropertyAccessExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === 'Object'
+    );
+}
+
 export function checkPropertyAccess(
     context: ValidationContext,
     node: ts.PropertyAccessExpression,
 ): void {
+    reportElementRead(context, node.expression);
     if (ts.isPrivateIdentifier(node.name)) {
         context.report(node.name, 'syntax', 'Private names are not allowed.');
     } else {
@@ -153,6 +192,7 @@ export function checkElementAccess(
 ): void {
     const key = unwrap(node.argumentExpression);
 
+    reportElementRead(context, node.expression);
     checkLiteralKey(
         context,
         key,
@@ -165,7 +205,7 @@ export function checkShorthandProperty(
     context: ValidationContext,
     node: ts.ShorthandPropertyAssignment,
 ): void {
-    checkPropertyName(context, node.name, node.name.text);
+    checkPropertyName(context, node.name, node.name.text, true);
     checkReference(
         context,
         node.name,
@@ -277,6 +317,14 @@ export function checkDeclaration(
 ): void {
     const name = node.name;
 
+    if (
+        ts.isVariableDeclaration(node) &&
+        isBindingPattern(node.name) &&
+        node.initializer
+    ) {
+        reportElementRead(context, node.initializer);
+    }
+
     if (name && ts.isObjectLiteralElement(node)) {
         const key = ts.isComputedPropertyName(name)
             ? literalKeyOf(unwrap(name.expression))
@@ -284,7 +332,7 @@ export function checkDeclaration(
               (ts.isIdentifier(name) ? name.text : null));
 
         if (key !== null) {
-            checkPropertyName(context, name, key);
+            checkPropertyName(context, name, key, true);
         }
     }
 
@@ -317,8 +365,11 @@ function checkPropertyName(
     context: ValidationContext,
     node: ts.Node,
     name: string,
+    isObjectKey = false,
 ): void {
-    if (isForbiddenPropertyName(name)) {
+    if (
+        isObjectKey ? isForbiddenObjectKey(name) : isForbiddenPropertyName(name)
+    ) {
         const instead = isGetForbiddenKey(name)
             ? 'If your data has a field with this name, read it through Object.entries(row).'
             : `To read a data field called "${name}", use get(obj, '${name}') from the SDK.`;
