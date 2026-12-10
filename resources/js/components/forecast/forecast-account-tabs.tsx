@@ -105,7 +105,8 @@ export function ForecastAccountTabs({
                 <Button
                     variant="outline"
                     className={cn(
-                        'h-10 min-w-[260px] justify-start gap-2.5 self-start rounded-md px-3',
+                        'h-10 max-w-full min-w-[260px] justify-start gap-2.5 self-start rounded-md px-3',
+                        selectedId === 'mine' && 'max-w-[min(100%,36rem)]',
                         className,
                     )}
                     data-test="forecast-account-filter"
@@ -141,7 +142,10 @@ export function ForecastAccountTabs({
                 className="flex max-h-(--radix-dropdown-menu-content-available-height) w-[340px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-[10px] p-1 shadow-[0_12px_32px_rgba(0,0,0,0.12)]"
                 data-test="forecast-account-menu"
             >
-                <div className="flex min-h-0 flex-col overflow-y-auto">
+                <div
+                    className="min-h-0 overflow-y-auto"
+                    data-test="forecast-account-menu-list"
+                >
                     {(selectedId === 'mine' ||
                         (spending.length > 0 && projectionOnly.length > 0)) && (
                         <AccountOption

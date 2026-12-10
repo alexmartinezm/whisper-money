@@ -83,7 +83,7 @@ function MobileControls({
                 accounts={forecast.accounts}
                 selectedId={accountId}
                 horizon={forecast.horizon}
-                className="min-w-0 flex-1"
+                className="max-w-none min-w-0 flex-1"
             />
             <label htmlFor={`${id}-horizon`} className="sr-only">
                 {__('Horizon')}
