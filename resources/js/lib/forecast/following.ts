@@ -116,9 +116,18 @@ function incomeByDay(
     return income;
 }
 
+/** Whether a transfer moves anything in a `Y-m` month: both ends of its months are inclusive. */
+function movesIn(transfer: FollowingTransfer, month: string): boolean {
+    return (
+        (transfer.fromMonth == null || month >= transfer.fromMonth) &&
+        (transfer.untilMonth == null || month <= transfer.untilMonth)
+    );
+}
+
 /**
  * What each transfer out of an account moves of a day's income, in their
- * order, with how much of the day's estimated income moved on.
+ * order, with how much of the day's estimated income moved on. A transfer
+ * moves nothing outside its months: the income then stays in the account.
  */
 function moved(
     transfers: FollowingTransfer[],
@@ -128,10 +137,15 @@ function moved(
 ): { occurrences: ForecastOccurrence[]; estimated: number } {
     const income = landed.lines + landed.estimates;
     const occurrences: ForecastOccurrence[] = [];
+    const month = monthKey(date);
     let left = income;
     let estimated = 0;
 
     for (const transfer of transfers) {
+        if (!movesIn(transfer, month)) {
+            continue;
+        }
+
         const part = Math.min(shareOf(income, transfer.sharePpm), left);
         const amount =
             part + (pending ? Math.max(transfer.pending ?? 0, 0) : 0);

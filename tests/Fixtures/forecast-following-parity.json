@@ -1533,5 +1533,754 @@
                 ]
             }
         }
+    },
+    {
+        "name": "a following transfer the user stopped for one month moves nothing in it: the income stays, with its band",
+        "input": {
+            "accounts": [
+                {
+                    "id": "business",
+                    "openingBalance": 50000,
+                    "annualRateBps": null,
+                    "minimumBalance": null,
+                    "trendSlope": null,
+                    "trendBand": null
+                },
+                {
+                    "id": "savings",
+                    "openingBalance": 100000,
+                    "annualRateBps": null,
+                    "minimumBalance": null,
+                    "trendSlope": null,
+                    "trendBand": null
+                }
+            ],
+            "occurrences": [],
+            "estimates": [
+                {
+                    "accountId": "business",
+                    "month": "2027-04",
+                    "amount": 300000,
+                    "kind": "income",
+                    "categoryId": null,
+                    "day": 28,
+                    "profile": null
+                },
+                {
+                    "accountId": "business",
+                    "month": "2027-05",
+                    "amount": 300000,
+                    "kind": "income",
+                    "categoryId": null,
+                    "day": 28,
+                    "profile": null
+                },
+                {
+                    "accountId": "business",
+                    "month": "2027-06",
+                    "amount": 300000,
+                    "kind": "income",
+                    "categoryId": null,
+                    "day": 28,
+                    "profile": null
+                }
+            ],
+            "startDate": "2027-04-01",
+            "horizonMonths": 3,
+            "followingTransfers": [
+                {
+                    "itemId": "transfer-estimate:business:savings",
+                    "accountId": "business",
+                    "destinationAccountId": "savings",
+                    "sharePpm": 900000,
+                    "pending": 0,
+                    "untilMonth": "2027-04"
+                },
+                {
+                    "itemId": "transfer-estimate:business:savings",
+                    "accountId": "business",
+                    "destinationAccountId": "savings",
+                    "sharePpm": 900000,
+                    "pending": 0,
+                    "fromMonth": "2027-06"
+                }
+            ]
+        },
+        "expected": {
+            "occurrences": [
+                {
+                    "itemId": "transfer-estimate:business:savings",
+                    "accountId": "business",
+                    "destinationAccountId": "savings",
+                    "date": "2027-04-28",
+                    "occurrenceDate": "2027-04-28",
+                    "amount": -270000,
+                    "followsIncome": true
+                },
+                {
+                    "itemId": "transfer-estimate:business:savings",
+                    "accountId": "business",
+                    "destinationAccountId": "savings",
+                    "date": "2027-06-28",
+                    "occurrenceDate": "2027-06-28",
+                    "amount": -270000,
+                    "followsIncome": true
+                }
+            ],
+            "projection": {
+                "accounts": [
+                    {
+                        "accountId": "business",
+                        "minimumBalance": null,
+                        "months": [
+                            {
+                                "month": "2027-04",
+                                "min": 50000,
+                                "minDate": "2027-04-01",
+                                "close": 80000,
+                                "income": 300000,
+                                "expenses": 0,
+                                "transfers": -270000,
+                                "growth": 0,
+                                "estimated": 0,
+                                "estimatedIncome": 300000,
+                                "band": 30000,
+                                "pessimisticMin": 47000
+                            },
+                            {
+                                "month": "2027-05",
+                                "min": 80000,
+                                "minDate": "2027-05-01",
+                                "close": 380000,
+                                "income": 300000,
+                                "expenses": 0,
+                                "transfers": 0,
+                                "growth": 0,
+                                "estimated": 0,
+                                "estimatedIncome": 300000,
+                                "band": 30000,
+                                "pessimisticMin": 50000
+                            },
+                            {
+                                "month": "2027-06",
+                                "min": 380000,
+                                "minDate": "2027-06-01",
+                                "close": 410000,
+                                "income": 300000,
+                                "expenses": 0,
+                                "transfers": -270000,
+                                "growth": 0,
+                                "estimated": 0,
+                                "estimatedIncome": 300000,
+                                "band": 30000,
+                                "pessimisticMin": 377000
+                            }
+                        ]
+                    },
+                    {
+                        "accountId": "savings",
+                        "minimumBalance": null,
+                        "months": [
+                            {
+                                "month": "2027-04",
+                                "min": 100000,
+                                "minDate": "2027-04-01",
+                                "close": 370000,
+                                "income": 0,
+                                "expenses": 0,
+                                "transfers": 270000,
+                                "growth": 0,
+                                "estimated": 0,
+                                "estimatedIncome": 0,
+                                "band": 0,
+                                "pessimisticMin": 100000
+                            },
+                            {
+                                "month": "2027-05",
+                                "min": 370000,
+                                "minDate": "2027-05-01",
+                                "close": 370000,
+                                "income": 0,
+                                "expenses": 0,
+                                "transfers": 0,
+                                "growth": 0,
+                                "estimated": 0,
+                                "estimatedIncome": 0,
+                                "band": 0,
+                                "pessimisticMin": 370000
+                            },
+                            {
+                                "month": "2027-06",
+                                "min": 370000,
+                                "minDate": "2027-06-01",
+                                "close": 640000,
+                                "income": 0,
+                                "expenses": 0,
+                                "transfers": 270000,
+                                "growth": 0,
+                                "estimated": 0,
+                                "estimatedIncome": 0,
+                                "band": 0,
+                                "pessimisticMin": 370000
+                            }
+                        ]
+                    }
+                ],
+                "total": [
+                    {
+                        "month": "2027-04",
+                        "min": 150000,
+                        "minDate": "2027-04-01",
+                        "close": 450000,
+                        "income": 300000,
+                        "expenses": 0,
+                        "transfers": 0,
+                        "growth": 0,
+                        "estimated": 0,
+                        "estimatedIncome": 300000,
+                        "band": 30000,
+                        "pessimisticMin": 120000
+                    },
+                    {
+                        "month": "2027-05",
+                        "min": 450000,
+                        "minDate": "2027-05-01",
+                        "close": 750000,
+                        "income": 300000,
+                        "expenses": 0,
+                        "transfers": 0,
+                        "growth": 0,
+                        "estimated": 0,
+                        "estimatedIncome": 300000,
+                        "band": 30000,
+                        "pessimisticMin": 420000
+                    },
+                    {
+                        "month": "2027-06",
+                        "min": 750000,
+                        "minDate": "2027-06-01",
+                        "close": 1050000,
+                        "income": 300000,
+                        "expenses": 0,
+                        "transfers": 0,
+                        "growth": 0,
+                        "estimated": 0,
+                        "estimatedIncome": 300000,
+                        "band": 30000,
+                        "pessimisticMin": 720000
+                    }
+                ]
+            }
+        }
+    },
+    {
+        "name": "a following transfer moved to another account from a month on: each end moves in its own months, and what was still to move leaves with the one in force at the start",
+        "input": {
+            "accounts": [
+                {
+                    "id": "business",
+                    "openingBalance": 150000,
+                    "annualRateBps": null,
+                    "minimumBalance": null,
+                    "trendSlope": null,
+                    "trendBand": null
+                },
+                {
+                    "id": "savings",
+                    "openingBalance": 100000,
+                    "annualRateBps": null,
+                    "minimumBalance": null,
+                    "trendSlope": null,
+                    "trendBand": null
+                },
+                {
+                    "id": "fund",
+                    "openingBalance": 0,
+                    "annualRateBps": null,
+                    "minimumBalance": null,
+                    "trendSlope": null,
+                    "trendBand": null
+                }
+            ],
+            "occurrences": [
+                {
+                    "itemId": "bonus",
+                    "accountId": "business",
+                    "destinationAccountId": null,
+                    "date": "2027-05-10",
+                    "occurrenceDate": "2027-05-10",
+                    "amount": 40000
+                }
+            ],
+            "estimates": [
+                {
+                    "accountId": "business",
+                    "month": "2027-04",
+                    "amount": 300000,
+                    "kind": "income",
+                    "categoryId": null,
+                    "day": 28,
+                    "profile": null
+                },
+                {
+                    "accountId": "business",
+                    "month": "2027-05",
+                    "amount": 300000,
+                    "kind": "income",
+                    "categoryId": null,
+                    "day": 28,
+                    "profile": null
+                },
+                {
+                    "accountId": "business",
+                    "month": "2027-06",
+                    "amount": 300000,
+                    "kind": "income",
+                    "categoryId": null,
+                    "day": 28,
+                    "profile": null
+                }
+            ],
+            "startDate": "2027-04-10",
+            "horizonMonths": 3,
+            "followingTransfers": [
+                {
+                    "itemId": "transfer-estimate:business:savings",
+                    "accountId": "business",
+                    "destinationAccountId": "savings",
+                    "sharePpm": 500000,
+                    "pending": 100000,
+                    "untilMonth": "2027-04"
+                },
+                {
+                    "itemId": "transfer-estimate:business:fund:business:savings",
+                    "accountId": "business",
+                    "destinationAccountId": "fund",
+                    "sharePpm": 500000,
+                    "pending": 100000,
+                    "fromMonth": "2027-05"
+                }
+            ]
+        },
+        "expected": {
+            "occurrences": [
+                {
+                    "itemId": "bonus",
+                    "accountId": "business",
+                    "destinationAccountId": null,
+                    "date": "2027-05-10",
+                    "occurrenceDate": "2027-05-10",
+                    "amount": 40000
+                },
+                {
+                    "itemId": "transfer-estimate:business:savings",
+                    "accountId": "business",
+                    "destinationAccountId": "savings",
+                    "date": "2027-04-10",
+                    "occurrenceDate": "2027-04-10",
+                    "amount": -100000,
+                    "followsIncome": true
+                },
+                {
+                    "itemId": "transfer-estimate:business:savings",
+                    "accountId": "business",
+                    "destinationAccountId": "savings",
+                    "date": "2027-04-28",
+                    "occurrenceDate": "2027-04-28",
+                    "amount": -150000,
+                    "followsIncome": true
+                },
+                {
+                    "itemId": "transfer-estimate:business:fund:business:savings",
+                    "accountId": "business",
+                    "destinationAccountId": "fund",
+                    "date": "2027-05-10",
+                    "occurrenceDate": "2027-05-10",
+                    "amount": -20000,
+                    "followsIncome": true
+                },
+                {
+                    "itemId": "transfer-estimate:business:fund:business:savings",
+                    "accountId": "business",
+                    "destinationAccountId": "fund",
+                    "date": "2027-05-28",
+                    "occurrenceDate": "2027-05-28",
+                    "amount": -150000,
+                    "followsIncome": true
+                },
+                {
+                    "itemId": "transfer-estimate:business:fund:business:savings",
+                    "accountId": "business",
+                    "destinationAccountId": "fund",
+                    "date": "2027-06-28",
+                    "occurrenceDate": "2027-06-28",
+                    "amount": -150000,
+                    "followsIncome": true
+                }
+            ],
+            "projection": {
+                "accounts": [
+                    {
+                        "accountId": "business",
+                        "minimumBalance": null,
+                        "months": [
+                            {
+                                "month": "2027-04",
+                                "min": 50000,
+                                "minDate": "2027-04-10",
+                                "close": 200000,
+                                "income": 300000,
+                                "expenses": 0,
+                                "transfers": -250000,
+                                "growth": 0,
+                                "estimated": 0,
+                                "estimatedIncome": 300000,
+                                "band": 30000,
+                                "pessimisticMin": 35000
+                            },
+                            {
+                                "month": "2027-05",
+                                "min": 200000,
+                                "minDate": "2027-05-01",
+                                "close": 370000,
+                                "income": 340000,
+                                "expenses": 0,
+                                "transfers": -170000,
+                                "growth": 0,
+                                "estimated": 0,
+                                "estimatedIncome": 300000,
+                                "band": 30000,
+                                "pessimisticMin": 185000
+                            },
+                            {
+                                "month": "2027-06",
+                                "min": 370000,
+                                "minDate": "2027-06-01",
+                                "close": 520000,
+                                "income": 300000,
+                                "expenses": 0,
+                                "transfers": -150000,
+                                "growth": 0,
+                                "estimated": 0,
+                                "estimatedIncome": 300000,
+                                "band": 30000,
+                                "pessimisticMin": 355000
+                            }
+                        ]
+                    },
+                    {
+                        "accountId": "savings",
+                        "minimumBalance": null,
+                        "months": [
+                            {
+                                "month": "2027-04",
+                                "min": 200000,
+                                "minDate": "2027-04-10",
+                                "close": 350000,
+                                "income": 0,
+                                "expenses": 0,
+                                "transfers": 250000,
+                                "growth": 0,
+                                "estimated": 0,
+                                "estimatedIncome": 0,
+                                "band": 0,
+                                "pessimisticMin": 200000
+                            },
+                            {
+                                "month": "2027-05",
+                                "min": 350000,
+                                "minDate": "2027-05-01",
+                                "close": 350000,
+                                "income": 0,
+                                "expenses": 0,
+                                "transfers": 0,
+                                "growth": 0,
+                                "estimated": 0,
+                                "estimatedIncome": 0,
+                                "band": 0,
+                                "pessimisticMin": 350000
+                            },
+                            {
+                                "month": "2027-06",
+                                "min": 350000,
+                                "minDate": "2027-06-01",
+                                "close": 350000,
+                                "income": 0,
+                                "expenses": 0,
+                                "transfers": 0,
+                                "growth": 0,
+                                "estimated": 0,
+                                "estimatedIncome": 0,
+                                "band": 0,
+                                "pessimisticMin": 350000
+                            }
+                        ]
+                    },
+                    {
+                        "accountId": "fund",
+                        "minimumBalance": null,
+                        "months": [
+                            {
+                                "month": "2027-04",
+                                "min": 0,
+                                "minDate": "2027-04-10",
+                                "close": 0,
+                                "income": 0,
+                                "expenses": 0,
+                                "transfers": 0,
+                                "growth": 0,
+                                "estimated": 0,
+                                "estimatedIncome": 0,
+                                "band": 0,
+                                "pessimisticMin": 0
+                            },
+                            {
+                                "month": "2027-05",
+                                "min": 0,
+                                "minDate": "2027-05-01",
+                                "close": 170000,
+                                "income": 0,
+                                "expenses": 0,
+                                "transfers": 170000,
+                                "growth": 0,
+                                "estimated": 0,
+                                "estimatedIncome": 0,
+                                "band": 0,
+                                "pessimisticMin": 0
+                            },
+                            {
+                                "month": "2027-06",
+                                "min": 170000,
+                                "minDate": "2027-06-01",
+                                "close": 320000,
+                                "income": 0,
+                                "expenses": 0,
+                                "transfers": 150000,
+                                "growth": 0,
+                                "estimated": 0,
+                                "estimatedIncome": 0,
+                                "band": 0,
+                                "pessimisticMin": 170000
+                            }
+                        ]
+                    }
+                ],
+                "total": [
+                    {
+                        "month": "2027-04",
+                        "min": 250000,
+                        "minDate": "2027-04-10",
+                        "close": 550000,
+                        "income": 300000,
+                        "expenses": 0,
+                        "transfers": 0,
+                        "growth": 0,
+                        "estimated": 0,
+                        "estimatedIncome": 300000,
+                        "band": 30000,
+                        "pessimisticMin": 220000
+                    },
+                    {
+                        "month": "2027-05",
+                        "min": 550000,
+                        "minDate": "2027-05-01",
+                        "close": 890000,
+                        "income": 340000,
+                        "expenses": 0,
+                        "transfers": 0,
+                        "growth": 0,
+                        "estimated": 0,
+                        "estimatedIncome": 300000,
+                        "band": 30000,
+                        "pessimisticMin": 520000
+                    },
+                    {
+                        "month": "2027-06",
+                        "min": 890000,
+                        "minDate": "2027-06-01",
+                        "close": 1190000,
+                        "income": 300000,
+                        "expenses": 0,
+                        "transfers": 0,
+                        "growth": 0,
+                        "estimated": 0,
+                        "estimatedIncome": 300000,
+                        "band": 30000,
+                        "pessimisticMin": 860000
+                    }
+                ]
+            }
+        }
+    },
+    {
+        "name": "a following transfer that only starts in a later month leaves the start date alone, whatever was still to move",
+        "input": {
+            "accounts": [
+                {
+                    "id": "business",
+                    "openingBalance": 150000,
+                    "annualRateBps": null,
+                    "minimumBalance": null,
+                    "trendSlope": null,
+                    "trendBand": null
+                },
+                {
+                    "id": "savings",
+                    "openingBalance": 100000,
+                    "annualRateBps": null,
+                    "minimumBalance": null,
+                    "trendSlope": null,
+                    "trendBand": null
+                }
+            ],
+            "occurrences": [],
+            "estimates": [
+                {
+                    "accountId": "business",
+                    "month": "2027-04",
+                    "amount": 300000,
+                    "kind": "income",
+                    "categoryId": null,
+                    "day": 28,
+                    "profile": null
+                },
+                {
+                    "accountId": "business",
+                    "month": "2027-05",
+                    "amount": 300000,
+                    "kind": "income",
+                    "categoryId": null,
+                    "day": 28,
+                    "profile": null
+                }
+            ],
+            "startDate": "2027-04-10",
+            "horizonMonths": 2,
+            "followingTransfers": [
+                {
+                    "itemId": "transfer-estimate:business:savings",
+                    "accountId": "business",
+                    "destinationAccountId": "savings",
+                    "sharePpm": 500000,
+                    "pending": 100000,
+                    "fromMonth": "2027-05"
+                }
+            ]
+        },
+        "expected": {
+            "occurrences": [
+                {
+                    "itemId": "transfer-estimate:business:savings",
+                    "accountId": "business",
+                    "destinationAccountId": "savings",
+                    "date": "2027-05-28",
+                    "occurrenceDate": "2027-05-28",
+                    "amount": -150000,
+                    "followsIncome": true
+                }
+            ],
+            "projection": {
+                "accounts": [
+                    {
+                        "accountId": "business",
+                        "minimumBalance": null,
+                        "months": [
+                            {
+                                "month": "2027-04",
+                                "min": 150000,
+                                "minDate": "2027-04-10",
+                                "close": 450000,
+                                "income": 300000,
+                                "expenses": 0,
+                                "transfers": 0,
+                                "growth": 0,
+                                "estimated": 0,
+                                "estimatedIncome": 300000,
+                                "band": 30000,
+                                "pessimisticMin": 120000
+                            },
+                            {
+                                "month": "2027-05",
+                                "min": 450000,
+                                "minDate": "2027-05-01",
+                                "close": 600000,
+                                "income": 300000,
+                                "expenses": 0,
+                                "transfers": -150000,
+                                "growth": 0,
+                                "estimated": 0,
+                                "estimatedIncome": 300000,
+                                "band": 30000,
+                                "pessimisticMin": 435000
+                            }
+                        ]
+                    },
+                    {
+                        "accountId": "savings",
+                        "minimumBalance": null,
+                        "months": [
+                            {
+                                "month": "2027-04",
+                                "min": 100000,
+                                "minDate": "2027-04-10",
+                                "close": 100000,
+                                "income": 0,
+                                "expenses": 0,
+                                "transfers": 0,
+                                "growth": 0,
+                                "estimated": 0,
+                                "estimatedIncome": 0,
+                                "band": 0,
+                                "pessimisticMin": 100000
+                            },
+                            {
+                                "month": "2027-05",
+                                "min": 100000,
+                                "minDate": "2027-05-01",
+                                "close": 250000,
+                                "income": 0,
+                                "expenses": 0,
+                                "transfers": 150000,
+                                "growth": 0,
+                                "estimated": 0,
+                                "estimatedIncome": 0,
+                                "band": 0,
+                                "pessimisticMin": 100000
+                            }
+                        ]
+                    }
+                ],
+                "total": [
+                    {
+                        "month": "2027-04",
+                        "min": 250000,
+                        "minDate": "2027-04-10",
+                        "close": 550000,
+                        "income": 300000,
+                        "expenses": 0,
+                        "transfers": 0,
+                        "growth": 0,
+                        "estimated": 0,
+                        "estimatedIncome": 300000,
+                        "band": 30000,
+                        "pessimisticMin": 220000
+                    },
+                    {
+                        "month": "2027-05",
+                        "min": 550000,
+                        "minDate": "2027-05-01",
+                        "close": 850000,
+                        "income": 300000,
+                        "expenses": 0,
+                        "transfers": 0,
+                        "growth": 0,
+                        "estimated": 0,
+                        "estimatedIncome": 300000,
+                        "band": 30000,
+                        "pessimisticMin": 520000
+                    }
+                ]
+            }
+        }
     }
 ]

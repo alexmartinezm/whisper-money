@@ -115,8 +115,9 @@ final class FollowingTransferOccurrences
     /**
      * What each transfer out of an account moves of a day's income, in
      * their order: its share, and never more than the others left; with
-     * `$pending`, also what it still had to move. Returned with how much of
-     * the day's estimated income moved on.
+     * `$pending`, also what it still had to move. A transfer moves nothing
+     * outside its months: the income then stays in the account. Returned
+     * with how much of the day's estimated income moved on.
      *
      * @param  list<FollowingTransfer>  $transfers
      * @param  array{lines: int, estimates: int}  $landed
@@ -128,8 +129,13 @@ final class FollowingTransferOccurrences
         $left = $income;
         $occurrences = [];
         $estimated = 0;
+        $month = ForecastCalendar::monthKey($date);
 
         foreach ($transfers as $transfer) {
+            if (! $transfer->movesIn($month)) {
+                continue;
+            }
+
             $part = min($transfer->shareOf($income), $left);
             $amount = $part + ($pending ? max($transfer->pending, 0) : 0);
             $left -= $part;

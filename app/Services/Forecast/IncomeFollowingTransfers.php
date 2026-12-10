@@ -121,31 +121,64 @@ class IncomeFollowingTransfers
     }
 
     /**
-     * The transfers that follow income, as both engines work them out.
+     * The transfers that follow income, as both engines work them out: one
+     * per pair, moving in every month. A pair the user stopped, or moved
+     * to other accounts, for some of the months (see TransferAdjustments)
+     * has one for each run of months it moves in, bounded where the run
+     * does not reach the first or the last month projected; outside them
+     * it moves nothing, and the income stays where it landed.
      *
      * @param  iterable<TransferEstimate>  $transfers
-     * @return list<FollowingTransfer> One per pair.
+     * @return list<FollowingTransfer>
      */
-    public function definitions(iterable $transfers): array
+    public function definitions(iterable $transfers, string $startDate, int $horizonMonths): array
     {
-        $definitions = [];
+        $first = ForecastCalendar::monthKey($startDate);
+        $last = ForecastCalendar::monthKey(ForecastCalendar::monthStart($startDate, $horizonMonths - 1));
+        $runs = [];
 
         foreach ($transfers as $transfer) {
             $following = $transfer->following();
 
-            if ($following !== null) {
-                $definitions[$following->itemId] ??= $following;
+            if ($following === null) {
+                continue;
+            }
+
+            $run = array_key_last($runs[$following->itemId] ?? []);
+
+            if ($run !== null && self::nextMonth($runs[$following->itemId][$run]['until']) === $transfer->month) {
+                $runs[$following->itemId][$run]['until'] = $transfer->month;
+            } else {
+                $runs[$following->itemId][] = ['transfer' => $following, 'from' => $transfer->month, 'until' => $transfer->month];
             }
         }
 
-        return array_values($definitions);
+        $definitions = [];
+
+        foreach ($runs as $ofPair) {
+            foreach ($ofPair as $run) {
+                $definitions[] = FollowingTransfer::fromArray([
+                    ...$run['transfer']->toArray(),
+                    'fromMonth' => $run['from'] === $first ? null : $run['from'],
+                    'untilMonth' => $run['until'] === $last ? null : $run['until'],
+                ]);
+            }
+        }
+
+        return $definitions;
+    }
+
+    private static function nextMonth(string $month): string
+    {
+        return ForecastCalendar::monthKey(ForecastCalendar::monthStart($month.'-01', 1));
     }
 
     /**
      * The transfers with the ones that follow income moved onto the days
      * their account's income lands, each taking its share of it. One that
      * the month's income leaves nothing for, and that moved nothing yet, is
-     * dropped.
+     * dropped, unless the user adjusted it: its row then stays on the page,
+     * where the adjustment can be undone.
      *
      * @param  list<TransferEstimate>  $transfers
      * @param  list<CategoryEstimate>  $estimates  Of every account the forecast includes.
@@ -154,7 +187,7 @@ class IncomeFollowingTransfers
      */
     public function schedule(array $transfers, array $estimates, array $occurrences, string $startDate, int $horizonMonths): array
     {
-        $definitions = $this->definitions($transfers);
+        $definitions = $this->definitions($transfers, $startDate, $horizonMonths);
 
         if ($definitions === []) {
             return $transfers;
@@ -174,7 +207,7 @@ class IncomeFollowingTransfers
         foreach ($transfers as $transfer) {
             $landed = $transfer->following() === null ? $transfer : $transfer->landingOn($landings[$transfer->key()][$transfer->month] ?? []);
 
-            if ($landed->amount > 0 || $landed->moved > 0) {
+            if ($landed->amount > 0 || $landed->moved > 0 || $landed->adjusted) {
                 $scheduled[] = $landed;
             }
         }

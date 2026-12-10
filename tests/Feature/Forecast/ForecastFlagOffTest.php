@@ -24,6 +24,7 @@ use App\Models\ForecastRecurringKind;
 use App\Models\ForecastRecurringView;
 use App\Models\ForecastReviewCompletion;
 use App\Models\ForecastSnapshot;
+use App\Models\ForecastTransferAdjustment;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\Forecast\ForecastAudience;
@@ -120,6 +121,7 @@ function forecastFlagOffWrites(): array
         'versions' => ForecastItemVersion::query()->count(),
         'overrides' => ForecastItemOverride::query()->count(),
         'adjustments' => ForecastEstimateAdjustment::query()->count(),
+        'transfer adjustments' => ForecastTransferAdjustment::query()->count(),
         'settings' => ForecastAccountSetting::query()->count(),
         'exclusions' => ForecastExcludedTransaction::query()->count(),
         'snapshots' => ForecastSnapshot::query()->count(),
@@ -470,6 +472,8 @@ describe('every forecast route', function () {
             'forecast.review.store' => $forecast,
             'forecast.spikes.store' => $forecast,
             'forecast.start-over' => $forecast,
+            'forecast.transfers.destroy' => $forecast,
+            'forecast.transfers.store' => $forecast,
         ]);
     });
 
@@ -554,6 +558,40 @@ describe('every forecast route', function () {
         $send(true);
 
         expect(forecastFlagOffWrites())->not->toBe($before);
+    });
+
+    it('answers 404 and writes nothing for a usual transfer the forecast would learn, stopped or put back, without the flag', function () {
+        // The fork's own routes (sync adaptation, see TransferAdjustments): the body above names no transfer.
+        [$user, $account] = forecastFlagOffOwner(withLine: false);
+        $user->forceFill(['onboarded_at' => now()->subDays(3)])->save();
+        $savings = Account::factory()->create(['user_id' => $user->id, 'type' => AccountType::Savings, 'currency_code' => 'EUR']);
+
+        foreach (['2026-08-20', '2026-09-20', '2026-10-20'] as $date) {
+            Transaction::withoutEvents(function () use ($account, $savings, $date): void {
+                // Without model events nothing fills the space in: name it.
+                forecastCharge($account, $date, -30000, 'TO SAVINGS', attributes: ['space_id' => $account->space_id]);
+                forecastCharge($savings, $date, 30000, 'FROM CHECKING', attributes: ['space_id' => $savings->space_id]);
+            });
+        }
+
+        $body = ['from_account_id' => $account->id, 'to_account_id' => $savings->id, 'month' => '2026-11', 'scope' => 'from_here', 'amount' => 0];
+        $before = forecastFlagOffWrites();
+
+        $this->actingAs($user)->post(route('forecast.transfers.store'), $body)->assertNotFound();
+        $this->actingAs($user)->delete(route('forecast.transfers.destroy'), $body)->assertNotFound();
+
+        expect(forecastFlagOffWrites())->toBe($before)
+            ->and(DB::table('features')->where('name', Forecast::class)->where('value', '!=', 'false')->count())->toBe(0);
+
+        // With the flag the same requests stop the transfer and put it back: the 404s are the flag's.
+        Feature::for($user)->activate(Forecast::class);
+        $this->actingAs($user)->post(route('forecast.transfers.store'), $body)->assertRedirect()->assertSessionHasNoErrors();
+
+        expect(ForecastTransferAdjustment::query()->sole()->user_id)->toBe($user->id);
+
+        $this->actingAs($user)->delete(route('forecast.transfers.destroy'), $body)->assertRedirect()->assertSessionHasNoErrors();
+
+        expect(ForecastTransferAdjustment::query()->count())->toBe(0);
     });
 });
 
