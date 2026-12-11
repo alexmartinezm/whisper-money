@@ -1088,4 +1088,63 @@ describe('ImportTransactionsDrawer with broker imports on', () => {
             ).toBeNull();
         });
     });
+    describe('MyInvestor fund', () => {
+        const ISIN = 'ES0000000009';
+
+        /** The fixture under the name MyInvestor gives the download, which carries the ISIN. */
+        function fundFile(): File {
+            return new File(
+                [fixtureFile('myinvestor-fund.csv')],
+                `Plusvalías y minusvalías fondo ${ISIN}.csv`,
+            );
+        }
+
+        it('takes a file whose name carries an ISIN to its step and writes the daily balances to a new account named after the fund', async () => {
+            renderDrawer([checking]);
+
+            fireEvent.click(
+                await screen.findByText("Upload the file and we'll create it"),
+            );
+            upload('myinvestor-fund.csv', fundFile());
+
+            expect(
+                await screen.findByText(`MyInvestor fund ${ISIN}`),
+            ).not.toBeNull();
+
+            fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+            await screen.findByText(`Fund ${ISIN}`);
+
+            expect(await importPortfolioHistory()).toEqual([
+                [`MyInvestor · ${ISIN}`, 'investment'],
+            ]);
+            await waitFor(() => expect(saveBrokerLink).toHaveBeenCalled());
+            expect(saveBrokerLink).toHaveBeenCalledWith(
+                'new-1',
+                expect.objectContaining({
+                    broker: 'myinvestor_fund',
+                    isin: ISIN,
+                }),
+            );
+            // Only the ISIN leaves the browser, never the rest of the file name.
+            expect(
+                JSON.stringify([post.mock.calls, saveBrokerLink.mock.calls]),
+            ).not.toContain('Plusval');
+            expect(create).not.toHaveBeenCalled();
+            expect(checkDuplicates).not.toHaveBeenCalled();
+        });
+
+        it('says nothing about the currency of an account picked first, since the file has no transactions', async () => {
+            renderDrawer([testAccount({ id: 'usd', currency_code: 'USD' })]);
+
+            fireEvent.click(await screen.findByRole('radio'));
+            fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+            upload('myinvestor-fund.csv', fundFile());
+            await screen.findByText(`MyInvestor fund ${ISIN}`);
+
+            expect(
+                screen.queryByText(/kept in USD and this file is in EUR/),
+            ).toBeNull();
+        });
+    });
 });
