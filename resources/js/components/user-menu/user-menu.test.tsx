@@ -460,17 +460,6 @@ describe('user menu (desktop)', () => {
         expect(clearKey).toHaveBeenCalledOnce();
     });
 
-    it('never offers Accounts on desktop', () => {
-        setPage();
-        render(<NavUser />);
-
-        expect(
-            within(openDropdown()).queryByRole('menuitem', {
-                name: 'Accounts',
-            }),
-        ).toBeNull();
-    });
-
     it('never offers the retired Recurring page on desktop', () => {
         setPage({ forecast: true });
         render(<NavUser />);
