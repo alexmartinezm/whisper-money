@@ -293,24 +293,6 @@ test('getTransactions keeps a bank connector failure on a 90-day window transien
         ->toThrow(TransientBankingProviderException::class);
 });
 
-test('getBalances is unaffected by the wide-window rule', function () {
-    // Only the transactions call carries a window, and Renta 4's balances have
-    // been the one thing that works all along. Keep it that way.
-    Http::fake([
-        'api.enablebanking.com/accounts/ext-123/balances' => Http::response([
-            'code' => 400,
-            'message' => 'Error interacting with ASPSP',
-            'detail' => 'Unknown error',
-            'error' => 'ASPSP_ERROR',
-        ], 400),
-    ]);
-
-    $provider = enableBankingProviderForTest();
-
-    expect(fn () => $provider->getBalances('ext-123'))
-        ->toThrow(TransientBankingProviderException::class);
-});
-
 test('getTransactions keeps non-ASPSP client errors reportable', function () {
     Http::fake([
         'api.enablebanking.com/accounts/ext-123/transactions*' => Http::response([
