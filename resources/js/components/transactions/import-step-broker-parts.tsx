@@ -398,6 +398,29 @@ export function RememberedAccountsBox({
     );
 }
 
+/** The box of last time for a file that goes to one account, while it names it. */
+export function RememberedAccountBox({
+    remembered,
+    account,
+    onChange,
+}: {
+    remembered: BrokerLinkConfig | null;
+    account: Account | undefined;
+    onChange: () => void;
+}) {
+    if (!remembered || !account) {
+        return null;
+    }
+
+    return (
+        <RememberedAccountsBox
+            importedAt={remembered.lastImportedAt}
+            accounts={[{ name: readableAccountName(account) }]}
+            onChange={onChange}
+        />
+    );
+}
+
 /** Something on a broker step worth a second look before importing. */
 export function BrokerWarning({ children }: { children: ReactNode }) {
     return (

@@ -10,7 +10,7 @@ import {
     within,
 } from '@testing-library/react';
 import { toast } from 'sonner';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImportTransactionsDrawer } from './import-transactions-drawer';
 
 const {
@@ -119,6 +119,31 @@ function upload(name: string, file: File = fixtureFile(name)) {
     ) as HTMLInputElement;
 
     fireEvent.change(input, { target: { files: [file] } });
+}
+
+/**
+ * Confirms a file that only brings a portfolio's history and waits for its
+ * one balances request. The accounts it made, as [name, type].
+ */
+async function importPortfolioHistory(): Promise<unknown[][]> {
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    fireEvent.click(
+        await screen.findByRole('button', {
+            name: 'Import portfolio history',
+        }),
+    );
+
+    await waitFor(() =>
+        expect(
+            post.mock.calls.filter(([url]) =>
+                String(url).includes('/balances'),
+            ),
+        ).toHaveLength(1),
+    );
+
+    return post.mock.calls
+        .filter(([url]) => String(url).includes('/settings/accounts'))
+        .map(([, body]) => [body.name, body.type]);
 }
 
 async function reachTradeRepublicStep(accounts: Account[]) {
@@ -850,27 +875,9 @@ describe('ImportTransactionsDrawer with broker imports on', () => {
                 screen.getByText(/1 pension-plan contribution has no ISIN/),
             ).not.toBeNull();
 
-            fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
-            fireEvent.click(
-                await screen.findByRole('button', {
-                    name: 'Import portfolio history',
-                }),
-            );
-
-            await waitFor(() =>
-                expect(
-                    post.mock.calls.filter(([url]) =>
-                        String(url).includes('/balances'),
-                    ),
-                ).toHaveLength(1),
-            );
-            expect(
-                post.mock.calls
-                    .filter(([url]) =>
-                        String(url).includes('/settings/accounts'),
-                    )
-                    .map(([, body]) => [body.name, body.type]),
-            ).toEqual([['MyInvestor · Portfolio', 'investment']]);
+            expect(await importPortfolioHistory()).toEqual([
+                ['MyInvestor · Portfolio', 'investment'],
+            ]);
             expect(create).not.toHaveBeenCalled();
             expect(checkDuplicates).not.toHaveBeenCalled();
         });
@@ -1022,6 +1029,63 @@ describe('ImportTransactionsDrawer with broker imports on', () => {
                     expect.stringContaining('mi-portfolio'),
                 ]),
             );
+        });
+    });
+
+    describe('Criptan', () => {
+        const fetchPrice = vi.fn();
+
+        beforeEach(() => {
+            fetchPrice.mockReset().mockResolvedValue({
+                ok: true,
+                json: async () => ({ amount: 7_000_000_000 }),
+            });
+            vi.stubGlobal('fetch', fetchPrice);
+        });
+
+        afterEach(() => {
+            vi.unstubAllGlobals();
+        });
+
+        it('takes a file dropped with no account picked to its step and writes the daily balances to a new investment account', async () => {
+            renderDrawer([checking]);
+
+            fireEvent.click(
+                await screen.findByText("Upload the file and we'll create it"),
+            );
+            upload('criptan.csv');
+
+            expect(
+                await screen.findByText('This is a Criptan movements export'),
+            ).not.toBeNull();
+
+            fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+            await screen.findByText('Crypto portfolio');
+            expect(screen.getByText(/per BTC, today/)).not.toBeNull();
+
+            expect(await importPortfolioHistory()).toEqual([
+                ['Criptan', 'investment'],
+            ]);
+            expect(fetchPrice).toHaveBeenCalledTimes(1);
+            expect(String(fetchPrice.mock.calls[0][0])).toMatch(
+                /^\/api\/exchange-rate\?from=BTC&to=EUR&amount=100000&date=/,
+            );
+            expect(create).not.toHaveBeenCalled();
+            expect(checkDuplicates).not.toHaveBeenCalled();
+        });
+
+        it('says nothing about the currency of an account picked first, since the file has no transactions', async () => {
+            renderDrawer([testAccount({ id: 'usd', currency_code: 'USD' })]);
+
+            fireEvent.click(await screen.findByRole('radio'));
+            fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+            upload('criptan.csv');
+            await screen.findByText('This is a Criptan movements export');
+
+            expect(
+                screen.queryByText(/kept in USD and this file is in EUR/),
+            ).toBeNull();
         });
     });
 });

@@ -38,7 +38,7 @@ import {
     InvestedAndValueFields,
     Panel,
     PortfolioSummaryTiles,
-    RememberedAccountsBox,
+    RememberedAccountBox,
     ReplacesFromNote,
     SummaryTile,
     useMonthRange,
@@ -83,10 +83,10 @@ export function ImportStepBrokerMyInvestorCash({
 
     return (
         <div className="flex flex-col gap-4">
-            {!showPickers && remembered && cashAccount && (
-                <RememberedAccountsBox
-                    importedAt={remembered.lastImportedAt}
-                    accounts={[{ name: readableAccountName(cashAccount) }]}
+            {!showPickers && (
+                <RememberedAccountBox
+                    remembered={remembered}
+                    account={cashAccount}
                     onChange={change}
                 />
             )}
@@ -197,10 +197,10 @@ export function ImportStepBrokerMyInvestorSecurities({
 
     return (
         <div className="flex flex-col gap-4">
-            {!showPickers && remembered && portfolioAccount && (
-                <RememberedAccountsBox
-                    importedAt={remembered.lastImportedAt}
-                    accounts={[{ name: readableAccountName(portfolioAccount) }]}
+            {!showPickers && (
+                <RememberedAccountBox
+                    remembered={remembered}
+                    account={portfolioAccount}
                     onChange={change}
                 />
             )}

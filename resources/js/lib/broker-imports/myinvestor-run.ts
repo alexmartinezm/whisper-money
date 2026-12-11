@@ -5,6 +5,7 @@ import {
     noTransactions,
     resolveBrokerAccount,
     writeBalanceSeries,
+    writePortfolioSeries,
 } from '@/lib/broker-imports/broker-accounts';
 import {
     type BrokerRunOptions,
@@ -110,22 +111,11 @@ export async function runMyInvestorSecuritiesImport(
         (created) => options.onAccountCreated?.('portfolio', created),
     );
 
-    // The plan never picks an account whose balance is not the app's, such
-    // as one connected to a bank (see portfolioAccountOptions). Should one get
-    // through, nothing is sent and the user hears the balances are missing.
-    const balancesWritten =
-        ownsBalanceUpdates(account) &&
-        (await writeBalanceSeries('myinvestor_securities', [
-            {
-                role: 'portfolio',
-                account,
-                balances: myInvestorPortfolioPayload(
-                    file,
-                    plan.currentValue,
-                    today,
-                ),
-            },
-        ]));
+    const balancesWritten = await writePortfolioSeries(
+        'myinvestor_securities',
+        account,
+        myInvestorPortfolioPayload(file, plan.currentValue, today),
+    );
 
     return {
         outcome: noTransactions(),

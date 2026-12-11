@@ -9,6 +9,7 @@ import {
     type BrokerAccountRole,
     type BrokerImport,
 } from '@/lib/broker-imports/broker-import';
+import { criptanToday } from '@/lib/broker-imports/criptan-import';
 import {
     myInvestorCashChoiceForNewNumber,
     myInvestorInvestedToday,
@@ -34,6 +35,7 @@ const LINK_ROLE: Record<BrokerFileKind, BrokerAccountRole> = {
     trade_republic: 'cash',
     myinvestor_cash: 'cash',
     myinvestor_securities: 'portfolio',
+    criptan: 'portfolio',
 };
 
 function linkOptions(
@@ -53,6 +55,7 @@ function linkedAccountId(broker: BrokerImport): UUID | null {
         case 'myinvestor_cash':
             return chosenAccountId(broker.plan.cash);
         case 'myinvestor_securities':
+        case 'criptan':
             return chosenAccountId(broker.plan.portfolio);
         default:
             return unknownBroker(broker);
@@ -248,6 +251,12 @@ export function withRememberedAccounts(
                 memory: link,
                 plan: { ...broker.plan, portfolio: linked },
             };
+        case 'criptan':
+            return {
+                ...broker,
+                memory: link,
+                plan: { ...broker.plan, portfolio: linked },
+            };
         default:
             return unknownBroker(broker);
     }
@@ -282,6 +291,11 @@ function portfolioToday(
         case 'myinvestor_securities':
             return {
                 invested: myInvestorInvestedToday(broker.file, broker.today),
+                currentValue: broker.plan.currentValue,
+            };
+        case 'criptan':
+            return {
+                invested: criptanToday(broker).investedMinor,
                 currentValue: broker.plan.currentValue,
             };
         default:
