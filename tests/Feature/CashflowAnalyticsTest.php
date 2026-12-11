@@ -828,16 +828,6 @@ test('breakdown requires type parameter', function () {
     $response->assertUnprocessable();
 });
 
-test('cashflow page is accessible', function () {
-    $user = User::factory()->onboarded()->create();
-    $this->actingAs($user);
-
-    $response = $this->get('/cashflow');
-
-    $response->assertOk();
-    $response->assertInertia(fn ($page) => $page->component('cashflow/index'));
-});
-
 test('cashflow page returns categories with type', function () {
     $user = User::factory()->onboarded()->create();
     $this->actingAs($user);
