@@ -15,6 +15,11 @@ use function Pest\Laravel\actingAs;
 beforeEach(function () {
     config(['subscriptions.enabled' => false]);
 
+    // A frozen clock: the history below is built for this day, and a charge more
+    // than a week overdue counts as stopped, so on a later date Netflix would
+    // drop out of the recurring charges panel.
+    $this->travelTo('2026-11-26 12:00:00');
+
     $this->user = User::factory()->onboarded()->create([
         'currency_code' => 'EUR',
         'paywall_seen_at' => now(),
