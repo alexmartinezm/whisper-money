@@ -34,6 +34,7 @@ test('getTransactions wraps EnableBanking ASPSP errors as non-reportable transie
             ->and($e->provider)->toBe('enablebanking')
             ->and($e->statusCode)->toBe(400)
             ->and($e->providerCode)->toBe('ASPSP_ERROR')
+            ->and($e->isBankConnectorFailure())->toBeTrue()
             ->and($e->getPrevious())->toBeInstanceOf(RequestException::class);
 
         return;
@@ -80,6 +81,7 @@ test('getTransactions wraps an upstream 500 as a non-reportable transient error'
         expect($e)->toBeInstanceOf(ShouldntReport::class)
             ->and($e->provider)->toBe('enablebanking')
             ->and($e->statusCode)->toBe(500)
+            ->and($e->isBankConnectorFailure())->toBeFalse()
             ->and($e->getPrevious())->toBeInstanceOf(RequestException::class);
 
         return;
@@ -104,6 +106,7 @@ test('getBalances wraps an upstream 500 as a non-reportable transient error', fu
         expect($e)->toBeInstanceOf(ShouldntReport::class)
             ->and($e->provider)->toBe('enablebanking')
             ->and($e->statusCode)->toBe(500)
+            ->and($e->isBankConnectorFailure())->toBeFalse()
             ->and($e->getPrevious())->toBeInstanceOf(RequestException::class);
 
         return;
@@ -362,6 +365,7 @@ test('getBalances wraps EnableBanking ASPSP errors as non-reportable transient e
             ->and($e->provider)->toBe('enablebanking')
             ->and($e->statusCode)->toBe(400)
             ->and($e->providerCode)->toBe('ASPSP_ERROR')
+            ->and($e->isBankConnectorFailure())->toBeTrue()
             ->and($e->getPrevious())->toBeInstanceOf(RequestException::class);
 
         return;
@@ -810,7 +814,8 @@ test('a provider outage on the connect flow is wrapped as a non-reportable trans
             ->and($e->getPrevious())->toBeInstanceOf($previous)
             ->and($e->provider)->toBe('enablebanking')
             ->and($e->operation)->toBe($operation)
-            ->and($e->statusCode)->toBe($statusCode);
+            ->and($e->statusCode)->toBe($statusCode)
+            ->and($e->isBankConnectorFailure())->toBeFalse();
 
         return;
     }
