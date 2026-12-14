@@ -1,5 +1,6 @@
 <?php
 
+use App\Exceptions\Banking\EnableBankingAppAuthenticationException;
 use App\Http\ApiV1\ErrorRenderer;
 use App\Http\Middleware\ApiV1\AuthenticateApiRequest;
 use App\Http\Middleware\ApiV1\EnsureApiAccess;
@@ -23,6 +24,7 @@ use App\Http\Middleware\TrackLastActiveAt;
 use App\Jobs\SyncBankingConnectionJob;
 use App\Services\AuthEntryPointService;
 use App\Support\QueueWorkerLoop;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -120,6 +122,13 @@ return Application::configure(basePath: dirname(__DIR__))
         // exceptions, and nothing to do about any of them. Only the poll loop is
         // covered — a connection lost inside a job, or in a request, still reports.
         $exceptions->dontReportWhen(fn (Throwable $e): bool => app(QueueWorkerLoop::class)->isLostConnectionWhilePolling($e));
+
+        // Every Enable Banking connection hits it on every cycle while our
+        // credentials are rejected: one event an hour says as much as hundreds.
+        // Keyed by status and endpoint, so one stray refusal does not hide a
+        // different one for the rest of the hour.
+        $exceptions->throttle(fn (EnableBankingAppAuthenticationException $e): Limit => Limit::perHour(1)
+            ->by("enablebanking-app-auth:{$e->statusCode}:{$e->operation}"));
 
         // `/api/v1` always answers JSON, through a single renderer (see
         // ErrorRenderer); validation keeps Laravel's standard 422 body.
