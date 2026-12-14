@@ -2,8 +2,10 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\BankingConnectionActionReason;
 use App\Enums\BankingConnectionStatus;
 use App\Enums\BankingProvider;
+use App\Mail\BankingConnectionActionRequiredEmail;
 use App\Mail\Drip\BankReconnectEmail;
 use App\Mail\Drip\FeedbackEmail;
 use App\Mail\Drip\ImportHelpEmail;
@@ -52,6 +54,8 @@ class SendTestEmails extends Command
             'Onboarding Reminder Email' => new OnboardingReminderEmail($user),
             'Promo Code Email' => new PromoCodeEmail($user),
             'Inactive No Bank Email' => new InactiveNoBankEmail($user),
+            'Banking Connection Action Required Email (expired consent)' => new BankingConnectionActionRequiredEmail($user, $this->sampleBrokenConnection($user, BankingProvider::EnableBanking, BankingConnectionStatus::Expired), BankingConnectionActionReason::ConsentExpired),
+            'Banking Connection Action Required Email (credentials)' => new BankingConnectionActionRequiredEmail($user, $this->sampleBrokenConnection($user, BankingProvider::IndexaCapital, BankingConnectionStatus::Error), BankingConnectionActionReason::AuthFailed),
             'Bank Reconnect Email (one bank)' => new BankReconnectEmail($user, new Collection([
                 $this->sampleBrokenConnection($user, BankingProvider::EnableBanking, BankingConnectionStatus::Expired),
             ])),

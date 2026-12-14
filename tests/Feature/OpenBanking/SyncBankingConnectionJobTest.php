@@ -1,7 +1,9 @@
 <?php
 
 use App\Contracts\BankingProviderInterface;
+use App\Enums\BankingConnectionActionReason;
 use App\Enums\BankingConnectionStatus;
+use App\Enums\BankingConnectionUserAction;
 use App\Enums\BankingSyncLogStatus;
 use App\Enums\BankingSyncTrigger;
 use App\Enums\DripEmailType;
@@ -12,8 +14,7 @@ use App\Exceptions\Banking\TransientBankingProviderException;
 use App\Jobs\SendDailyBankTransactionsSyncedEmailJob;
 use App\Jobs\SyncBankingConnectionJob;
 use App\Jobs\SyncBinanceHistoricalBalancesJob;
-use App\Mail\BankingConnectionAuthFailedEmail;
-use App\Mail\BankingConnectionExpiredEmail;
+use App\Mail\BankingConnectionActionRequiredEmail;
 use App\Mail\BankTransactionsSyncedEmail;
 use App\Models\Account;
 use App\Models\AccountBalance;
@@ -516,7 +517,7 @@ test('a balance call refused with an auth error expires a consent the session no
     expect($connection->status)->toBe(BankingConnectionStatus::Expired)
         ->and($connection->broken_at)->not->toBeNull();
 
-    Mail::assertQueued(BankingConnectionExpiredEmail::class);
+    Mail::assertQueued(BankingConnectionActionRequiredEmail::class);
 })->with([
     'unauthorized' => [401],
     'forbidden' => [403],
@@ -528,7 +529,7 @@ test('a balance call refused with an auth error stays a warning while the sessio
     expect($connection->status)->toBe(BankingConnectionStatus::Active)
         ->and($connection->last_synced_at->isToday())->toBeTrue();
 
-    Mail::assertNotQueued(BankingConnectionExpiredEmail::class);
+    Mail::assertNotQueued(BankingConnectionActionRequiredEmail::class);
 })->with([
     'unauthorized' => [401],
     'forbidden' => [403],
@@ -603,7 +604,7 @@ test('a consent that served nothing for two days of scheduled runs is expired', 
         ->and($connection->broken_at)->not->toBeNull()
         ->and(BankingConnection::query()->awaitingReconnectReminder()->whereKey($connection->id)->exists())->toBeTrue();
 
-    Mail::assertQueued(BankingConnectionExpiredEmail::class);
+    Mail::assertQueued(BankingConnectionActionRequiredEmail::class);
 });
 
 test('an unlinked account does not hide a consent that serves nothing', function () {
@@ -632,7 +633,7 @@ test('a run that served nothing is recorded as such and kept while the streak is
         ->and($log->status)->toBe(BankingSyncLogStatus::Success)
         ->and($log->metadata['served_nothing'])->toBeTrue();
 
-    Mail::assertNotQueued(BankingConnectionExpiredEmail::class);
+    Mail::assertNotQueued(BankingConnectionActionRequiredEmail::class);
 });
 
 test('a quiet account whose balances still work is not expired', function () {
@@ -648,7 +649,7 @@ test('a quiet account whose balances still work is not expired', function () {
     expect($connection->refresh()->status)->toBe(BankingConnectionStatus::Active)
         ->and($log->metadata['served_nothing'])->toBeFalse();
 
-    Mail::assertNotQueued(BankingConnectionExpiredEmail::class);
+    Mail::assertNotQueued(BankingConnectionActionRequiredEmail::class);
 });
 
 test('only an unbroken streak of scheduled runs expires the consent', function (Closure $seed) {
@@ -661,7 +662,7 @@ test('only an unbroken streak of scheduled runs expires the consent', function (
 
     expect($connection->refresh()->status)->toBe(BankingConnectionStatus::Active);
 
-    Mail::assertNotQueued(BankingConnectionExpiredEmail::class);
+    Mail::assertNotQueued(BankingConnectionActionRequiredEmail::class);
 })->with([
     'manual runs do not count' => [fn (BankingConnection $connection) => seedSilentRuns($connection, 7, BankingSyncTrigger::Manual)],
     'a run that got data breaks the streak' => [function (BankingConnection $connection): void {
@@ -1578,7 +1579,7 @@ test('interactive brokers invalid token sends auth failed email', function () {
 
     $connection->refresh();
     expect($connection->status)->toBe(BankingConnectionStatus::Error);
-    Mail::assertQueued(BankingConnectionAuthFailedEmail::class);
+    Mail::assertQueued(BankingConnectionActionRequiredEmail::class, fn (BankingConnectionActionRequiredEmail $mail): bool => $mail->reason === BankingConnectionActionReason::AuthFailed);
 });
 
 test('binance first sync gets current balance immediately and dispatches historical job', function () {
@@ -1903,7 +1904,7 @@ test('kraken permission denied on a scheduled sync is an auth failure that email
     expect($connection->status)->toBe(BankingConnectionStatus::Error)
         ->and($connection->error_message)->toContain('Authentication failed');
 
-    Mail::assertQueued(BankingConnectionAuthFailedEmail::class);
+    Mail::assertQueued(BankingConnectionActionRequiredEmail::class, fn (BankingConnectionActionRequiredEmail $mail): bool => $mail->reason === BankingConnectionActionReason::AuthFailed);
 });
 
 test('sends auth failed email immediately for indexa capital 401 error', function () {
@@ -1947,7 +1948,7 @@ test('sends auth failed email immediately for indexa capital 401 error', functio
     expect($connection->error_message)->toContain('Authentication failed');
     expect($connection->consecutive_sync_failures)->toBe(SyncBankingConnectionJob::MAX_SCHEDULED_RETRIES + 1);
 
-    Mail::assertQueued(BankingConnectionAuthFailedEmail::class);
+    Mail::assertQueued(BankingConnectionActionRequiredEmail::class, fn (BankingConnectionActionRequiredEmail $mail): bool => $mail->reason === BankingConnectionActionReason::AuthFailed);
 });
 
 test('auth error sends email and fails job on any attempt', function () {
@@ -1990,16 +1991,27 @@ test('auth error sends email and fails job on any attempt', function () {
     expect($connection->status)->toBe(BankingConnectionStatus::Error);
     expect($connection->consecutive_sync_failures)->toBe(SyncBankingConnectionJob::MAX_SCHEDULED_RETRIES + 1);
 
-    Mail::assertQueued(BankingConnectionAuthFailedEmail::class);
+    expect($connection->action_required_reason)->toBe(BankingConnectionActionReason::AuthFailed)
+        ->and($connection->requiresUserAction())->toBeTrue()
+        ->and($connection->userAction())->toBe(BankingConnectionUserAction::UpdateCredentials);
+
+    Mail::assertQueued(BankingConnectionActionRequiredEmail::class, function ($mail) use ($connection) {
+        return $mail->hasTo($connection->user->email)
+            && $mail->bankingConnection->id === $connection->id
+            && $mail->reason === BankingConnectionActionReason::AuthFailed;
+    });
 });
 
-test('does not send auth failed email for non-auth errors', function () {
+test('does not email the user when the provider is down', function () {
     Mail::fake();
 
     $user = User::factory()->onboarded()->create();
+    // One retry from the end of its budget, so an outage counted as a failure
+    // would hand the connection to the user.
     $connection = BankingConnection::factory()->indexaCapital()->create([
         'user_id' => $user->id,
         'last_synced_at' => now()->subDay(),
+        'consecutive_sync_failures' => SyncBankingConnectionJob::MAX_SCHEDULED_RETRIES - 1,
     ]);
     $account = Account::factory()->connected()->create([
         'user_id' => $user->id,
@@ -2027,10 +2039,11 @@ test('does not send auth failed email for non-auth errors', function () {
         // Expected
     }
 
-    Mail::assertNotQueued(BankingConnectionAuthFailedEmail::class);
+    expect($connection->refresh()->requiresUserAction())->toBeFalse();
+    Mail::assertNotQueued(BankingConnectionActionRequiredEmail::class);
 });
 
-test('does not send auth failed email for enablebanking connections', function () {
+test('an enablebanking connection whose access is rejected is handed to the user to reconnect', function () {
     Mail::fake();
 
     $user = User::factory()->onboarded()->create();
@@ -2045,10 +2058,12 @@ test('does not send auth failed email for enablebanking connections', function (
         'external_account_id' => 'ext-123',
     ]);
 
-    // For EnableBanking, even if the job throws, it should NOT send the auth failed email
-    // because isApiKeyProvider() returns false for enablebanking.
+    // A 401 reaches the permanent-error branch: the same notices as any other
+    // connection that needs its owner, with a reconnect rather than new credentials.
     $transactionSync = Mockery::mock(TransactionSyncService::class);
-    $transactionSync->shouldReceive('sync')->andThrow(new RuntimeException('Auth error'));
+    $transactionSync->shouldReceive('sync')->andThrow(
+        new RequestException(new Illuminate\Http\Client\Response(new Response(401)))
+    );
 
     $balanceSync = Mockery::mock(BalanceSyncService::class);
 
@@ -2058,14 +2073,21 @@ test('does not send auth failed email for enablebanking connections', function (
     $job->job->shouldReceive('isReleased')->andReturn(false);
     $job->job->shouldReceive('isDeletedOrReleased')->andReturn(false);
     $job->job->shouldReceive('hasFailed')->andReturn(false);
+    $job->job->shouldReceive('fail')->once();
 
     try {
         runSync($job, $transactionSync, $balanceSync);
-    } catch (RuntimeException) {
+    } catch (RequestException) {
         // Expected
     }
 
-    Mail::assertNotQueued(BankingConnectionAuthFailedEmail::class);
+    $connection->refresh();
+
+    expect($connection->status)->toBe(BankingConnectionStatus::Error)
+        ->and($connection->action_required_reason)->toBe(BankingConnectionActionReason::AuthFailed)
+        ->and($connection->userAction())->toBe(BankingConnectionUserAction::Reconnect);
+
+    Mail::assertQueued(BankingConnectionActionRequiredEmail::class, 1);
 });
 
 test('sends auth failed email immediately for binance 403 error', function () {
@@ -2104,9 +2126,15 @@ test('sends auth failed email immediately for binance 403 error', function () {
         // Expected for auth failures after manually failing the job.
     }
 
-    Mail::assertQueued(BankingConnectionAuthFailedEmail::class, function ($mail) use ($user, $connection) {
+    $connection->refresh();
+
+    expect($connection->action_required_reason)->toBe(BankingConnectionActionReason::AuthFailed)
+        ->and($connection->userAction())->toBe(BankingConnectionUserAction::UpdateCredentials);
+
+    Mail::assertQueued(BankingConnectionActionRequiredEmail::class, function ($mail) use ($user, $connection) {
         return $mail->hasTo($user->email)
-            && $mail->bankingConnection->id === $connection->id;
+            && $mail->bankingConnection->id === $connection->id
+            && $mail->reason === BankingConnectionActionReason::AuthFailed;
     });
 });
 

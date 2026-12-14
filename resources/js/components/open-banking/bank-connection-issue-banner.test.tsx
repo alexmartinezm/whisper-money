@@ -47,7 +47,8 @@ function issue(overrides: Partial<BankConnectionIssue>): BankConnectionIssue {
         id: 'conn-1',
         aspsp_name: 'Santander',
         provider: 'enablebanking',
-        reason: 'expired',
+        reason: 'consent_expired',
+        action: 'reconnect',
         reconnect_url: '/open-banking/connections/conn-1/reconnect',
         ...overrides,
     };
@@ -117,7 +118,8 @@ describe('BankConnectionIssueBanner', () => {
             issue({
                 aspsp_name: 'Kraken',
                 provider: 'kraken',
-                reason: 'error',
+                reason: 'auth_failed',
+                action: 'update_credentials',
                 reconnect_url: null,
             }),
         ];
@@ -126,8 +128,11 @@ describe('BankConnectionIssueBanner', () => {
         expect(
             screen.queryByRole('button', { name: 'Reconnect' }),
         ).not.toBeInTheDocument();
+        expect(
+            screen.getByText(/Update its credentials to resume/),
+        ).toBeInTheDocument();
         fireEvent.click(
-            screen.getByRole('button', { name: 'Review connections' }),
+            screen.getByRole('button', { name: 'Update credentials' }),
         );
 
         expect(mocks.leavePage).not.toHaveBeenCalled();
@@ -137,7 +142,7 @@ describe('BankConnectionIssueBanner', () => {
     it('names every bank and points to the connections page when several broke', () => {
         mocks.issues = [
             issue({ id: 'a', aspsp_name: 'BBVA' }),
-            issue({ id: 'b', aspsp_name: 'ING', reason: 'error' }),
+            issue({ id: 'b', aspsp_name: 'ING', reason: 'sync_failing' }),
         ];
 
         render(<BankConnectionIssueBanner />);
@@ -150,6 +155,25 @@ describe('BankConnectionIssueBanner', () => {
         );
 
         expect(mocks.visit).toHaveBeenCalledWith('/settings/connections');
+    });
+
+    it('reads the same for every reason a connection needs the user', () => {
+        for (const reason of [
+            'consent_expired',
+            'auth_failed',
+            'sync_failing',
+        ] as const) {
+            mocks.issues = [issue({ reason })];
+
+            const { unmount } = render(<BankConnectionIssueBanner />);
+            expect(
+                screen.getByText('Your Santander connection stopped syncing.'),
+            ).toBeInTheDocument();
+            expect(
+                screen.getByRole('button', { name: 'Reconnect' }),
+            ).toBeInTheDocument();
+            unmount();
+        }
     });
 
     it('stays dismissed for the day, and comes back when another connection breaks', () => {

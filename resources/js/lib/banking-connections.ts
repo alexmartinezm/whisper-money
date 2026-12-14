@@ -1,4 +1,8 @@
-import type { BankingConnection } from '@/types/banking';
+import type {
+    BankingConnection,
+    BankingConnectionUserAction,
+} from '@/types/banking';
+import { __ } from '@/utils/i18n';
 
 /**
  * Statuses that count as a live connection. Only these block re-adding the same
@@ -141,4 +145,21 @@ export function isBackingOff(connection: BankingConnection): boolean {
     return (
         connection.status === 'active' && connection.is_rate_limited === true
     );
+}
+
+/**
+ * What a connection that needs the user asks of them, in the same words on the
+ * app-wide banner and on the connections page: every reason reads the same,
+ * only the fix (renew the consent, or new API credentials) differs.
+ */
+export function actionRequiredDescription(
+    action: BankingConnectionUserAction | null | undefined,
+): string {
+    return action === 'update_credentials'
+        ? __(
+              'Your balances and transactions are not updating. Update its credentials to resume automatic syncing.',
+          )
+        : __(
+              'Your balances and transactions are not updating. Reconnect to resume automatic syncing.',
+          );
 }
