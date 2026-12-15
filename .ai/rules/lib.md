@@ -1,6 +1,7 @@
 ---
 paths:
   - 'resources/js/lib/{sentry,failed-navigation-toast,unattended-requests,leave-page}.ts'
+  - 'resources/js/app.tsx'
 ---
 
 # Lib

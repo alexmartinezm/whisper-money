@@ -7,7 +7,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Console/Commands/AgentDatabaseCommand.php | .ai/rules/agent-db.md |
 | app/Http/Controllers/Api/V1/**, app/Http/Requests/Api/V1/**, app/Http/Resources/V1/**, app/Services/SavingsGoals/SavingsGoalIncomeWithholding.php, app/Mcp/**, app/Services/TransactionSplitter.php, routes/ai.php | .ai/rules/api.md |
 | app/Services/Banking/*Client.php, app/Services/Banking/{EnableBankingProvider.php,Concerns/TranslatesTransportFailures.php} | .ai/rules/banking.md |
-| resources/js/lib/{broker-imports/**,transaction-import.ts} | .ai/rules/broker-imports.md |
+| resources/js/lib/{broker-imports/**,transaction-import.ts}, resources/js/components/transactions/import-step-broker*.tsx | .ai/rules/broker-imports.md |
 | {app/Http/Controllers/CashflowController.php,resources/js/**/cashflow/**} | .ai/rules/cashflow.md |
 | resources/js/**/*.tsx, resources/css/** | .ai/rules/design-system.md |
 | {app/**/Forecast/**,app/**/*Forecast*.php,tests/**/Forecast/**} | .ai/rules/forecast.md |
@@ -17,7 +17,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | {routes/settings.php,app/Http/Controllers/Settings/AccountController.php,app/Http/Controllers/AccountController.php,resources/js/pages/Accounts/**,resources/js/components/accounts/**,resources/js/lib/readable-account-name.ts} | .ai/rules/js-lib.md |
 | resources/js/** | .ai/rules/js.md |
 | app/{Rules/AssignableLabel.php,Services/Labels/**} | .ai/rules/labels.md |
-| resources/js/lib/{sentry,failed-navigation-toast,unattended-requests,leave-page}.ts | .ai/rules/lib.md |
+| resources/js/lib/{sentry,failed-navigation-toast,unattended-requests,leave-page}.ts, resources/js/app.tsx | .ai/rules/lib.md |
 | app/Http/Middleware/HandleInertiaRequests.php | .ai/rules/middleware.md |
 | resources/js/{providers/menu-item-provider.tsx,components/app-sidebar.tsx,components/mobile-more-tab.tsx} | .ai/rules/providers.md |
 | {routes/web.php,routes/console.php,app/Features/*.php,app/Mcp/Servers/WhisperMoneyServer.php,app/Enums/SystemWidget.php,resources/js/providers/menu-item-provider.tsx} | .ai/rules/recurring-retired.md |
