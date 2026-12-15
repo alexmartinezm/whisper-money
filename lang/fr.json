@@ -3302,6 +3302,8 @@
     "We couldn’t check which transactions match.": "Nous n’avons pas pu vérifier quelles transactions correspondent.",
     "1 transaction without a category": "1 transaction sans catégorie",
     ":count transactions without a category": ":count transactions sans catégorie",
+    "Enter your current password to change your email address.": "Saisissez votre mot de passe actuel pour changer votre adresse e-mail.",
+    "Too many attempts. Try again in :seconds seconds.": "Trop de tentatives. Réessayez dans :seconds secondes.",
     "Current account ··:digits": "Compte rémunéré ··:digits",
     ":price per :asset, today": ":price par :asset, aujourd’hui",
     ":price per :asset, the file's last price (:date)": ":price par :asset, dernier prix du fichier (:date)",

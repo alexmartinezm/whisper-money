@@ -35,7 +35,7 @@ it('creates a read-only token and flashes the secret once', function () {
     $user = User::factory()->create();
 
     actingAs($user)
-        ->post(route('mcp.tokens.store'), ['name' => 'Claude Desktop', 'scope' => 'read'])
+        ->post(route('mcp.tokens.store'), ['password' => 'password', 'name' => 'Claude Desktop', 'scope' => 'read'])
         ->assertRedirect(route('mcp.index'))
         ->assertSessionHas('mcp_token');
 
@@ -50,7 +50,7 @@ it('creates a read & write token carrying the mcp:write ability', function () {
     $user = User::factory()->create();
 
     actingAs($user)
-        ->post(route('mcp.tokens.store'), ['name' => 'Claude Code', 'scope' => 'read_write'])
+        ->post(route('mcp.tokens.store'), ['password' => 'password', 'name' => 'Claude Code', 'scope' => 'read_write'])
         ->assertRedirect(route('mcp.index'))
         ->assertSessionHas('mcp_token');
 
@@ -79,7 +79,7 @@ it('lets a free account create a token (gating happens at request time)', functi
     $user = User::factory()->create();
 
     actingAs($user)
-        ->post(route('mcp.tokens.store'), ['name' => 'Free', 'scope' => 'read'])
+        ->post(route('mcp.tokens.store'), ['password' => 'password', 'name' => 'Free', 'scope' => 'read'])
         ->assertSessionHas('mcp_token');
 
     expect($user->tokens()->count())->toBe(1);
@@ -113,7 +113,7 @@ it('rotates a token, replacing the secret but keeping the scope', function () {
     $token = $user->createToken('X', ['mcp:read'])->accessToken;
 
     actingAs($user)
-        ->post(route('mcp.tokens.rotate', $token->id))
+        ->post(route('mcp.tokens.rotate', $token->id), ['password' => 'password'])
         ->assertSessionHas('mcp_token');
 
     $tokens = $user->tokens()->get();
@@ -141,7 +141,7 @@ it('cannot rotate or revoke an API token from the MCP screen', function (string 
     $token = $user->createToken('API', ['api:read', 'api:write'])->accessToken;
 
     actingAs($user)
-        ->{$method}(route($route, $token->id))
+        ->{$method}(route($route, $token->id), ['password' => 'password'])
         ->assertNotFound();
 
     expect($user->tokens()->sole()->is($token))->toBeTrue();
@@ -159,7 +159,7 @@ it('rotates a legacy id|secret token into a prefixed one', function () {
     ]);
 
     actingAs($user)
-        ->post(route('mcp.tokens.rotate', $legacy->id))
+        ->post(route('mcp.tokens.rotate', $legacy->id), ['password' => 'password'])
         ->assertSessionHas('mcp_token', fn (string $plain): bool => str_starts_with($plain, 'wm_mcp_'));
 
     expect($user->tokens()->sole()->abilities)->toBe(['mcp:read', 'mcp:write']);
@@ -170,7 +170,7 @@ it('refuses to rotate an expired token, so it cannot be revived', function () {
     $token = $user->createToken('Stale', ['mcp:read'], now()->subDay())->accessToken;
 
     actingAs($user)
-        ->post(route('mcp.tokens.rotate', $token->id))
+        ->post(route('mcp.tokens.rotate', $token->id), ['password' => 'password'])
         ->assertSessionHasErrors('token')
         ->assertSessionMissing('mcp_token');
 
