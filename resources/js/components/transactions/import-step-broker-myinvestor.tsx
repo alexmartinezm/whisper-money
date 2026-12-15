@@ -21,6 +21,7 @@ import {
     type MyInvestorSecuritiesImport,
     type MyInvestorSecuritiesPlan,
 } from '@/lib/broker-imports/myinvestor-import';
+import { readableAccountName } from '@/lib/readable-account-name';
 import { formatAccountType, type Account } from '@/types/account';
 import { formatDateMedium } from '@/utils/date';
 import { __ } from '@/utils/i18n';
@@ -85,7 +86,7 @@ export function ImportStepBrokerMyInvestorCash({
             {!showPickers && remembered && cashAccount && (
                 <RememberedAccountsBox
                     importedAt={remembered.lastImportedAt}
-                    accounts={[{ name: cashAccount.name }]}
+                    accounts={[{ name: readableAccountName(cashAccount) }]}
                     onChange={change}
                 />
             )}
@@ -153,7 +154,7 @@ export function ImportStepBrokerMyInvestorCash({
                 <BankConnectedNotice>
                     {__(
                         '“:account” is connected to your bank: its transactions and balance come from the sync, so this file has nothing to import into it.',
-                        { account: cashAccount.name },
+                        { account: readableAccountName(cashAccount) },
                     )}
                 </BankConnectedNotice>
             )}
@@ -199,7 +200,7 @@ export function ImportStepBrokerMyInvestorSecurities({
             {!showPickers && remembered && portfolioAccount && (
                 <RememberedAccountsBox
                     importedAt={remembered.lastImportedAt}
-                    accounts={[{ name: portfolioAccount.name }]}
+                    accounts={[{ name: readableAccountName(portfolioAccount) }]}
                     onChange={change}
                 />
             )}

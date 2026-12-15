@@ -19,6 +19,7 @@ import {
 import { type BrokerImport } from '@/lib/broker-imports/broker-import';
 import { brokerMemoryInUse } from '@/lib/broker-imports/broker-memory';
 import { type BrokerLinkConfig } from '@/lib/broker-imports/types';
+import { readableAccountName } from '@/lib/readable-account-name';
 import { cn } from '@/lib/utils';
 import { formatAccountType, type Account } from '@/types/account';
 import { formatDate, formatDateMedium } from '@/utils/date';
@@ -54,7 +55,7 @@ export function firstDay(rows: { date: string }[]): string | null {
 }
 
 function accountLabel(account: Account): string {
-    return `${account.name} · ${account.bank?.name ?? formatAccountType(account.type)}`;
+    return `${readableAccountName(account)} · ${account.bank?.name ?? formatAccountType(account.type)}`;
 }
 
 export function Panel({

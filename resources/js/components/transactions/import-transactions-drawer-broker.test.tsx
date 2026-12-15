@@ -761,6 +761,40 @@ describe('ImportTransactionsDrawer with broker imports on', () => {
             );
         });
 
+        it('names a current account still encrypted on the device as encrypted, never by its ciphertext', async () => {
+            const ciphertext = 'gB7xQ2v9Lk3e+Zp0Yw==';
+            const encrypted: Account = {
+                ...checking,
+                id: 'mi-encrypted',
+                name: ciphertext,
+                name_iv: 'iv-1',
+                encrypted: true,
+                bank: null,
+                type: 'savings',
+            };
+            loadBrokerLinks.mockResolvedValue([
+                {
+                    accountId: encrypted.id,
+                    config: {
+                        broker: 'myinvestor_cash',
+                        accountNumber: '0000000001',
+                        lastImportedAt: '2026-02-01T10:00:00.000Z',
+                    },
+                },
+            ]);
+
+            await reachMyInvestorStep(
+                'myinvestor-cash.xlsx',
+                'This is a MyInvestor current-account export',
+                'MyInvestor current account',
+                [encrypted],
+            );
+
+            expect(screen.getByText('Last import: Feb 1, 2026')).not.toBeNull();
+            expect(screen.getByText('Encrypted account')).not.toBeNull();
+            expect(document.body.textContent).not.toContain(ciphertext);
+        });
+
         it('has nothing to import into a current account connected to the bank', async () => {
             const connected: Account = {
                 ...checking,
