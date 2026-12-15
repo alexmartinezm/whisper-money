@@ -3329,5 +3329,22 @@
     "If the button does not work, open your connection settings and reconnect :provider from there.": "Si le bouton ne fonctionne pas, ouvrez les paramètres de vos connexions et reconnectez :provider depuis là.",
     ":provider has not accepted our syncs of your connection for over a day, so we cannot bring in new transactions.": ":provider n'accepte plus nos synchronisations de votre connexion depuis plus d'un jour, nous ne pouvons donc pas importer de nouvelles transactions.",
     "Enter your current password to change your email address.": "Saisissez votre mot de passe actuel pour changer votre adresse e-mail.",
-    "Too many attempts. Try again in :seconds seconds.": "Trop de tentatives. Réessayez dans :seconds secondes."
+    "Too many attempts. Try again in :seconds seconds.": "Trop de tentatives. Réessayez dans :seconds secondes.",
+    "My share…": "Ma part…",
+    "My share of this transaction": "Ma part de cette transaction",
+    "How much of it is yours?": "Quelle part est la vôtre ?",
+    "Percentage": "Pourcentage",
+    "Or the amount": "Ou le montant",
+    "Counts for you": "Compte pour vous",
+    "Your share": "Votre part",
+    "Total :amount": "Total :amount",
+    "Doesn't count: :amount": "Ne compte pas : :amount",
+    "Only this transaction changes. The account :account stays at :share.": "Seule cette transaction change. Le compte :account reste à :share.",
+    "Only this transaction changes. Its account stays at :share.": "Seule cette transaction change. Son compte reste à :share.",
+    "Your spending, budgets and reports count only your share; the account's balance doesn't change.": "Vos dépenses, budgets et rapports ne comptent que votre part ; le solde du compte ne change pas.",
+    "Use the account's (:share)": "Utiliser celle du compte (:share)",
+    "Your share could not be saved.": "Votre part n'a pas pu être enregistrée.",
+    "Your share, set on this transaction: :share": "Votre part, modifiée sur cette transaction : :share",
+    "Your share, from the account's: :share": "Votre part, héritée du compte : :share",
+    "Enter a share from 0 to 100.": "Saisissez une part de 0 à 100."
 }
