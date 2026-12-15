@@ -14,13 +14,14 @@ use function Pest\Laravel\actingAs;
  * confirmation, and the list must stay exact: a route that joins or leaves
  * the password throttle, or the current password rule, joins or leaves it.
  *
- * Each change creates its user and answers whether the change happened.
+ * Each change is made by the given user, or by a new one, and answers
+ * whether the change happened.
  *
- * @var array<string, Closure(): array{user: User, method: string, url: string, payload: array<string, string>, happened: Closure(): bool}>
+ * @var array<string, Closure(?User=): array{user: User, method: string, url: string, payload: array<string, string>, happened: Closure(): bool}>
  */
 $passwordConfirmedChanges = [
-    'profile.update' => function (): array {
-        $user = User::factory()->create();
+    'profile.update' => function (?User $user = null): array {
+        $user ??= User::factory()->create();
 
         return [
             'user' => $user,
@@ -30,25 +31,26 @@ $passwordConfirmedChanges = [
             'happened' => fn (): bool => $user->refresh()->email === 'new-login@example.com',
         ];
     },
-    'api-tokens.store' => fn (): array => newTokenChange('api-tokens.store'),
-    'api-tokens.rotate' => fn (): array => rotatedTokenChange('api-tokens.rotate', ['api:read']),
-    'mcp.tokens.store' => fn (): array => newTokenChange('mcp.tokens.store'),
-    'mcp.tokens.rotate' => fn (): array => rotatedTokenChange('mcp.tokens.rotate', ['mcp:read']),
+    'api-tokens.store' => fn (?User $user = null): array => newTokenChange('api-tokens.store', $user),
+    'api-tokens.rotate' => fn (?User $user = null): array => rotatedTokenChange('api-tokens.rotate', ['api:read'], $user),
+    'mcp.tokens.store' => fn (?User $user = null): array => newTokenChange('mcp.tokens.store', $user),
+    'mcp.tokens.rotate' => fn (?User $user = null): array => rotatedTokenChange('mcp.tokens.rotate', ['mcp:read'], $user),
 ];
 
 /**
  * @return array{user: User, method: string, url: string, payload: array<string, string>, happened: Closure(): bool}
  */
-function newTokenChange(string $routeName): array
+function newTokenChange(string $routeName, ?User $user = null): array
 {
-    $user = User::factory()->create();
+    $user ??= User::factory()->create();
+    $tokensBefore = $user->tokens()->count();
 
     return [
         'user' => $user,
         'method' => 'post',
         'url' => route($routeName),
         'payload' => ['name' => 'Script', 'scope' => 'read'],
-        'happened' => fn (): bool => $user->tokens()->exists(),
+        'happened' => fn (): bool => $user->tokens()->count() > $tokensBefore,
     ];
 }
 
@@ -56,9 +58,9 @@ function newTokenChange(string $routeName): array
  * @param  list<string>  $abilities
  * @return array{user: User, method: string, url: string, payload: array<string, string>, happened: Closure(): bool}
  */
-function rotatedTokenChange(string $routeName, array $abilities): array
+function rotatedTokenChange(string $routeName, array $abilities, ?User $user = null): array
 {
-    $user = User::factory()->create();
+    $user ??= User::factory()->create();
     $token = $user->createToken('Script', $abilities)->accessToken;
 
     return [
@@ -96,6 +98,21 @@ function routesValidatingTheCurrentPassword(): array
         ->sort()
         ->values()
         ->all();
+}
+
+/**
+ * Makes six wrong password attempts at the change, all the password
+ * throttle allows in a minute.
+ *
+ * @param  array{user: User, method: string, url: string, payload: array<string, string>, happened: Closure(): bool}  $change
+ */
+function spendPasswordAttempts(array $change): void
+{
+    foreach (range(1, 6) as $attempt) {
+        actingAs($change['user'])
+            ->{$change['method']}($change['url'], [...$change['payload'], 'password' => 'wrong-password'])
+            ->assertSessionHasErrors('password');
+    }
 }
 
 dataset('password confirmed changes', array_map(fn (Closure $change): array => [$change], $passwordConfirmedChanges));
@@ -146,4 +163,33 @@ it('saves the profile with the same e-mail without the password', function () {
         ->assertSessionHasNoErrors();
 
     expect($user->refresh()->name)->toBe('Renamed');
+});
+
+it('counts a user\'s password attempts on every listed route in one bucket', function () use ($passwordConfirmedChanges) {
+    // Frozen so the lockout reads 60 seconds on a slow runner too.
+    $this->freezeTime();
+    $spent = $passwordConfirmedChanges['profile.update']();
+    spendPasswordAttempts($spent);
+
+    foreach (array_slice($passwordConfirmedChanges, 1) as $makeChange) {
+        $change = $makeChange($spent['user']);
+
+        actingAs($change['user'])
+            ->{$change['method']}($change['url'], [...$change['payload'], 'password' => 'password'])
+            ->assertSessionHasErrors(['password' => 'Too many attempts. Try again in 60 seconds.']);
+
+        expect(($change['happened'])())->toBeFalse();
+    }
+});
+
+it('keeps each user\'s password attempts in their own bucket', function () use ($passwordConfirmedChanges) {
+    $this->freezeTime();
+    spendPasswordAttempts($passwordConfirmedChanges['api-tokens.store']());
+    $otherUsersChange = $passwordConfirmedChanges['api-tokens.store']();
+
+    actingAs($otherUsersChange['user'])
+        ->post($otherUsersChange['url'], [...$otherUsersChange['payload'], 'password' => 'password'])
+        ->assertSessionHasNoErrors();
+
+    expect(($otherUsersChange['happened'])())->toBeTrue();
 });
