@@ -11,6 +11,8 @@ use App\Models\BudgetTransaction;
 use App\Models\Transaction;
 use App\Services\Budgets\BudgetAssignmentLookups;
 use App\Services\Budgets\SplitBudgetRows;
+use Closure;
+use Illuminate\Contracts\Database\Query\Builder as BuilderContract;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Collection as SupportCollection;
@@ -270,13 +272,41 @@ class BudgetTransactionService
      * recomputes them. Recomputed rather than rescaled in SQL, so every
      * snapshot is what its budget would write today.
      *
-     * @return int the number of transactions queued for a fresh assignment
+     * @return int see {@see self::reweighSnapshots()}
      */
     public function reweighAccountSnapshots(Account $account): int
     {
+        return $this->reweighSnapshots(fn ($query) => $query->where('transactions.account_id', $account->id));
+    }
+
+    /**
+     * Rewrite the budget snapshots of the given transactions after their own
+     * share changed, or was reset to inherit their account's.
+     *
+     * @param  array<int, string>  $transactionIds
+     * @return int see {@see self::reweighSnapshots()}
+     */
+    public function reweighTransactionSnapshots(array $transactionIds): int
+    {
+        if ($transactionIds === []) {
+            return 0;
+        }
+
+        return $this->reweighSnapshots(fn ($query) => $query->whereIn('transactions.id', $transactionIds));
+    }
+
+    /**
+     * Recompute the budget snapshots of the transactions $scope narrows to
+     * after the owner's share of them changed.
+     *
+     * @param  Closure(BuilderContract): mixed  $scope  narrows the transactions
+     * @return int the number of transactions queued for a fresh assignment
+     */
+    private function reweighSnapshots(Closure $scope): int
+    {
         $transactionIds = BudgetTransaction::query()
             ->join('transactions', 'transactions.id', '=', 'budget_transactions.transaction_id')
-            ->where('transactions.account_id', $account->id)
+            ->where($scope)
             ->distinct()
             ->pluck('transactions.id')
             ->all();
@@ -292,7 +322,7 @@ class BudgetTransactionService
         BudgetPeriod::query()
             ->whereHas(
                 'budgetTransactions.transaction',
-                fn (Builder $query) => $query->where('account_id', $account->id),
+                fn (Builder $query) => $query->where($scope),
             )
             ->update(['close_to_limit_notified' => false, 'over_limit_notified' => false]);
 
@@ -753,15 +783,16 @@ class BudgetTransactionService
     }
 
     /**
-     * The owner's slice of an amount on the transaction's account. A budget is
-     * one person's plan, so a jointly held account only contributes the share
-     * that person owns. Loaded with trashed accounts so a deleted one still
-     * weighs its transactions instead of dropping them to face value.
+     * The owner's slice of an amount the transaction holds: its own share when
+     * it has one, else its account's. A budget is one person's plan, so a
+     * jointly held transaction only contributes the share that person owns.
+     * Loaded with trashed accounts so a deleted one still weighs its
+     * transactions instead of dropping them to face value.
      */
     private function ownedAmount(Transaction $transaction, int $amount): int
     {
         $transaction->loadMissing(['account' => fn ($query) => $query->withTrashed()]);
 
-        return Account::shareOf($amount, $transaction->account?->ownership_percentage);
+        return $transaction->ownerShareOf($amount);
     }
 }

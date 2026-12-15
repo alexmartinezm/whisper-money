@@ -7,6 +7,7 @@ use App\Models\Category;
 use App\Models\Label;
 use App\Models\Transaction;
 use App\Services\Concerns\ConvertsTransactionCurrency;
+use App\Support\OwnershipShare;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
@@ -20,11 +21,12 @@ use stdClass;
  * category, currency, for uncategorized rows the sign and, when the caller
  * asks for them, the tracked labels the row carries. The totals must still
  * match the row-by-row path to the cent, and two steps round per row: the
- * currency conversion and the owner's share of a partly owned account. A row
- * that needs either keeps its own date and amount in the group key, so
- * identical rows collapse into one group whose single conversion is multiplied
- * by the count. Every other row is in the user's currency at full ownership,
- * where the sum is exact.
+ * currency conversion and the owner's share of the row (its own share, else
+ * its account's, {@see Transaction::EFFECTIVE_SHARE_SQL}). A row that needs
+ * either keeps its own date, amount and share in the group key, so identical
+ * rows collapse into one group whose single conversion is multiplied by the
+ * count. Every other row is in the user's currency at full ownership, where
+ * the sum is exact.
  */
 class CashflowAggregateQuery
 {
@@ -217,7 +219,9 @@ class CashflowAggregateQuery
             $group->row_date,
         );
 
-        return $account?->shareOfAmount($converted) ?? $converted;
+        // The account's share as the row-by-row path reads it, so a trashed
+        // account (missing here) counts in full in both.
+        return OwnershipShare::of($converted, OwnershipShare::effective($group->row_share, $account?->ownership_percentage));
     }
 
     /**
@@ -229,11 +233,12 @@ class CashflowAggregateQuery
     private function groupedRows(Builder $transactions, string $userCurrency, array $trackedLabelIds, ?array $bucket): Collection
     {
         // Mirrors convertTransactionAmount(): a row is exact as a sum only when
-        // it is already in the user's currency and its account is fully owned.
+        // it is already in the user's currency and the user owns all of it:
+        // neither its own share nor, without one, its account's is below 100.
         // Compared as binary so MySQL's collation cannot call two codes equal
         // that PHP would not. A trashed account reads as missing in PHP, which
         // can only turn a row here into an exact one, never the other way round.
-        $needsOwnRow = 'coalesce(accounts.ownership_percentage, 100) < 100'
+        $needsOwnRow = Transaction::EFFECTIVE_SHARE_SQL.' < 100'
             ." or cast(lower(coalesce(nullif(transactions.currency_code, ''), nullif(accounts.currency_code, ''), '')) as binary)"
             .' <> cast(lower(?) as binary)';
 
@@ -251,10 +256,11 @@ class CashflowAggregateQuery
             ->selectRaw('case when transactions.category_id is null then sign(transactions.amount) else 0 end as amount_sign')
             ->selectRaw("case when {$needsOwnRow} then transactions.transaction_date end as row_date", [$userCurrency])
             ->selectRaw("case when {$needsOwnRow} then transactions.amount end as row_amount", [$userCurrency])
+            ->selectRaw("case when {$needsOwnRow} then transactions.ownership_percentage end as row_share", [$userCurrency])
             ->selectRaw('sum(transactions.amount) as amount_sum')
             ->selectRaw('count(*) as row_count')
             ->selectRaw('min('.self::FIRST_SEEN_SQL.') as first_seen')
-            ->groupBy('transactions.account_id', 'transactions.category_id', 'currency_bytes', 'amount_sign', 'row_date', 'row_amount')
+            ->groupBy('transactions.account_id', 'transactions.category_id', 'currency_bytes', 'amount_sign', 'row_date', 'row_amount', 'row_share')
             ->orderBy('first_seen')
             ->toBase()
             ->get()

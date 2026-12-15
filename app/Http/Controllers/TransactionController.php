@@ -19,6 +19,7 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Services\Ai\CategoryOverrideHandler;
 use App\Services\Banking\BalanceSyncService;
+use App\Services\BudgetTransactionService;
 use App\Services\Forecast\RecurringChargesPresenter;
 use App\Services\ManualBalanceAdjuster;
 use App\Services\TransactionDayTotals;
@@ -393,7 +394,7 @@ class TransactionController extends Controller
         ]);
     }
 
-    public function bulkUpdate(BulkUpdateTransactionsRequest $request): JsonResponse
+    public function bulkUpdate(BulkUpdateTransactionsRequest $request, BudgetTransactionService $budgetTransactions): JsonResponse
     {
         $user = $request->user();
         $transactionIds = $request->input('transaction_ids');
@@ -413,6 +414,7 @@ class TransactionController extends Controller
             $request,
             $updateData,
             $labelChange,
+            $budgetTransactions,
         ): array {
             $lockedTransactions = $this->lockBulkTargets($request);
 
@@ -435,6 +437,12 @@ class TransactionController extends Controller
             if ($generalData !== []) {
                 $candidates = $this->rowsNeedingUpdate($lockedTransactions, $generalData);
                 $changedIds = $changedIds->merge($this->massUpdate($candidates, $generalData));
+            }
+
+            // The mass update skips Transaction's `updated` hook, which re-weighs
+            // the budget snapshots of a transaction whose share changed.
+            if (array_key_exists('ownership_percentage', $generalData)) {
+                $budgetTransactions->reweighTransactionSnapshots($lockedTransactions->modelKeys());
             }
 
             if ($labelChange !== null) {
