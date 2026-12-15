@@ -609,6 +609,36 @@ describe('ConnectionsPage', () => {
         ).not.toBeInTheDocument();
     });
 
+    it('keeps the wrong-login hint on a connection that already needs its owner', () => {
+        setTranslations({ 'Wrong login.': 'Usuario equivocado.' });
+
+        render(
+            <ConnectionsPage
+                connections={[
+                    makeConnection({
+                        ...needsReconnect('sync_failing'),
+                        error_message: 'Wrong login.',
+                        failed_on_wrong_login: true,
+                    }),
+                ]}
+            />,
+        );
+
+        setTranslations({});
+
+        expect(
+            screen.getByText('This connection stopped syncing.'),
+        ).toBeInTheDocument();
+        expect(screen.getByText('Usuario equivocado.')).toBeInTheDocument();
+        expect(screen.getAllByRole('alert')).toHaveLength(1);
+        expect(
+            screen.getByRole('button', { name: /reconnect/i }),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('menuitem', { name: /retry/i }),
+        ).not.toBeInTheDocument();
+    });
+
     it('keeps the beta explanation out of a healthy connection', () => {
         render(
             <ConnectionsPage

@@ -109,12 +109,16 @@ function ReconnectButton({
  * The one notice for a connection that stopped syncing until the user acts.
  * Every reason reads the same: what the user is asked to do depends only on
  * the provider (renew the consent at the bank, or paste new credentials).
+ * A reconnect just made with the wrong login is the exception: most reconnects
+ * happen here, and the user has to know to sign in with the other login.
  */
 function ActionRequiredNotice({
     connection,
+    failedOnWrongLogin,
     children,
 }: {
     connection: BankingConnection;
+    failedOnWrongLogin: boolean;
     children: ReactNode;
 }) {
     return (
@@ -124,6 +128,9 @@ function ActionRequiredNotice({
                 {__('This connection stopped syncing.')}
             </AlertTitle>
             <AlertDescription>
+                {failedOnWrongLogin && (
+                    <p>{__(connection.error_message ?? '')}</p>
+                )}
                 <p>{actionRequiredDescription(connection.required_action)}</p>
                 <div className="mt-1 flex flex-wrap items-center gap-3">
                     {children}
@@ -640,6 +647,9 @@ export default function ConnectionsPage({ connections }: Props) {
                                         {needsUser(connection) && (
                                             <ActionRequiredNotice
                                                 connection={connection}
+                                                failedOnWrongLogin={failedOnWrongLogin(
+                                                    connection,
+                                                )}
                                             >
                                                 {canUpdateCredentials(
                                                     connection,
