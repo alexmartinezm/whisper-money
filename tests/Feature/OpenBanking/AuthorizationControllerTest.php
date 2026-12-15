@@ -1,6 +1,7 @@
 <?php
 
 use App\Contracts\BankingProviderInterface;
+use App\Enums\BankingConnectionActionReason;
 use App\Enums\BankingConnectionStatus;
 use App\Enums\BankingProvider;
 use App\Enums\BankingSyncTrigger;
@@ -13,6 +14,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Mockery\MockInterface;
 
@@ -2030,6 +2032,121 @@ test('a wrong-login reconnect tells the connections page in any language', funct
 
     $this->get(route('settings.connections.index'))
         ->assertInertia(fn ($page) => $page->where('connections', fn ($connections) => collect($connections)->firstWhere('id', $connection->id)['failed_on_wrong_login'] === true));
+});
+
+// A reconnect and the action-required state. A failed reconnect does not go
+// through RequireUserAction: the user is looking at the error already.
+
+test('a wrong-login reconnect keeps a connection that needs its owner flagged, without mailing them', function (BankingConnectionActionReason $reason) {
+    Mail::fake();
+    Queue::fake();
+
+    $user = User::factory()->onboarded()->create();
+    $connection = BankingConnection::factory()->requiringUserAction($reason)->create([
+        'user_id' => $user->id,
+        'aspsp_name' => 'Joint Bank',
+        'aspsp_country' => 'ES',
+        'status' => BankingConnectionStatus::Pending,
+    ]);
+    Account::factory()->create([
+        'currency_code' => 'EUR',
+        'user_id' => $user->id,
+        'banking_connection_id' => $connection->id,
+        'iban' => 'ES0000000000000000000001',
+    ]);
+    connectionWithAccount($user, 'ES0000000000000000000002', ['session_id' => 'revoked-session']);
+
+    mockSharedSession([['uid' => 'new-uid-2', 'iban' => 'ES0000000000000000000002']]);
+
+    $this->actingAs($user)->get('/open-banking/callback?code=test-code')
+        ->assertSessionHas('error', fn (string $message): bool => str_contains($message, 'does not cover the accounts'));
+
+    $connection->refresh();
+    expect($connection->status)->toBe(BankingConnectionStatus::Error)
+        ->and($connection->failedOnWrongLogin())->toBeTrue()
+        ->and($connection->action_required_reason)->toBe($reason)
+        ->and($connection->requiresUserAction())->toBeTrue();
+
+    Mail::assertNothingOutgoing();
+})->with([
+    BankingConnectionActionReason::AuthFailed,
+    BankingConnectionActionReason::SyncKeepsFailing,
+    BankingConnectionActionReason::BankKeepsRejecting,
+]);
+
+test('a reconnect the bank fails keeps a connection that needs its owner flagged, without mailing them', function (BankingConnectionActionReason $reason) {
+    Mail::fake();
+
+    $user = User::factory()->onboarded()->create();
+    $connection = BankingConnection::factory()->requiringUserAction($reason)->create([
+        'user_id' => $user->id,
+        'status' => BankingConnectionStatus::Pending,
+        'state_token' => 'state-token-flagged-reconnect-failure',
+    ]);
+    Account::factory()->create([
+        'currency_code' => 'EUR',
+        'user_id' => $user->id,
+        'banking_connection_id' => $connection->id,
+    ]);
+
+    $this->actingAs($user)->get('/open-banking/callback?error=server_error&state=state-token-flagged-reconnect-failure')
+        ->assertSessionHas('error', 'We could not complete the connection with your bank. Please try again later.');
+
+    $connection->refresh();
+    expect($connection->status)->toBe(BankingConnectionStatus::Error)
+        ->and($connection->action_required_reason)->toBe($reason)
+        ->and($connection->requiresUserAction())->toBeTrue();
+
+    Mail::assertNothingOutgoing();
+})->with([
+    BankingConnectionActionReason::AuthFailed,
+    BankingConnectionActionReason::SyncKeepsFailing,
+    BankingConnectionActionReason::BankKeepsRejecting,
+]);
+
+test('a reconnect that goes through clears what the connection and a repointed sibling needed from their owner', function () {
+    Queue::fake();
+
+    $user = User::factory()->onboarded()->create();
+    $connection = BankingConnection::factory()->requiringUserAction()->create([
+        'user_id' => $user->id,
+        'aspsp_name' => 'Joint Bank',
+        'aspsp_country' => 'ES',
+        'status' => BankingConnectionStatus::Pending,
+    ]);
+    Account::factory()->create([
+        'currency_code' => 'EUR',
+        'user_id' => $user->id,
+        'banking_connection_id' => $connection->id,
+        'iban' => 'ES0000000000000000000001',
+    ]);
+    $sibling = BankingConnection::factory()->requiringUserAction(BankingConnectionActionReason::ConsentExpired)->create([
+        'user_id' => $user->id,
+        'aspsp_name' => 'Joint Bank',
+        'aspsp_country' => 'ES',
+        'session_id' => 'revoked-session',
+        'valid_until' => now()->subDay(),
+    ]);
+    Account::factory()->create([
+        'currency_code' => 'EUR',
+        'user_id' => $user->id,
+        'banking_connection_id' => $sibling->id,
+        'iban' => 'ES0000000000000000000002',
+    ]);
+
+    mockSharedSession([
+        ['uid' => 'new-uid-1', 'iban' => 'ES0000000000000000000001'],
+        ['uid' => 'new-uid-2', 'iban' => 'ES0000000000000000000002'],
+    ]);
+
+    $this->actingAs($user)->get('/open-banking/callback?code=test-code')
+        ->assertSessionHas('success');
+
+    foreach ([$connection->refresh(), $sibling->refresh()] as $reconnected) {
+        expect($reconnected->status)->toBe(BankingConnectionStatus::Active)
+            ->and($reconnected->action_required_reason)->toBeNull()
+            ->and($reconnected->requiresUserAction())->toBeFalse();
+    }
 });
 
 test('a reconnect does not pair an account with a session account holding another iban', function () {
