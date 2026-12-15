@@ -4,6 +4,7 @@ use App\Http\Requests\Settings\Concerns\ConfirmsCurrentPassword;
 use App\Models\User;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Routing\Route as RegisteredRoute;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Route;
 
 use function Pest\Laravel\actingAs;
@@ -102,7 +103,8 @@ function routesValidatingTheCurrentPassword(): array
 
 /**
  * Makes six wrong password attempts at the change, all the password
- * throttle allows in a minute.
+ * throttle allows in a minute, and checks that each one reached the
+ * current password rule instead of being turned away by the throttle.
  *
  * @param  array{user: User, method: string, url: string, payload: array<string, string>, happened: Closure(): bool}  $change
  */
@@ -111,7 +113,7 @@ function spendPasswordAttempts(array $change): void
     foreach (range(1, 6) as $attempt) {
         actingAs($change['user'])
             ->{$change['method']}($change['url'], [...$change['payload'], 'password' => 'wrong-password'])
-            ->assertSessionHasErrors('password');
+            ->assertSessionHasErrors(['password' => 'The password is incorrect.']);
     }
 }
 
@@ -171,7 +173,7 @@ it('counts a user\'s password attempts on every listed route in one bucket', fun
     $spent = $passwordConfirmedChanges['profile.update']();
     spendPasswordAttempts($spent);
 
-    foreach (array_slice($passwordConfirmedChanges, 1) as $makeChange) {
+    foreach (Arr::except($passwordConfirmedChanges, 'profile.update') as $makeChange) {
         $change = $makeChange($spent['user']);
 
         actingAs($change['user'])
