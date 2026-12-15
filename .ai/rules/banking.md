@@ -2,6 +2,7 @@
 paths:
   - 'app/Services/Banking/*Client.php'
   - 'app/Services/Banking/{EnableBankingProvider.php,Concerns/TranslatesTransportFailures.php}'
+  - app/Services/Banking/EnableBankingProvider.php
 ---
 
 # Banking
@@ -19,3 +20,6 @@ Two traps:
 
 ## EnableBanking's connect flow goes through TranslatesTransportFailures, tagged with its operation
 `EnableBankingProvider::getInstitutions()` and `startAuthorization()` (the bank picker and the authorization) wrap their request in `translateTransportFailures(..., operation: 'institutions' | 'authorization')`, so a timeout or a 5xx reaches the controllers as a `TransientBankingProviderException` they answer with a 503 and "try again in a moment". The `operation` argument exists in the trait for this. Upstream carries its own private copy, `translateOutage()`, in the same class: when a sync brings it, keep the trait and port upstream's change onto it; never add `translateOutage()` back.
+
+## An unclassified Enable Banking 401/403 is the app's failure, tagged with the trait's operation names
+The shared client throws `EnableBankingAppAuthenticationException` for a 401/403 that Enable Banking does not classify as the user's. The sync job never flags the connection or mails the user for it, and `bootstrap/app.php` throttles its report to one an hour per status and operation. In the fork the connect flow's two operations carry the tags `TranslatesTransportFailures` already uses (`institutions`, `authorization`) instead of upstream's raw endpoint names: keep them when a sync touches this class, so one failure of the connect flow is filed under one name.

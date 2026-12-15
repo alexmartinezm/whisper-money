@@ -1,0 +1,9 @@
+---
+paths:
+  - '{config/banking.php,app/Support/BankLogo.php}'
+---
+
+# Support
+
+## Bank logos: every writer goes through BankLogo, and logo_hosts stays upstream's list
+A logo URL that comes from a provider, a connection or a request is stored only through `App\Support\BankLogo`, which accepts a file under `/images/banks/logos/`, an upload on this app's public disk (`banks/logos/`, following `APP_URL`) or an https URL on a host of `banking.logo_hosts`. `banks:check-logos` clears a stored logo outside that list without requesting it. A new place that writes `banks.logo` goes through it too. `config/banking.php` is the fork's file (`beta_banks`): a sync adds keys to it and never replaces it. `logo_hosts` stays as upstream writes it, upstream's own domain included, because the logos of the API-key providers are constants served from there.
