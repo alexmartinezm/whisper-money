@@ -3301,5 +3301,7 @@
     "AI not enabled. You can turn it on anytime in Settings > Plan and billing.": "IA non activée. Vous pouvez l'activer à tout moment dans Configuration > Forfait et facturation.",
     "We couldn’t check which transactions match.": "Nous n’avons pas pu vérifier quelles transactions correspondent.",
     "1 transaction without a category": "1 transaction sans catégorie",
-    ":count transactions without a category": ":count transactions sans catégorie"
+    ":count transactions without a category": ":count transactions sans catégorie",
+    "Enter your current password to change your email address.": "Saisissez votre mot de passe actuel pour changer votre adresse e-mail.",
+    "Too many attempts. Try again in :seconds seconds.": "Trop de tentatives. Réessayez dans :seconds secondes."
 }
