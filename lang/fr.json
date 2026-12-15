@@ -3327,5 +3327,7 @@
     "Action required: reconnect :provider": "Action requise : reconnectez :provider",
     "Reconnect Account": "Reconnecter le compte",
     "If the button does not work, open your connection settings and reconnect :provider from there.": "Si le bouton ne fonctionne pas, ouvrez les paramètres de vos connexions et reconnectez :provider depuis là.",
-    ":provider has not accepted our syncs of your connection for over a day, so we cannot bring in new transactions.": ":provider n'accepte plus nos synchronisations de votre connexion depuis plus d'un jour, nous ne pouvons donc pas importer de nouvelles transactions."
+    ":provider has not accepted our syncs of your connection for over a day, so we cannot bring in new transactions.": ":provider n'accepte plus nos synchronisations de votre connexion depuis plus d'un jour, nous ne pouvons donc pas importer de nouvelles transactions.",
+    "Enter your current password to change your email address.": "Saisissez votre mot de passe actuel pour changer votre adresse e-mail.",
+    "Too many attempts. Try again in :seconds seconds.": "Trop de tentatives. Réessayez dans :seconds secondes."
 }

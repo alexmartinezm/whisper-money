@@ -4253,5 +4253,7 @@
     "Update credentials": "Actualizar credenciales",
     "The last sync did not go through. We will retry automatically.": "La última sincronización no se completó. Lo volveremos a intentar automáticamente.",
     "We no longer have access to your :provider account, so we cannot sync new transactions.": "Ya no tenemos acceso a tu cuenta de :provider, así que no podemos sincronizar nuevos movimientos.",
-    ":provider has not accepted our syncs of your connection for over a day, so we cannot bring in new transactions.": ":provider lleva más de un día sin aceptar nuestras sincronizaciones de tu conexión, así que no podemos traer transacciones nuevas."
+    ":provider has not accepted our syncs of your connection for over a day, so we cannot bring in new transactions.": ":provider lleva más de un día sin aceptar nuestras sincronizaciones de tu conexión, así que no podemos traer transacciones nuevas.",
+    "Enter your current password to change your email address.": "Introduce tu contraseña actual para cambiar tu dirección de correo electrónico.",
+    "Too many attempts. Try again in :seconds seconds.": "Demasiados intentos. Inténtalo de nuevo en :seconds segundos."
 }
