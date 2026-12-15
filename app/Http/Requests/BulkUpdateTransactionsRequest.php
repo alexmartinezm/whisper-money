@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Enums\CashflowBlock;
 use App\Enums\CategoryType;
+use App\Http\Requests\Concerns\ValidatesTransactionShare;
 use App\Http\Requests\Concerns\ValidatesUserOwnedResources;
 use App\Models\LabelTransaction;
 use App\Models\Transaction;
@@ -15,7 +16,7 @@ use Illuminate\Validation\Rule;
 
 class BulkUpdateTransactionsRequest extends FormRequest
 {
-    use ValidatesUserOwnedResources;
+    use ValidatesTransactionShare, ValidatesUserOwnedResources;
 
     /**
      * The fields that change the rows.
@@ -62,6 +63,7 @@ class BulkUpdateTransactionsRequest extends FormRequest
             'label_ids' => ['nullable', 'array'],
             'label_ids.*' => ['bail', 'required', 'string', 'uuid', $this->userOwned('labels'), new AssignableLabel($this->labelsOnEverySelectedRow(...))],
             'remove_all_labels' => ['sometimes', 'accepted', 'prohibits:label_ids'],
+            ...$this->transactionShareRules(),
         ];
     }
 

@@ -58,7 +58,7 @@ class TransactionController extends Controller
             ->cursorPaginate($perPage, cursor: $request->listCursor())
             ->withQueryString();
 
-        $transactions->getCollection()->each->append(['ai_categorized']);
+        $transactions->getCollection()->each->append(['ai_categorized', 'effective_ownership_percentage']);
 
         Transaction::loadSplitSiblings($transactions->getCollection());
 
@@ -487,6 +487,10 @@ class TransactionController extends Controller
             if ($request->has($field)) {
                 $updateData[$field] = $request->input($field);
             }
+        }
+
+        if ($request->setsTransactionShare()) {
+            $updateData['ownership_percentage'] = $request->validated('ownership_percentage');
         }
 
         return $updateData;

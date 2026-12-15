@@ -62,6 +62,8 @@ export interface Features {
     fullImportSettings: boolean;
     /** Shows the custom dashboards UI (selector, grid, widget sizes). */
     customDashboards: boolean;
+    /** "My share" per transaction: overriding the account's share for one row. */
+    transactionShare: boolean;
     /** The cash-flow forecast and the reorganised user menu that ships with it. */
     forecast: boolean;
     /**

@@ -80,6 +80,7 @@ class Transaction extends Model
         'original_description',
         'transaction_date',
         'amount',
+        'ownership_percentage',
         'currency_code',
         'notes',
         'notes_iv',
@@ -116,6 +117,7 @@ class Transaction extends Model
             'transaction_date' => 'date:Y-m-d',
             'source_date' => 'date:Y-m-d',
             'amount' => 'integer',
+            'ownership_percentage' => 'float',
             'source' => TransactionSource::class,
             'category_source' => CategorySource::class,
             'ai_confidence' => 'float',
@@ -500,6 +502,18 @@ class Transaction extends Model
             ->where(fn (Builder $query): Builder => $query
                 ->whereNull('category_source')
                 ->orWhere('category_source', '!=', CategorySource::Manual->value));
+    }
+
+    /**
+     * The user's share of this transaction, in percent: its own override when
+     * set, otherwise the share of its account, otherwise all of it. Appended
+     * only where the account is loaded, so it never lazy-loads row by row.
+     *
+     * @return Attribute<float, never>
+     */
+    protected function effectiveOwnershipPercentage(): Attribute
+    {
+        return Attribute::get(fn (): float => (float) ($this->ownership_percentage ?? $this->account->ownership_percentage ?? 100));
     }
 
     /**
