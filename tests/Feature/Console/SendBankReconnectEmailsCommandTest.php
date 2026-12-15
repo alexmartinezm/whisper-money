@@ -400,6 +400,17 @@ describe('email:bank-reconnect-backfill', function () {
 
         Mail::assertQueuedCount(1);
     });
+
+    it('does nothing when drip emails are disabled', function () {
+        config(['mail.drip_emails_enabled' => false]);
+        Bus::fake();
+
+        brokenConnection(30);
+
+        $this->artisan('email:bank-reconnect-backfill')->assertSuccessful();
+
+        Bus::assertNotDispatched(SendBankReconnectEmailJob::class);
+    });
 });
 
 it('is part of email:test', function () {

@@ -41,10 +41,11 @@ test('nobody is an admin while ADMIN_EMAIL is unset', function (?string $adminEm
     $user = User::factory()->create();
     $user->forceFill(['email' => ''])->save();
 
-    expect($user->isAdmin())->toBeFalse();
+    expect($user->isAdmin())->toBeFalse()
+        ->and(User::adminEmails())->toBe([]);
 
     $this->actingAs($user)->get('/admin')->assertNotFound();
-})->with([null, '']);
+})->with([null, '', ',', ' , ']);
 
 test('ADMIN_EMAIL can list several admins, comma-separated', function () {
     config(['mail.admin_email' => ' first@whisper.test , Second@Whisper.test,,']);
