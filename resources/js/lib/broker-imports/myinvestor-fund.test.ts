@@ -367,6 +367,7 @@ describe('runMyInvestorFundImport', () => {
         expect(result.outcome.successCount).toBe(0);
         expect(result.balancesFailed).toBe(false);
     });
+
     it('sends no balances to an account connected to a bank, and says they are missing', async () => {
         const connected = anAccount({
             id: 'connected',

@@ -135,6 +135,7 @@ describe('ImportStepBrokerMyInvestorFund', () => {
             }),
         );
     });
+
     it('only offers investment accounts kept in the file’s currency and not connected to a bank', async () => {
         const dollars = testAccount({
             id: 'dollars',

@@ -1088,6 +1088,7 @@ describe('ImportTransactionsDrawer with broker imports on', () => {
             ).toBeNull();
         });
     });
+
     describe('MyInvestor fund', () => {
         const ISIN = 'ES0000000009';
 
