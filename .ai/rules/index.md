@@ -21,6 +21,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | resources/js/lib/{sentry,failed-navigation-toast,unattended-requests,leave-page}.ts | .ai/rules/lib.md |
 | app/Http/Middleware/HandleInertiaRequests.php | .ai/rules/middleware.md |
 | {app/Models/User.php,config/mail.php} | .ai/rules/models.md |
+| {app/Actions/OpenBanking/**,app/Http/Controllers/OpenBanking/**,app/Models/BankingConnection.php} | .ai/rules/open-banking-models.md |
 | resources/js/{providers/menu-item-provider.tsx,components/app-sidebar.tsx,components/mobile-more-tab.tsx} | .ai/rules/providers.md |
 | {routes/web.php,routes/console.php,app/Features/*.php,app/Mcp/Servers/WhisperMoneyServer.php,app/Enums/SystemWidget.php,resources/js/providers/menu-item-provider.tsx} | .ai/rules/recurring-retired.md |
 | app/Services/Cashflow*.php, app/Services/TransactionCsvExporter.php | .ai/rules/services.md |
