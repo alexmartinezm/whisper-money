@@ -81,6 +81,11 @@ mark it superseded instead.
 - 2026-12-04 — Upstream's rename (#1464) was first left out (fork PR #97), then
   taken on the owner's decision (fork PR #101). Copy that renames what users
   see is `ask`, never `take`.
+- 2026-12-03 — The admin panel (upstream #1425, #1429, #1433, #1434) is not
+  taken; what builds on it (#1512, #1513) is `skip`. Recorded 2026-12-15.
+- 2026-12-15 — No newsletter (upstream #1504, #1505, #1506, #1510): this is a
+  private instance, and its screens live in the admin panel the fork did not
+  take.
 
 ## Corrections made in past syncs
 
