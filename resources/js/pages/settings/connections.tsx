@@ -297,10 +297,14 @@ export default function ConnectionsPage({ connections }: Props) {
         );
     }
 
-    /** A reconnect made with a login that does not cover these accounts. */
+    /**
+     * A reconnect made with a login that does not cover these accounts. It
+     * leaves the connection in Error, or Expired when the consent had already
+     * lapsed.
+     */
     function failedOnWrongLogin(connection: BankingConnection): boolean {
         return (
-            connection.status === 'error' &&
+            ['error', 'expired'].includes(connection.status) &&
             connection.provider === 'enablebanking' &&
             connection.failed_on_wrong_login === true
         );

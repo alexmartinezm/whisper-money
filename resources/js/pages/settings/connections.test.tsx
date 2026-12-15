@@ -605,7 +605,7 @@ describe('ConnectionsPage', () => {
             screen.getAllByRole('button', { name: /reconnect/i }).length,
         ).toBeGreaterThan(0);
         expect(
-            screen.queryByRole('button', { name: /retry/i }),
+            screen.queryByRole('menuitem', { name: /retry/i }),
         ).not.toBeInTheDocument();
     });
 
@@ -636,6 +636,39 @@ describe('ConnectionsPage', () => {
         ).toBeInTheDocument();
         expect(
             screen.queryByRole('menuitem', { name: /retry/i }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('shows the wrong-login hint on a connection whose consent lapsed', () => {
+        setTranslations({ 'Wrong login.': 'Usuario equivocado.' });
+
+        render(
+            <ConnectionsPage
+                connections={[
+                    makeConnection({
+                        ...needsReconnect('consent_expired'),
+                        error_message: 'Wrong login.',
+                        failed_on_wrong_login: true,
+                    }),
+                ]}
+            />,
+        );
+
+        setTranslations({});
+
+        expect(
+            screen.getByText('This connection stopped syncing.'),
+        ).toBeInTheDocument();
+        expect(screen.getByText('Usuario equivocado.')).toBeInTheDocument();
+        expect(screen.getAllByRole('alert')).toHaveLength(1);
+        expect(
+            screen.getByRole('button', { name: /reconnect/i }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('menuitem', { name: /reconnect/i }),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('menuitem', { name: /retry|sync now/i }),
         ).not.toBeInTheDocument();
     });
 
