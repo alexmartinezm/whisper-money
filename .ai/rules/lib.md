@@ -18,3 +18,6 @@ A `409` with `X-Inertia-Location` (the asset-version mismatch after every deploy
 
 ## Sentry's data collection is pinned key by key
 `lib/sentry.ts` sets every key that decides what the browser SDK collects (`SENTRY_DATA_COLLECTION`, plus `attachStacktrace` and `sendClientReports` in `SENTRY_COLLECTION_OPTIONS`, and the session lifecycle), which `app.tsx` spreads into `Sentry.init`; `sentry.test.ts` pins each value. An SDK upgrade never relies on its defaults, and loosening a key is the owner's call.
+
+## The exchange-rate request's query stays out of Sentry breadcrumbs
+`withoutExchangeRateQuery()` in `lib/sentry.ts`, wired as `beforeBreadcrumb` in `app.tsx`, cuts the query from fetch and XHR breadcrumbs for `/api/exchange-rate`. Why: `urlQueryParams` keeps breadcrumb queries on purpose, and that request's query names the crypto assets a Criptan import prices, or a transaction's amount, currency and date from the transaction dialog; any later event in the page session would carry them to Sentry. A new request whose query says something about a user's money gets the same treatment before it ships. The function is pinned in `sentry.test.ts`; the wiring in `Sentry.init` has no test, so check it by eye when a sync changes `app.tsx`.
