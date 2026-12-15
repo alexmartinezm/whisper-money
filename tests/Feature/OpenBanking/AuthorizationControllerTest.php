@@ -2104,6 +2104,36 @@ test('a reconnect the bank fails keeps a connection that needs its owner flagged
     BankingConnectionActionReason::BankKeepsRejecting,
 ]);
 
+test('a failed reconnect that first leaves a lapsed consent needing its owner sends no mail', function (Closure $failReconnect) {
+    Mail::fake();
+    Queue::fake();
+
+    $user = User::factory()->onboarded()->create();
+    [$connection] = connectionWithAccount($user, 'ES0000000000000000000001', [
+        'status' => BankingConnectionStatus::Pending,
+        'state_token' => 'lapsed-reconnect-failure',
+        'valid_until' => now()->subDay(),
+    ]);
+
+    $this->actingAs($user)->get($failReconnect())->assertSessionHas('error');
+
+    $connection->refresh();
+    expect($connection->status)->toBe(BankingConnectionStatus::Expired)
+        ->and($connection->requiresUserAction())->toBeTrue()
+        ->and($connection->actionRequiredReason())->toBe(BankingConnectionActionReason::ConsentExpired)
+        ->and($connection->action_required_reason)->toBeNull();
+
+    Mail::assertNothingOutgoing();
+})->with([
+    'the wrong login' => [function (): string {
+        mockSharedSession([['uid' => 'new-uid-3', 'iban' => 'ES0000000000000000000003']])
+            ->shouldReceive('revokeSession')->once()->with('shared-session');
+
+        return '/open-banking/callback?code=test-code&state=lapsed-reconnect-failure';
+    }],
+    'the bank answers with an error' => [fn (): string => '/open-banking/callback?error=server_error&state=lapsed-reconnect-failure'],
+]);
+
 test('a reconnect that goes through clears what the connection and a repointed sibling needed from their owner', function () {
     Queue::fake();
 
