@@ -5,6 +5,10 @@ import { Shortcut } from '@/components/shortcuts/shortcut';
 import { ShortcutKbd } from '@/components/shortcuts/shortcut-kbd';
 import { CategorySelect } from '@/components/transactions/category-select';
 import { TransactionRowDropdownMenuContent } from '@/components/transactions/transaction-row-dropdown-menu';
+import {
+    TransactionSharePanel,
+    TransactionShareRow,
+} from '@/components/transactions/transaction-share-panel';
 import { AmountDisplay } from '@/components/ui/amount-display';
 import { AmountInput } from '@/components/ui/amount-input';
 import { Badge } from '@/components/ui/badge';
@@ -38,6 +42,7 @@ import { useFormatAmount } from '@/hooks/use-format-amount';
 import { useLocale } from '@/hooks/use-locale';
 import { ownsBalanceUpdates } from '@/hooks/use-owns-balance-updates';
 import { useShortcutHint } from '@/hooks/use-shortcut';
+import { useTransactionShareDraft } from '@/hooks/use-transaction-share-draft';
 import { decrypt, importKey } from '@/lib/crypto';
 import { fetchJson } from '@/lib/fetch-json';
 import { getStoredKey } from '@/lib/key-storage';
@@ -292,6 +297,11 @@ export function EditTransactionDialog({
     const [selectedLabelIds, setSelectedLabelIds] = useState<string[]>([]);
     const [notes, setNotes] = useState('');
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const share = useTransactionShareDraft({
+        transaction: mode === 'edit' ? transaction : null,
+        accounts,
+        open,
+    });
     const [decryptedAccountNames, setDecryptedAccountNames] = useState<
         Map<string, string>
     >(new Map());
@@ -872,10 +882,12 @@ export function EditTransactionDialog({
                     transaction_date?: string;
                     account_id?: string;
                     currency_code?: string;
+                    ownership_percentage?: number | null;
                 } = {
                     notes: encryptedNotes,
                     notes_iv: notesIv,
                     label_ids: selectedLabelIds,
+                    ...share.changes(),
                     ...(selectedCategoryId !== transaction.category_id
                         ? { category_id: selectedCategoryId }
                         : {}),
@@ -1421,6 +1433,31 @@ export function EditTransactionDialog({
         </Button>
     );
 
+    if (share.isViewOpen && transaction) {
+        return (
+            <Dialog open={open} onOpenChange={onOpenChange}>
+                <DialogContent
+                    className="sm:max-w-[525px]"
+                    // Esc steps back from the share view to the form, as its
+                    // Back does, rather than dropping the whole edit.
+                    onEscapeKeyDown={(event) => {
+                        event.preventDefault();
+                        share.closeView();
+                    }}
+                >
+                    <TransactionSharePanel
+                        transaction={transaction}
+                        percentage={share.percentage}
+                        accountShare={share.accountShare}
+                        accountName={accountName}
+                        onApply={share.apply}
+                        onBack={share.closeView}
+                    />
+                </DialogContent>
+            </Dialog>
+        );
+    }
+
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent
@@ -1674,6 +1711,15 @@ export function EditTransactionDialog({
                                         onLabelCreated={onLabelCreated}
                                     />
                                 </div>
+
+                                {share.enabled && (
+                                    <TransactionShareRow
+                                        percentage={share.percentage}
+                                        accountShare={share.accountShare}
+                                        disabled={isSubmitting}
+                                        onOpen={share.openView}
+                                    />
+                                )}
 
                                 {showNotes ? (
                                     <div className="space-y-2">

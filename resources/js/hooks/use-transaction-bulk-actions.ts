@@ -36,7 +36,10 @@ interface TransactionBulkActionsOptions {
     /** The delete dialog is shared with the row menu's Delete. */
     editing: Pick<
         TransactionRowEditing,
-        'deleteTransaction' | 'setDeleteTransaction' | 'isReEvaluating'
+        | 'deleteTransaction'
+        | 'setDeleteTransaction'
+        | 'isReEvaluating'
+        | 'canShare'
     >;
     /** The filters on the table, which an edit of every matching row sends. */
     filters: TransactionFilters;
@@ -76,6 +79,7 @@ export function useTransactionBulkActions({
         deleteTransaction,
         setDeleteTransaction,
         isReEvaluating: isReEvaluatingRow,
+        canShare,
     },
     filters,
     matchingFilters,
@@ -257,7 +261,8 @@ export function useTransactionBulkActions({
         changes:
             | { category_id: string | null }
             | { label_ids: string[] }
-            | { remove_all_labels: true },
+            | { remove_all_labels: true }
+            | { ownership_percentage: number | null },
         outcome: {
             describe: (result: BulkUpdateResult) => string;
             /** Toast it on every table, not only those announcing outcomes. */
@@ -404,6 +409,22 @@ export function useTransactionBulkActions({
         await applyLabelEdit({ remove_all_labels: true });
     }
 
+    /** Sets the user's share of each row; null hands each back to its account's. */
+    async function handleBulkShareChange(percentage: number | null) {
+        const updated = await applyBulkEdit(
+            { ownership_percentage: percentage },
+            { describe: bulkEditOutcome },
+            {
+                log: 'Failed to update the share of transactions:',
+                toast: __('Your share could not be saved.'),
+            },
+        );
+
+        if (updated && !reachesAllMatching) {
+            onTransactionsChanged?.();
+        }
+    }
+
     async function handleBulkReEvaluateRules() {
         consoleDebug('=== Re-evaluating rules for bulk transactions ===');
 
@@ -447,6 +468,7 @@ export function useTransactionBulkActions({
             onCategoryChange: handleBulkCategoryChange,
             onLabelsChange: handleBulkLabelsChange,
             onRemoveAllLabels: handleRemoveAllLabelsClick,
+            onShareChange: canShare ? handleBulkShareChange : undefined,
             onDelete: handleBulkDeleteClick,
             onReEvaluateRules: handleBulkReEvaluateRules,
             isUpdating:

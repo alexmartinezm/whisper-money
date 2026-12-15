@@ -9,9 +9,14 @@ import {
     TransactionBadge,
     TransactionDescription,
 } from '@/components/transactions/transaction-description';
+import {
+    TransactionShareChip,
+    TransactionShareTotal,
+} from '@/components/transactions/transaction-share-amount';
 import { AmountDisplay } from '@/components/ui/amount-display';
 import { COMPACT_LIST_MUTED_TEXT, LIST_ROW } from '@/lib/compact-list-style';
 import { resolveTransactionLabels } from '@/lib/transaction-labels';
+import { rowShare } from '@/lib/transaction-share';
 import { isSplitPart } from '@/lib/transaction-splits';
 import { cn } from '@/lib/utils';
 import { type CreditCardPayment } from '@/types/account';
@@ -56,6 +61,11 @@ interface TransactionListRowProps extends Omit<
     hiddenLabelId?: string;
     /** The statement this credit card repayment pays, if it is one. */
     statementPayment?: CreditCardPayment;
+    /**
+     * Show the user's share (the `TransactionShare` flag): a row that counts
+     * only partly reads as their part, with its chip and the total.
+     */
+    showShare?: boolean;
 }
 
 /**
@@ -77,11 +87,13 @@ export function TransactionListRow({
     isCategorizing,
     hiddenLabelId,
     statementPayment,
+    showShare = false,
     badge,
     mark,
     className,
     ...props
 }: TransactionListRowProps) {
+    const share = rowShare(transaction, showShare);
     const category =
         categories.find((c) => c.id === transaction.category_id) ?? null;
     const transactionLabels = resolveTransactionLabels(
@@ -198,10 +210,10 @@ export function TransactionListRow({
                     </span>
                     {badge && <TransactionBadge text={badge} />}
                     <AmountDisplay
-                        amountInCents={transaction.amount}
+                        amountInCents={share.amount}
                         currencyCode={transaction.currency_code}
                         variant="positive-highlight"
-                        highlightPositive={transaction.amount > 0}
+                        highlightPositive={share.amount > 0}
                         showSign
                         weight="medium"
                         monospace
@@ -221,6 +233,11 @@ export function TransactionListRow({
                     <CategoryName
                         category={category}
                         isCategorizing={isCategorizing}
+                        // The share's chip and total must stay whole, so the
+                        // category gives up room with the account.
+                        className={
+                            share.shared ? 'min-w-8 shrink truncate' : undefined
+                        }
                     />
                     {transaction.account && (
                         <>
@@ -234,6 +251,24 @@ export function TransactionListRow({
                             <AccountName
                                 account={transaction.account}
                                 className="min-w-8 truncate"
+                            />
+                        </>
+                    )}
+                    {share.shared && (
+                        <>
+                            <TransactionShareChip
+                                percentage={share.percentage}
+                                overridden={share.overridden}
+                                className="h-[18px] shrink-0"
+                            />
+                            {/* Under the amount: the whole it is a part of. */}
+                            <TransactionShareTotal
+                                amount={transaction.amount}
+                                currencyCode={transaction.currency_code}
+                                className={cn(
+                                    'ml-auto shrink-0 pl-2 text-[12px]',
+                                    COMPACT_LIST_MUTED_TEXT,
+                                )}
                             />
                         </>
                     )}
@@ -273,13 +308,15 @@ export function TransactionListRow({
 function CategoryName({
     category,
     isCategorizing,
+    className,
 }: {
     category: Category | null;
     isCategorizing?: boolean;
+    className?: string;
 }) {
     if (isCategorizing) {
         return (
-            <span className="shrink-0 animate-pulse">
+            <span className={cn('shrink-0 animate-pulse', className)}>
                 {__('Categorizing…')}
             </span>
         );
@@ -287,13 +324,15 @@ function CategoryName({
 
     if (!category) {
         return (
-            <span className="shrink-0 font-medium text-warning">
+            <span
+                className={cn('shrink-0 font-medium text-warning', className)}
+            >
                 {__('Uncategorized')}
             </span>
         );
     }
 
-    return <span className="shrink-0">{category.name}</span>;
+    return <span className={cn('shrink-0', className)}>{category.name}</span>;
 }
 
 /**
