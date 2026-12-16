@@ -206,29 +206,31 @@ class HandleInertiaRequests extends Middleware
     }
 
     /**
-     * The connections that stopped syncing until the user reconnects them, for
-     * the app-wide banner. An Enable Banking connection carries the URL that
-     * restarts its consent at the bank; one through an API-key provider is fixed
-     * by updating its credentials on the connections page, so it carries none.
+     * The connections that stopped syncing until the user acts, for the
+     * app-wide banner (see {@see BankingConnection::requiresUserAction()}). An
+     * Enable Banking connection carries the URL that restarts its consent at
+     * the bank; one through an API-key provider is fixed by updating its
+     * credentials on the connections page, so it carries none.
      *
      * Only the user's own connections, as on the connections page: a shared
      * space's member cannot reconnect another member's bank. One indexed query,
      * bounded, on every full page response.
      *
-     * @return list<array{id: string, aspsp_name: string, provider: string, reason: 'expired'|'error', reconnect_url: string|null}>
+     * @return list<array{id: string, aspsp_name: string, provider: string, reason: string, action: string, reconnect_url: string|null}>
      */
     private function bankConnectionIssuesFor(User $user): array
     {
         return $user->bankingConnections()
-            ->needingReconnect()
+            ->requiringUserAction()
             ->orderBy('aspsp_name')
             ->limit(self::BANK_CONNECTION_ISSUES_LIMIT)
-            ->get(['id', 'aspsp_name', 'provider', 'status', 'valid_until'])
+            ->get(['id', 'aspsp_name', 'provider', 'status', 'valid_until', 'consecutive_sync_failures', 'action_required_reason'])
             ->map(fn (BankingConnection $connection): array => [
                 'id' => $connection->id,
                 'aspsp_name' => $connection->aspsp_name,
                 'provider' => $connection->provider->value,
-                'reason' => $connection->isExpired() ? 'expired' : 'error',
+                'reason' => $connection->actionRequiredReason()?->value,
+                'action' => $connection->userAction()->value,
                 'reconnect_url' => $connection->isEnableBanking()
                     ? route('open-banking.reconnect', $connection)
                     : null,

@@ -5,7 +5,7 @@ import { DisconnectDialog } from '@/components/open-banking/disconnect-dialog';
 import { usePwaReconnectGate } from '@/components/open-banking/pwa-bank-redirect-notice';
 import { UpdateCredentialsDialog } from '@/components/open-banking/update-credentials-dialog';
 import { UpgradeDialog } from '@/components/subscription/upgrade-dialog';
-import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
     Card,
@@ -25,13 +25,13 @@ import { Spinner } from '@/components/ui/spinner';
 import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
 import {
+    actionRequiredDescription,
     canSyncManually,
     isBackingOff,
     isExpiringSoon,
     isFirstSyncRunning,
     isWaitingForBank,
 } from '@/lib/banking-connections';
-import { CONNECT_PROVIDERS } from '@/lib/connect-providers';
 import { getCsrfToken } from '@/lib/csrf';
 import { leavePage } from '@/lib/leave-page';
 import { reconnect } from '@/routes/open-banking';
@@ -41,13 +41,13 @@ import type { BankingConnection } from '@/types/banking';
 import { __ } from '@/utils/i18n';
 import { Head, router, usePage, usePoll } from '@inertiajs/react';
 import {
-    AlertCircle,
     ArrowRight,
     Clock,
     KeyRound,
     MoreHorizontal,
     RefreshCw,
     RotateCcw,
+    TriangleAlertIcon,
     Unplug,
     Wallet,
 } from 'lucide-react';
@@ -75,7 +75,7 @@ function WarningNotice({ children }: { children: ReactNode }) {
     );
 }
 
-/** The same button in the card header, the expiry notice and the error box. */
+/** The same button in the card header, the expiry notice and the action-required notice. */
 function ReconnectButton({
     reconnecting,
     onClick,
@@ -102,6 +102,98 @@ function ReconnectButton({
             )}
             {__('Reconnect')}
         </Button>
+    );
+}
+
+/**
+ * The one notice for a connection that stopped syncing until the user acts.
+ * Every reason reads the same: what the user is asked to do depends only on
+ * the provider (renew the consent at the bank, or paste new credentials).
+ * A reconnect just made with the wrong login is the exception: most reconnects
+ * happen here, and the user has to know to sign in with the other login.
+ */
+function ActionRequiredNotice({
+    connection,
+    failedOnWrongLogin,
+    children,
+}: {
+    connection: BankingConnection;
+    failedOnWrongLogin: boolean;
+    children: ReactNode;
+}) {
+    return (
+        <Alert variant="warning" className="mt-3">
+            <TriangleAlertIcon />
+            <AlertTitle className="line-clamp-none">
+                {__('This connection stopped syncing.')}
+            </AlertTitle>
+            <AlertDescription>
+                {failedOnWrongLogin && (
+                    <p>{__(connection.error_message ?? '')}</p>
+                )}
+                <p>{actionRequiredDescription(connection.required_action)}</p>
+                <div className="mt-1 flex flex-wrap items-center gap-3">
+                    {children}
+                    <a
+                        href="https://discord.gg/m8hUhx6D9D"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+                    >
+                        {__('Need help? Join our Discord')}
+                    </a>
+                </div>
+            </AlertDescription>
+        </Alert>
+    );
+}
+
+/**
+ * A failure our scheduled retries are still working on. It is not the user's
+ * to fix, so it reads as a quiet status line rather than an error.
+ */
+function RetryingHint({ connection }: { connection: BankingConnection }) {
+    return (
+        <div className="mt-3 flex flex-col gap-1 text-sm text-muted-foreground">
+            <p className="flex items-center gap-1.5">
+                <RefreshCw className="size-3 shrink-0" />
+                {__(
+                    'The last sync did not go through. We will retry automatically.',
+                )}
+            </p>
+            {connection.is_beta && (
+                <p>
+                    {__(
+                        'This bank is still in beta: its connection fails more often than others. Retrying usually helps.',
+                    )}
+                </p>
+            )}
+        </div>
+    );
+}
+
+/**
+ * A reconnect made with a login that does not cover this connection's
+ * accounts. The connection kept its old consent, so our retries carry on, but
+ * only a reconnect with the right login brings the new one in.
+ */
+function WrongLoginNotice({
+    connection,
+    children,
+}: {
+    connection: BankingConnection;
+    children: ReactNode;
+}) {
+    return (
+        <Alert variant="warning" className="mt-3">
+            <TriangleAlertIcon />
+            <AlertDescription>
+                <p>{__(connection.error_message ?? '')}</p>
+                <div className="mt-1 flex flex-wrap items-center gap-3">
+                    {children}
+                </div>
+            </AlertDescription>
+        </Alert>
     );
 }
 
@@ -193,28 +285,28 @@ export default function ConnectionsPage({ connections }: Props) {
         }
     }
 
-    function isApiKeyProvider(connection: BankingConnection): boolean {
-        return CONNECT_PROVIDERS.some(
-            (provider) => provider.providerKey === connection.provider,
+    /** The server's verdict that the connection needs the user. */
+    function needsUser(connection: BankingConnection): boolean {
+        return connection.requires_action === true;
+    }
+
+    function canUpdateCredentials(connection: BankingConnection): boolean {
+        return (
+            needsUser(connection) &&
+            connection.required_action === 'update_credentials'
         );
     }
 
-    function hasAuthError(connection: BankingConnection): boolean {
+    /**
+     * A reconnect made with a login that does not cover these accounts. It
+     * leaves the connection in Error, or Expired when the consent had already
+     * lapsed.
+     */
+    function failedOnWrongLogin(connection: BankingConnection): boolean {
         return (
-            connection.status === 'error' &&
-            isApiKeyProvider(connection) &&
-            (connection.error_message?.includes('Authentication failed') ??
-                false)
-        );
-    }
-
-    function isEnableBankingAuthError(connection: BankingConnection): boolean {
-        return (
-            connection.status === 'error' &&
+            ['error', 'expired'].includes(connection.status) &&
             connection.provider === 'enablebanking' &&
-            (connection.failed_on_wrong_login === true ||
-                (connection.error_message?.includes('Authentication failed') ??
-                    false))
+            connection.failed_on_wrong_login === true
         );
     }
 
@@ -229,13 +321,29 @@ export default function ConnectionsPage({ connections }: Props) {
         return connection.status === 'pending' && connection.accounts_count > 0;
     }
 
+    function canSync(connection: BankingConnection): boolean {
+        // A retry cannot renew a consent or win back access the bank
+        // withdrew: only reconnecting does. A sync that kept failing, or a bank
+        // that kept rejecting it, may still go through on a retry.
+        const onlyReconnectHelps =
+            (connection.required_action === 'reconnect' &&
+                connection.action_reason !== 'sync_failing' &&
+                connection.action_reason !== 'bank_rejecting') ||
+            failedOnWrongLogin(connection);
+
+        return (
+            (connection.status === 'active' && canSyncManually(connection)) ||
+            (connection.status === 'error' && !onlyReconnectHelps)
+        );
+    }
+
     function canReconnect(connection: BankingConnection): boolean {
         return (
             connection.provider === 'enablebanking' &&
-            (connection.status === 'expired' ||
+            (connection.required_action === 'reconnect' ||
+                failedOnWrongLogin(connection) ||
                 isAbandonedReauthorization(connection) ||
-                isExpiringSoon(connection) ||
-                isEnableBankingAuthError(connection))
+                isExpiringSoon(connection))
         );
     }
 
@@ -333,10 +441,9 @@ export default function ConnectionsPage({ connections }: Props) {
                                             <ConnectionStatusBadge
                                                 connection={connection}
                                             />
-                                            {(connection.status === 'expired' ||
-                                                isAbandonedReauthorization(
-                                                    connection,
-                                                )) &&
+                                            {isAbandonedReauthorization(
+                                                connection,
+                                            ) &&
                                                 canReconnect(connection) && (
                                                     <ReconnectButton
                                                         reconnecting={
@@ -389,7 +496,7 @@ export default function ConnectionsPage({ connections }: Props) {
                                                             )}
                                                         </DropdownMenuItem>
                                                     )}
-                                                    {hasAuthError(
+                                                    {canUpdateCredentials(
                                                         connection,
                                                     ) && (
                                                         <DropdownMenuItem
@@ -423,16 +530,7 @@ export default function ConnectionsPage({ connections }: Props) {
                                                             {__('Reconnect')}
                                                         </DropdownMenuItem>
                                                     )}
-                                                    {((connection.status ===
-                                                        'active' &&
-                                                        canSyncManually(
-                                                            connection,
-                                                        )) ||
-                                                        (connection.status ===
-                                                            'error' &&
-                                                            !isEnableBankingAuthError(
-                                                                connection,
-                                                            ))) && (
+                                                    {canSync(connection) && (
                                                         <DropdownMenuItem
                                                             onClick={() =>
                                                                 handleSync(
@@ -550,92 +648,79 @@ export default function ConnectionsPage({ connections }: Props) {
                                                 />
                                             </WarningNotice>
                                         )}
-                                        {connection.status === 'error' && (
-                                            <div className="mt-3 rounded-lg border border-destructive/30 bg-destructive/10 p-3">
-                                                <div className="flex items-start gap-2">
-                                                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-                                                    <div className="space-y-2">
-                                                        <p className="text-sm text-destructive">
-                                                            {__(
-                                                                connection.error_message ??
-                                                                    'An unexpected error occurred during sync.',
-                                                            )}
-                                                        </p>
-                                                        {connection.is_beta && (
-                                                            <p className="text-sm text-muted-foreground">
-                                                                {__(
-                                                                    'This bank is still in beta: its connection fails more often than others. Retrying usually helps.',
-                                                                )}
-                                                            </p>
+                                        {needsUser(connection) && (
+                                            <ActionRequiredNotice
+                                                connection={connection}
+                                                failedOnWrongLogin={failedOnWrongLogin(
+                                                    connection,
+                                                )}
+                                            >
+                                                {canUpdateCredentials(
+                                                    connection,
+                                                ) ? (
+                                                    <Button
+                                                        variant="secondary"
+                                                        size="sm"
+                                                        className="h-7 text-xs"
+                                                        onClick={() =>
+                                                            setUpdateCredentialsConnection(
+                                                                connection,
+                                                            )
+                                                        }
+                                                    >
+                                                        <KeyRound className="mr-1.5 h-3 w-3" />
+                                                        {__(
+                                                            'Update Credentials',
                                                         )}
-                                                        <div className="flex flex-wrap items-center gap-3">
-                                                            {hasAuthError(
-                                                                connection,
-                                                            ) && (
-                                                                <Button
-                                                                    variant="secondary"
-                                                                    size="sm"
-                                                                    className="h-7 text-xs"
-                                                                    onClick={() =>
-                                                                        setUpdateCredentialsConnection(
-                                                                            connection,
-                                                                        )
-                                                                    }
-                                                                >
-                                                                    <KeyRound className="mr-1.5 h-3 w-3" />
-                                                                    {__(
-                                                                        'Update Credentials',
-                                                                    )}
-                                                                </Button>
-                                                            )}
-                                                            {isEnableBankingAuthError(
-                                                                connection,
-                                                            ) ? (
-                                                                <ReconnectButton
-                                                                    variant="secondary"
-                                                                    className="h-7 text-xs"
-                                                                    reconnecting={
-                                                                        reconnectingId ===
-                                                                        connection.id
-                                                                    }
-                                                                    onClick={() =>
-                                                                        handleReconnect(
-                                                                            connection,
-                                                                        )
-                                                                    }
-                                                                />
-                                                            ) : (
-                                                                <Button
-                                                                    variant="secondary"
-                                                                    size="sm"
-                                                                    className="h-7 text-xs"
-                                                                    onClick={() =>
-                                                                        handleSync(
-                                                                            connection,
-                                                                        )
-                                                                    }
-                                                                >
-                                                                    <RefreshCw className="mr-1.5 h-3 w-3" />
-                                                                    {__(
-                                                                        'Retry',
-                                                                    )}
-                                                                </Button>
-                                                            )}
-                                                            <a
-                                                                href="https://discord.gg/m8hUhx6D9D"
-                                                                target="_blank"
-                                                                rel="noopener noreferrer"
-                                                                className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
-                                                            >
-                                                                {__(
-                                                                    'Need help? Join our Discord',
-                                                                )}
-                                                            </a>
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            </div>
+                                                    </Button>
+                                                ) : (
+                                                    canReconnect(
+                                                        connection,
+                                                    ) && (
+                                                        <ReconnectButton
+                                                            variant="secondary"
+                                                            className="h-7 text-xs"
+                                                            reconnecting={
+                                                                reconnectingId ===
+                                                                connection.id
+                                                            }
+                                                            onClick={() =>
+                                                                handleReconnect(
+                                                                    connection,
+                                                                )
+                                                            }
+                                                        />
+                                                    )
+                                                )}
+                                            </ActionRequiredNotice>
                                         )}
+                                        {failedOnWrongLogin(connection) &&
+                                            !connection.requires_action && (
+                                                <WrongLoginNotice
+                                                    connection={connection}
+                                                >
+                                                    <ReconnectButton
+                                                        variant="secondary"
+                                                        className="h-7 text-xs"
+                                                        reconnecting={
+                                                            reconnectingId ===
+                                                            connection.id
+                                                        }
+                                                        onClick={() =>
+                                                            handleReconnect(
+                                                                connection,
+                                                            )
+                                                        }
+                                                    />
+                                                </WrongLoginNotice>
+                                            )}
+                                        {connection.status === 'error' &&
+                                            !connection.requires_action &&
+                                            !failedOnWrongLogin(connection) && (
+                                                <RetryingHint
+                                                    connection={connection}
+                                                />
+                                            )}
                                     </CardContent>
                                 </Card>
                             ))}

@@ -41,10 +41,27 @@ test('nobody is an admin while ADMIN_EMAIL is unset', function (?string $adminEm
     $user = User::factory()->create();
     $user->forceFill(['email' => ''])->save();
 
-    expect($user->isAdmin())->toBeFalse();
+    expect($user->isAdmin())->toBeFalse()
+        ->and(User::adminEmails())->toBe([]);
 
     $this->actingAs($user)->get('/admin')->assertNotFound();
-})->with([null, '']);
+})->with([null, '', ',', ' , ']);
+
+test('ADMIN_EMAIL can list several admins, comma-separated', function () {
+    config(['mail.admin_email' => ' first@whisper.test , Second@Whisper.test,,']);
+
+    $first = User::factory()->create(['email' => 'first@whisper.test']);
+    $second = User::factory()->create(['email' => 'second@whisper.test']);
+    $other = User::factory()->create(['email' => 'other@whisper.test']);
+
+    expect($first->isAdmin())->toBeTrue()
+        ->and($second->isAdmin())->toBeTrue()
+        ->and($other->isAdmin())->toBeFalse()
+        ->and(User::adminEmails())->toBe(['first@whisper.test', 'second@whisper.test']);
+
+    $this->actingAs($second)->get('/admin')->assertOk();
+    $this->actingAs($other)->get('/admin')->assertNotFound();
+});
 
 test('the user list renders and paginates, newest first', function () {
     $admin = admin();

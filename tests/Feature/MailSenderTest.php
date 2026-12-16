@@ -1,7 +1,8 @@
 <?php
 
+use App\Enums\BankingConnectionActionReason;
 use App\Mail\BankConnectFailedEmail;
-use App\Mail\BankingConnectionAuthFailedEmail;
+use App\Mail\BankingConnectionActionRequiredEmail;
 use App\Mail\BankOutageEmail;
 use App\Mail\BankTransactionsSyncedEmail;
 use App\Mail\BrokenBankLogosReportEmail;
@@ -139,7 +140,7 @@ test('default sender is used for active non-drip mailables', function (string $m
     $mailable = match ($mailableClass) {
         UpdateEmail::class => new UpdateEmail($user, 'test-update'),
         BankTransactionsSyncedEmail::class => new BankTransactionsSyncedEmail($user, 3, ['Test Bank' => 3]),
-        BankingConnectionAuthFailedEmail::class => new BankingConnectionAuthFailedEmail($user, BankingConnection::factory()->for($user)->create(['aspsp_name' => 'Test Bank'])),
+        BankingConnectionActionRequiredEmail::class => new BankingConnectionActionRequiredEmail($user, BankingConnection::factory()->for($user)->create(['aspsp_name' => 'Test Bank']), BankingConnectionActionReason::AuthFailed),
         BankOutageEmail::class => new BankOutageEmail($user, 'Test Bank'),
         BankConnectFailedEmail::class => new BankConnectFailedEmail($user, 'Test Bank'),
         EnableBankingConnectionsCancelledEmail::class => new EnableBankingConnectionsCancelledEmail($user, 2),
@@ -156,7 +157,7 @@ test('default sender is used for active non-drip mailables', function (string $m
 })->with([
     UpdateEmail::class,
     BankTransactionsSyncedEmail::class,
-    BankingConnectionAuthFailedEmail::class,
+    BankingConnectionActionRequiredEmail::class,
     BankOutageEmail::class,
     BankConnectFailedEmail::class,
     EnableBankingConnectionsCancelledEmail::class,
@@ -193,7 +194,7 @@ test('mail blade signatures use alvaro before victor', function () {
         'mail/drip/welcome.blade.php',
         'mail/bank-transactions-synced.blade.php',
         'mail/drip/feedback.blade.php',
-        'mail/banking-connection-auth-failed.blade.php',
+        'mail/banking-connection-action-required.blade.php',
         'mail/enable-banking-connections-cancelled.blade.php',
         'mail/bank-outage.blade.php',
         'mail/bank-connect-failed.blade.php',

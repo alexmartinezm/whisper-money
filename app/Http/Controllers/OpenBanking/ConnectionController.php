@@ -62,6 +62,9 @@ class ConnectionController extends Controller
                 $connection->is_beta = $connection->isBeta();
                 $connection->failed_on_wrong_login = $connection->failedOnWrongLogin();
                 $connection->next_sync_attempt_at = $nextScheduledSync?->max($connection->rate_limited_until);
+                $connection->requires_action = $connection->requiresUserAction();
+                $connection->action_reason = $connection->actionRequiredReason()?->value;
+                $connection->required_action = $connection->requires_action ? $connection->userAction()->value : null;
             });
 
         return Inertia::render('settings/connections', [
