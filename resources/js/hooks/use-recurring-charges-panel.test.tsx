@@ -143,6 +143,35 @@ describe('useRecurringChargesPanel', () => {
         expect(marks[3]).toBe(marks[2]);
     });
 
+    it('gives the mark function a new identity when the owner’s day changes, only while a row has a charge to mark (sync adaptation)', () => {
+        const props = (
+            charges: ForecastRecurringCharge[],
+            today: string,
+        ): ForecastRecurringCharges => ({
+            charges,
+            totals: [],
+            unreviewedCount: 0,
+            today,
+        });
+        const marks: unknown[] = [];
+
+        function Probe({ charges }: { charges: ForecastRecurringCharges }) {
+            marks.push(useRecurringChargesPanel(charges).markOf);
+
+            return null;
+        }
+
+        const { rerender } = render(
+            <Probe charges={props([], '2026-11-26')} />,
+        );
+        rerender(<Probe charges={props([], '2026-11-27')} />);
+        rerender(<Probe charges={props([{ ...spotify }], '2026-11-27')} />);
+        rerender(<Probe charges={props([{ ...spotify }], '2026-11-28')} />);
+
+        expect(marks[1]).toBe(marks[0]);
+        expect(marks[3]).not.toBe(marks[2]);
+    });
+
     it('marks only the rows a charge was detected from', () => {
         renderMarks(['tx-1', 'tx-2', 'tx-other']);
 
