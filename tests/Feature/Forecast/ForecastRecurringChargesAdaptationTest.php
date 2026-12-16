@@ -172,6 +172,39 @@ it('sends a charge\'s detail no ciphertext: an encrypted description goes out nu
         ->and(json_encode($detail))->not->toContain('cipher');
 });
 
+/*
+ * Upstream #1545 lists a charge's transactions from before the 12-month
+ * window too, so a semiannual or a yearly charge shows its older payments:
+ * those reach the client through the same labels.
+ */
+it('sends no ciphertext for the payments a semiannual or a yearly charge made before the window', function () {
+    $this->travelTo('2026-11-26 12:00:00');
+    $user = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
+    Feature::for($user)->activate(RecurringChargesInTransactions::class);
+    $checking = Account::factory()->create(['user_id' => $user->id, 'type' => AccountType::Checking, 'currency_code' => 'EUR', 'name' => 'U2FsdGVkX1+cipherAccount==', 'name_iv' => 'iv-account']);
+    AccountBalance::factory()->create(['account_id' => $checking->id, 'balance_date' => '2026-11-01', 'balance' => 500000]);
+    foreach (['2025-06-03', '2025-12-03', '2026-06-03'] as $date) {
+        forecastCharge($checking, $date, -24000, 'U2FsdGVkX1+cipherTax==', null, ['description_iv' => 'iv-tax', 'creditor_name' => null]);
+    }
+    foreach (['2024-12-02' => -8900, '2025-11-28' => -9400] as $date => $amount) {
+        forecastCharge($checking, $date, $amount, 'U2FsdGVkX1+cipherInsurance==', null, ['description_iv' => 'iv-insurance', 'creditor_name' => 'Linea Directa']);
+    }
+
+    $charges = collect(app(RecurringCharges::class)->for($user, $user->activeSpace()->id))->keyBy(fn (RecurringCharge $charge): string => $charge->frequency->value);
+    $semiannual = recurringAdaptationDetail($user, '');
+    $yearly = recurringAdaptationDetail($user, 'Linea Directa');
+
+    expect($charges->keys()->sort()->values()->all())->toBe(['semiannual', 'yearly'])
+        ->and(array_column($semiannual['transactions'], 'date'))->toBe(['2026-06-03', '2025-12-03', '2025-06-03'])
+        ->and(array_column($yearly['transactions'], 'date'))->toBe(['2025-11-28', '2024-12-02']);
+
+    foreach ([$semiannual, $yearly] as $detail) {
+        expect(array_unique(array_column($detail['transactions'], 'description'), SORT_REGULAR))->toBe([null])
+            ->and(array_unique(array_column($detail['transactions'], 'accountName')))->toBe([''])
+            ->and(json_encode($detail))->not->toContain('cipher');
+    }
+});
+
 it('sends a charge\'s detail its description and account name as they are when nothing is encrypted', function () {
     $this->travelTo('2026-11-26 12:00:00');
     $user = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
