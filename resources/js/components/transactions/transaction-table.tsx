@@ -96,6 +96,8 @@ interface TransactionTableProps {
     markOf?: (transaction: DecryptedTransaction) => ReactNode;
     /** False leaves every day header without its total. Default true. */
     showDayTotals?: boolean;
+    /** See `useTransactionRowEditing`: no share in the rows, no "My share…". */
+    hideShare?: boolean;
     /** See `useTransactionRowEditing`: the row a dialog opens on. */
     resolveRow?: (
         transaction: DecryptedTransaction,
@@ -179,6 +181,7 @@ export function TransactionTable({
     badgeOf,
     markOf,
     showDayTotals = true,
+    hideShare = false,
     resolveRow,
     onSplitChanged,
     onSelectionChange,
@@ -234,6 +237,7 @@ export function TransactionTable({
         onRowUpdated: onTransactionsChanged,
         resolveRow,
         canStartSplits,
+        hideShare,
     });
     const {
         labels,
@@ -241,6 +245,7 @@ export function TransactionTable({
         rowActions,
         updateTransaction,
         handleCategorized,
+        canShare,
     } = editing;
 
     const bulk = useTransactionBulkActions({
@@ -285,6 +290,7 @@ export function TransactionTable({
             ...rowActions,
             onUpdate: updateTransaction,
             onCategorized: handleCategorized,
+            showShare: canShare,
             hiddenLabelId,
             statementPayments,
             categorizingIds,
@@ -310,6 +316,7 @@ export function TransactionTable({
         rowActions,
         updateTransaction,
         handleCategorized,
+        canShare,
         hideColumns,
         hiddenLabelId,
         statementPayments,
@@ -444,6 +451,7 @@ export function TransactionTable({
                                 displayRow,
                                 badgeOf,
                                 markOf,
+                                showShare: canShare,
                             }}
                             rowActions={rowActions}
                             topRow={topRow}

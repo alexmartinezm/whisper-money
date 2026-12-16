@@ -1,4 +1,7 @@
-import { PrivacyModeProvider } from '@/contexts/privacy-mode-context';
+import {
+    FixedPrivacyMode,
+    PrivacyModeProvider,
+} from '@/contexts/privacy-mode-context';
 import { type Category } from '@/types/category';
 import { type Label } from '@/types/label';
 import { type DecryptedTransaction } from '@/types/transaction';
@@ -343,5 +346,102 @@ describe('TransactionListRow', () => {
         fireEvent.click(mark);
         expect(onMark).toHaveBeenCalledOnce();
         expect(onOpen).not.toHaveBeenCalled();
+    });
+
+    describe('my share', () => {
+        const halfAccount = {
+            id: 'acc-1',
+            name: 'Joint',
+            ownership_percentage: 50,
+        };
+
+        it('reads as the full amount, without a chip, while the flag is off', () => {
+            renderRow({
+                transaction: buildTransaction({
+                    account: halfAccount,
+                } as never),
+            });
+
+            expect(row()).toHaveTextContent('-€42.50');
+            expect(screen.queryByTestId('transaction-share-chip')).toBeNull();
+            expect(screen.queryByTestId('transaction-share-total')).toBeNull();
+        });
+
+        it('reads as a row all yours, without a chip, when nothing is shared', () => {
+            renderRow({ showShare: true });
+
+            expect(row()).toHaveTextContent('-€42.50');
+            expect(screen.queryByTestId('transaction-share-chip')).toBeNull();
+        });
+
+        it("shows your part, the account's dashed chip by the account and the total", () => {
+            renderRow({
+                showShare: true,
+                transaction: buildTransaction({
+                    account: halfAccount,
+                } as never),
+            });
+
+            expect(row()).toHaveTextContent(
+                "Mercadona-€21.25Groceries·BJoint50%Your share, from the account's: 50%of €42.50",
+            );
+            const chip = screen.getByTestId('transaction-share-chip');
+            expect(chip.dataset.shareSource).toBe('account');
+            expect(chip.className).toContain('border-dashed');
+        });
+
+        it('fills the chip for a share set on the transaction, even all of it', () => {
+            renderRow({
+                showShare: true,
+                transaction: buildTransaction({
+                    account: halfAccount,
+                    ownership_percentage: 100,
+                } as never),
+            });
+
+            expect(row()).toHaveTextContent('-€42.50');
+            expect(
+                screen.getByTestId('transaction-share-chip').dataset
+                    .shareSource,
+            ).toBe('transaction');
+            expect(
+                screen.getByTestId('transaction-share-total'),
+            ).toHaveTextContent('of €42.50');
+        });
+
+        it('keeps the category whole while the flag is off', () => {
+            renderRow({
+                transaction: buildTransaction({
+                    account: halfAccount,
+                    ownership_percentage: 25,
+                } as never),
+            });
+
+            expect(screen.getByText('Groceries').className).toBe('shrink-0');
+        });
+
+        it('masks your part, the share and the total in privacy mode', () => {
+            render(
+                <FixedPrivacyMode enabled>
+                    <TransactionListRow
+                        transaction={buildTransaction({
+                            account: halfAccount,
+                            ownership_percentage: 25,
+                        } as never)}
+                        categories={[groceries]}
+                        labels={labels}
+                        selected={false}
+                        selectionActive={false}
+                        onToggleSelect={vi.fn()}
+                        onOpen={vi.fn()}
+                        showShare
+                    />
+                </FixedPrivacyMode>,
+            );
+
+            expect(screen.getByTestId('transaction-share-chip')).toBeTruthy();
+            expect(screen.getByTestId('transaction-share-total')).toBeTruthy();
+            expect(row().textContent).not.toMatch(/\d/);
+        });
     });
 });

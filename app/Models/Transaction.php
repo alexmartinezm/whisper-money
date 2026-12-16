@@ -15,6 +15,7 @@ use App\Models\Concerns\BelongsToSpace;
 use App\Services\CashflowBlockQuery;
 use App\Services\CategoryTree;
 use App\Services\PeriodComparator;
+use App\Support\OwnershipShare;
 use Carbon\Carbon;
 use Carbon\Exceptions\InvalidFormatException;
 use Database\Factories\TransactionFactory;
@@ -35,7 +36,8 @@ use LogicException;
 
 /**
  * @property Carbon $transaction_date
- * @property-read ?int $ownership_percentage the owning account's share, selected by {@see self::scopeJoinOwningAccount()} and absent otherwise
+ * @property ?float $ownership_percentage the user's own share of this row, in percent with two decimals; null follows its account's share. Always the row's own: a query joining the account never selects `accounts.ownership_percentage` under this name
+ * @property-read float $effective_ownership_percentage
  * @property ?Carbon $source_date
  * @property ?string $split_parent_id
  * @property int|float $total_amount
@@ -80,6 +82,7 @@ class Transaction extends Model
         'original_description',
         'transaction_date',
         'amount',
+        'ownership_percentage',
         'currency_code',
         'notes',
         'notes_iv',
@@ -116,6 +119,7 @@ class Transaction extends Model
             'transaction_date' => 'date:Y-m-d',
             'source_date' => 'date:Y-m-d',
             'amount' => 'integer',
+            'ownership_percentage' => 'float',
             'source' => TransactionSource::class,
             'category_source' => CategorySource::class,
             'ai_confidence' => 'float',
@@ -503,26 +507,50 @@ class Transaction extends Model
     }
 
     /**
-     * The owner's share of an amount held by this transaction's account, for
-     * the row-by-row PHP paths. Falls back to the full amount when the account
-     * is not loaded, so a partial select never silently zeroes the figure.
+     * The user's share of this transaction, in percent: its own override when
+     * set, otherwise the share of its account, otherwise all of it. Appended
+     * only where the account is loaded, so it never lazy-loads row by row.
+     *
+     * @return Attribute<float, never>
      */
-    public function ownerShareOf(int $amount): int
+    protected function effectiveOwnershipPercentage(): Attribute
     {
-        return $this->account?->shareOfAmount($amount) ?? $amount;
+        return Attribute::get(fn (): float => OwnershipShare::effective($this->ownership_percentage, $this->account?->ownership_percentage));
     }
 
     /**
-     * A transaction amount reduced to the owner's share of its account, for
-     * SQL-side aggregates. Rounds per row, matching {@see Account::shareOfAmount()}
-     * (MySQL and PHP both round half away from zero).
+     * The owner's share of an amount this transaction holds, for the row-by-row
+     * PHP paths: weighed by the transaction's own share when it has one,
+     * otherwise by its account's. Falls back to the full amount when neither
+     * is known, so a partial select never silently zeroes the figure.
+     *
+     * Balances never read this: they stay on the account's share, see
+     * {@see Account::shareOfAmount()}.
+     */
+    public function ownerShareOf(int $amount): int
+    {
+        return OwnershipShare::of($amount, $this->effective_ownership_percentage);
+    }
+
+    /**
+     * The owner's share of a transaction, in percent, in SQL: the
+     * transaction's own override, else its account's share. The SQL twin of
+     * {@see self::effectiveOwnershipPercentage()}.
      * Only valid on queries that ran {@see self::scopeJoinOwningAccount()}.
      */
-    public const OWNED_AMOUNT_SQL = 'round(transactions.amount * accounts.ownership_percentage / 100)';
+    public const EFFECTIVE_SHARE_SQL = 'coalesce(transactions.ownership_percentage, accounts.ownership_percentage, 100)';
+
+    /**
+     * A transaction amount reduced to the owner's share of it, for SQL-side
+     * aggregates. Rounds per row, matching {@see self::ownerShareOf()} (MySQL's
+     * decimal arithmetic and {@see OwnershipShare} both round half away from
+     * zero). Only valid on queries that ran {@see self::scopeJoinOwningAccount()}.
+     */
+    public const OWNED_AMOUNT_SQL = 'round(transactions.amount * '.self::EFFECTIVE_SHARE_SQL.' / 100)';
 
     /**
      * Join the owning account so aggregates can weigh each amount by the
-     * account's ownership percentage. Pair it with {@see self::ownedAmount()}.
+     * owner's share of it ({@see self::EFFECTIVE_SHARE_SQL}). Pair it with {@see self::ownedAmount()}.
      *
      * `account_id` is NOT NULL and the join deliberately ignores the account's
      * soft-delete scope, so the row set is exactly what it was before the

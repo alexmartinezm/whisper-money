@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\CategoryType;
 use App\Jobs\ReassignTransactionsToBudgets;
+use App\Listeners\AssignTransactionToBudget;
 use App\Models\Account;
 use App\Models\Budget;
 use App\Models\BudgetPeriod;
@@ -268,37 +269,89 @@ class BudgetTransactionService
      * The amounts were written when each transaction was assigned, so a new
      * share only reaches the budgets already counting this account if something
      * recomputes them. Recomputed rather than rescaled in SQL, so every
-     * snapshot is what its budget would write today.
+     * snapshot is what its budget would write today. A transaction carrying
+     * its own share does not weigh by the account's, so its snapshots and the
+     * alerts of their periods are left as they are.
      *
      * @return int the number of transactions queued for a fresh assignment
      */
     public function reweighAccountSnapshots(Account $account): int
     {
-        $transactionIds = BudgetTransaction::query()
-            ->join('transactions', 'transactions.id', '=', 'budget_transactions.transaction_id')
-            ->where('transactions.account_id', $account->id)
-            ->distinct()
-            ->pluck('transactions.id')
-            ->all();
+        $rows = BudgetTransaction::query()->whereIn('transaction_id', Transaction::withTrashed()
+            ->select('id')
+            ->where('account_id', $account->id)
+            ->whereNull('ownership_percentage'));
+
+        $transactionIds = (clone $rows)->distinct()->pluck('transaction_id')->all();
 
         if ($transactionIds === []) {
             return 0;
         }
 
-        // Every affected period now holds a different total, so the limit alerts
-        // it already sent describe a state that no longer exists. Clearing the
-        // flags lets the next crossing notify again, the same way a refund that
-        // drops a budget back under its limit does.
-        BudgetPeriod::query()
-            ->whereHas(
-                'budgetTransactions.transaction',
-                fn (Builder $query) => $query->where('account_id', $account->id),
-            )
-            ->update(['close_to_limit_notified' => false, 'over_limit_notified' => false]);
+        $this->forgetLimitAlerts($rows);
 
         ReassignTransactionsToBudgets::dispatch($transactionIds, notify: false);
 
         return count($transactionIds);
+    }
+
+    /**
+     * Clear the limit alerts of the periods holding budget rows of
+     * transactions whose own share a bulk edit just changed, or reset to
+     * inherit their account's.
+     *
+     * The snapshots are rewritten by the {@see ReassignTransactionsToBudgets}
+     * the bulk edit queues, which sends no alert and so never re-evaluates
+     * them; this stands in for that, as {@see self::reweighAccountSnapshots()}
+     * does for an account's share. A single save needs none of it: its
+     * {@see AssignTransactionToBudget} assigns with alerts on, and
+     * {@see BudgetNotificationService} re-evaluates each current period there.
+     *
+     * Call it once the edit has committed: inside the edit, while it holds
+     * the transactions' row locks, it would lock periods after transactions,
+     * the reverse of the order the historical and catch-all jobs take them in.
+     * And call it before queuing that reassignment: once the reassignment has
+     * deleted a row (a share cut to 0), that row no longer leads here to its
+     * period.
+     *
+     * @param  array<int, string>  $transactionIds
+     * @return int the number of periods whose alerts were cleared
+     */
+    public function forgetLimitAlertsOfTransactions(array $transactionIds): int
+    {
+        if ($transactionIds === []) {
+            return 0;
+        }
+
+        return $this->forgetLimitAlerts(BudgetTransaction::query()->whereIn('transaction_id', $transactionIds));
+    }
+
+    /**
+     * Clear the limit alerts already sent for the periods holding $rows: their
+     * totals are about to change, so those alerts describe a state that will
+     * no longer exist. Clearing the flags lets the next crossing notify again,
+     * the same way a refund that drops a budget back under its limit does.
+     * Only the periods with an alert sent are written, so a share change in a
+     * period with none locks no period row.
+     *
+     * @param  Builder<BudgetTransaction>  $rows
+     * @return int the number of periods whose alerts were cleared
+     */
+    private function forgetLimitAlerts(Builder $rows): int
+    {
+        $periodIds = BudgetPeriod::query()
+            ->whereIn('id', $rows->select('budget_period_id'))
+            ->where(fn (Builder $sent) => $sent->where('close_to_limit_notified', true)->orWhere('over_limit_notified', true))
+            ->pluck('id')
+            ->all();
+
+        if ($periodIds === []) {
+            return 0;
+        }
+
+        return BudgetPeriod::query()
+            ->whereKey($periodIds)
+            ->update(['close_to_limit_notified' => false, 'over_limit_notified' => false]);
     }
 
     public function unassignTransaction(Transaction $transaction): void
@@ -753,15 +806,16 @@ class BudgetTransactionService
     }
 
     /**
-     * The owner's slice of an amount on the transaction's account. A budget is
-     * one person's plan, so a jointly held account only contributes the share
-     * that person owns. Loaded with trashed accounts so a deleted one still
-     * weighs its transactions instead of dropping them to face value.
+     * The owner's slice of an amount the transaction holds: its own share when
+     * it has one, else its account's. A budget is one person's plan, so a
+     * jointly held transaction only contributes the share that person owns.
+     * Loaded with trashed accounts so a deleted one still weighs its
+     * transactions instead of dropping them to face value.
      */
     private function ownedAmount(Transaction $transaction, int $amount): int
     {
         $transaction->loadMissing(['account' => fn ($query) => $query->withTrashed()]);
 
-        return Account::shareOf($amount, $transaction->account?->ownership_percentage);
+        return $transaction->ownerShareOf($amount);
     }
 }

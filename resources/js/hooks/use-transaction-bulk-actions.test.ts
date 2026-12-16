@@ -69,6 +69,7 @@ function updateResult(transactions: DecryptedTransaction[] = []) {
 }
 
 interface Options {
+    canShare?: boolean;
     matchingFilters?: Record<string, unknown>;
     onServerChanged?: () => void;
     announceOutcome?: boolean;
@@ -79,7 +80,7 @@ interface Options {
 function renderBulk(
     initialRows: DecryptedTransaction[],
     selected: string[],
-    options: Options = {},
+    { canShare = false, ...options }: Options = {},
 ) {
     return renderHook(() => {
         const [rows, setRows] = useState(initialRows);
@@ -98,6 +99,7 @@ function renderBulk(
                 deleteTransaction,
                 setDeleteTransaction,
                 isReEvaluating: false,
+                canShare,
             },
             filters: FILTERS,
             countMatching,
@@ -582,5 +584,144 @@ describe('useTransactionBulkActions', () => {
         });
         expect(result.current.rows.map((row) => row.id)).toEqual(['b']);
         expect(onBalanceUpdated).not.toHaveBeenCalled();
+    });
+
+    describe('my share', () => {
+        it('is offered only behind the TransactionShare flag', () => {
+            const off = renderBulk([transaction('a')], ['a']);
+            const on = renderBulk([transaction('a')], ['a'], {
+                canShare: true,
+            });
+
+            expect(off.result.current.bulk.barProps.onShareChange).toBe(
+                undefined,
+            );
+            expect(
+                on.result.current.bulk.barProps.onShareChange,
+            ).toBeInstanceOf(Function);
+        });
+
+        it('sets the share of the ticked rows and shows what the server answers', async () => {
+            sync.updateMany.mockResolvedValue(
+                updateResult([
+                    transaction('a', {
+                        ownership_percentage: 50,
+                        effective_ownership_percentage: 50,
+                    }),
+                    transaction('b', {
+                        ownership_percentage: 50,
+                        effective_ownership_percentage: 50,
+                    }),
+                ]),
+            );
+            const onTransactionsChanged = vi.fn();
+            const { result } = renderBulk(
+                [transaction('a'), transaction('b'), transaction('c')],
+                ['a', 'b'],
+                { canShare: true, onTransactionsChanged },
+            );
+
+            await act(() => result.current.bulk.barProps.onShareChange!(50));
+
+            expect(sync.updateMany).toHaveBeenCalledWith(['a', 'b'], {
+                ownership_percentage: 50,
+            });
+            const byId = Object.fromEntries(
+                result.current.rows.map((row) => [row.id, row]),
+            );
+            expect(byId.a.ownership_percentage).toBe(50);
+            expect(byId.a.effective_ownership_percentage).toBe(50);
+            expect(byId.c.ownership_percentage).toBeUndefined();
+            expect(result.current.rowSelection).toEqual({});
+            expect(onTransactionsChanged).toHaveBeenCalledOnce();
+        });
+
+        it("hands each row back to its own account's share", async () => {
+            sync.updateMany.mockResolvedValue(
+                updateResult([
+                    transaction('a', {
+                        ownership_percentage: null,
+                        effective_ownership_percentage: 50,
+                    }),
+                    transaction('b', {
+                        account_id: 'manual',
+                        ownership_percentage: null,
+                        effective_ownership_percentage: 100,
+                    }),
+                ]),
+            );
+            const { result } = renderBulk(
+                [
+                    transaction('a', { ownership_percentage: 25 }),
+                    transaction('b', {
+                        ownership_percentage: 25,
+                        account_id: 'manual',
+                    }),
+                ],
+                ['a', 'b'],
+                { canShare: true },
+            );
+
+            await act(() => result.current.bulk.barProps.onShareChange!(null));
+
+            expect(sync.updateMany).toHaveBeenCalledWith(['a', 'b'], {
+                ownership_percentage: null,
+            });
+            const [a, b] = result.current.rows;
+            expect(a.ownership_percentage).toBeNull();
+            expect(a.effective_ownership_percentage).toBe(50);
+            expect(b.effective_ownership_percentage).toBe(100);
+        });
+
+        it('reaches every row matching the filters through the server', async () => {
+            const onServerChanged = vi.fn();
+            const { result } = renderBulk([transaction('a')], ['a'], {
+                canShare: true,
+                matchingFilters: { search: 'x' },
+                onServerChanged,
+            });
+
+            act(() => result.current.bulk.barProps.onSelectAll!());
+            await act(() => result.current.bulk.barProps.onShareChange!(33));
+
+            expect(sync.updateByFilters).toHaveBeenCalledWith(FILTERS, {
+                ownership_percentage: 33,
+            });
+            expect(sync.updateMany).not.toHaveBeenCalled();
+            expect(onServerChanged).toHaveBeenCalled();
+        });
+
+        it('leaves the rows and the page alone when the server changed none', async () => {
+            const onTransactionsChanged = vi.fn();
+            const rows = [transaction('a', { ownership_percentage: 50 })];
+            const { result } = renderBulk(rows, ['a'], {
+                canShare: true,
+                onTransactionsChanged,
+            });
+
+            await act(() => result.current.bulk.barProps.onShareChange!(50));
+
+            expect(result.current.rows).toEqual(rows);
+            expect(onTransactionsChanged).not.toHaveBeenCalled();
+        });
+
+        it('says the share could not be saved, and keeps the selection', async () => {
+            sync.updateMany.mockRejectedValue(new Error('422'));
+            vi.spyOn(console, 'error').mockImplementation(() => {});
+            const onTransactionsChanged = vi.fn();
+            const { result } = renderBulk([transaction('a')], ['a'], {
+                canShare: true,
+                announceOutcome: true,
+                onTransactionsChanged,
+            });
+
+            await act(() => result.current.bulk.barProps.onShareChange!(25));
+
+            expect(toastMock.error).toHaveBeenCalledWith(
+                'Your share could not be saved.',
+            );
+            expect(result.current.rowSelection).toEqual({ a: true });
+            expect(onTransactionsChanged).not.toHaveBeenCalled();
+        });
     });
 });

@@ -7,7 +7,7 @@ import { type Label } from '@/types/label';
 import { type DecryptedTransaction } from '@/types/transaction';
 import { act, render } from '@testing-library/react';
 import { type ComponentProps, useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EditTransactionDialog } from './edit-transaction-dialog';
 import { TransactionRowDialogs } from './transaction-row-dialogs';
 
@@ -70,6 +70,24 @@ vi.mock('@/components/automation-rules/post-save-apply-rule-prompt', () => ({
     PostSaveApplyRulePrompt: () => null,
 }));
 vi.mock('@/lib/posthog', () => ({ captureEvent: vi.fn() }));
+
+const shareFlag = vi.hoisted(() => ({ on: false }));
+vi.mock('@/hooks/use-transaction-share-flag', () => ({
+    useTransactionShareFlag: () => shareFlag.on,
+}));
+const shareDialog = vi.hoisted(() => ({
+    latest: null as {
+        transaction: DecryptedTransaction | null;
+        onSaved: (transaction: DecryptedTransaction) => void;
+    } | null,
+}));
+vi.mock('./transaction-share-dialog', () => ({
+    TransactionShareDialog: (props: NonNullable<typeof shareDialog.latest>) => {
+        shareDialog.latest = props;
+
+        return null;
+    },
+}));
 
 function renderDialogs() {
     const onDuplicated = vi.fn();
@@ -214,6 +232,43 @@ describe('the row actions from the edit dialog, as a phone reaches them', () => 
             'automation_rule_toast_automatize_clicked',
             { source: 'edit_dialog' },
         );
+    });
+});
+
+describe('"My share…" behind the TransactionShare flag', () => {
+    const row = { id: 'tx-1' } as DecryptedTransaction;
+
+    afterEach(() => {
+        shareFlag.on = false;
+    });
+
+    function openRow() {
+        dialogs.length = 0;
+        shareDialog.latest = null;
+        const { getByText } = render(<RowOpenForEditing row={row} />);
+
+        act(() => getByText('edit').click());
+
+        return dialogs.findLast((props) => props.mode === 'edit')!;
+    }
+
+    it('mounts no share dialog and offers no "My share…" with the flag off', () => {
+        const edit = openRow();
+
+        expect(edit.rowActions?.onShare).toBeUndefined();
+        expect(shareDialog.latest).toBeNull();
+    });
+
+    it('opens the share dialog on the row with the flag on', () => {
+        shareFlag.on = true;
+        const edit = openRow();
+
+        act(() => {
+            edit.onOpenChange(false);
+            edit.rowActions?.onShare?.(row);
+        });
+
+        expect(shareDialog.latest?.transaction).toBe(row);
     });
 });
 

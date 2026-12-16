@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Enums\CashflowBlock;
 use App\Enums\CategoryType;
+use App\Http\Requests\Concerns\ValidatesTransactionShare;
 use App\Http\Requests\Concerns\ValidatesUserOwnedResources;
 use App\Models\LabelTransaction;
 use App\Models\Transaction;
@@ -15,7 +16,7 @@ use Illuminate\Validation\Rule;
 
 class BulkUpdateTransactionsRequest extends FormRequest
 {
-    use ValidatesUserOwnedResources;
+    use ValidatesTransactionShare, ValidatesUserOwnedResources;
 
     /**
      * The fields that change the rows.
@@ -62,6 +63,7 @@ class BulkUpdateTransactionsRequest extends FormRequest
             'label_ids' => ['nullable', 'array'],
             'label_ids.*' => ['bail', 'required', 'string', 'uuid', $this->userOwned('labels'), new AssignableLabel($this->labelsOnEverySelectedRow(...))],
             'remove_all_labels' => ['sometimes', 'accepted', 'prohibits:label_ids'],
+            ...$this->transactionShareRules(),
         ];
     }
 
@@ -74,7 +76,9 @@ class BulkUpdateTransactionsRequest extends FormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator): void {
-            if ($this->hasAny(self::WriteFields) && ! $this->hasAny(['transaction_ids', 'filters'])) {
+            $writes = $this->hasAny(self::WriteFields) || $this->setsTransactionShare();
+
+            if ($writes && ! $this->hasAny(['transaction_ids', 'filters'])) {
                 $validator->errors()->add('transaction_ids', 'A bulk edit must name its transactions or its filters.');
             }
         });

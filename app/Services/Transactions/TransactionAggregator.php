@@ -27,8 +27,9 @@ use stdClass;
  * Every bucket is also split by currency, so amounts in different currencies
  * are never added together, and amounts stay in that currency's minor units.
  * Like the other analytics figures, each amount is the owner's share of the
- * account ({@see Transaction::OWNED_AMOUNT_SQL}) and an archived account stops
- * counting from the day it was archived.
+ * transaction: the row's own share when it has one, else its account's
+ * ({@see Transaction::OWNED_AMOUNT_SQL}), each row rounded before the sum; an
+ * archived account stops counting from the day it was archived.
  *
  * The API reads only the caller's own transactions in the space; the MCP tool
  * reads every member's, as the other MCP tools do. The API also reads an

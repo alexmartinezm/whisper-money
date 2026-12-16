@@ -109,6 +109,7 @@ test('shared feature flags do not include coinbase flag', function () {
         'fullImport' => false,
         'fullImportSettings' => false,
         'customDashboards' => false,
+        'transactionShare' => false,
         'forecast' => false,
     ]);
 });
@@ -145,6 +146,7 @@ test('an authenticated user\'s shared flags no longer carry the retired Recurrin
         'fullImport',
         'fullImportSettings',
         'customDashboards',
+        'transactionShare',
         'forecast',
     ]);
 });
