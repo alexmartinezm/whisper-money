@@ -2,13 +2,18 @@ import { type Account } from '@/types/account';
 import { type Budget, type BudgetPeriod } from '@/types/budget';
 import { type Transaction } from '@/types/transaction';
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import BudgetShow from './show';
+
+const page = vi.hoisted(() => ({ transactionShare: false }));
 
 vi.mock('@inertiajs/react', () => ({
     Head: () => null,
     router: { reload: vi.fn() },
-    usePage: () => ({ url: '/budgets/budget-1', props: {} }),
+    usePage: () => ({
+        url: '/budgets/budget-1',
+        props: { features: { transactionShare: page.transactionShare } },
+    }),
 }));
 
 vi.mock('@/actions/App/Http/Controllers/BudgetController', () => ({
@@ -96,6 +101,10 @@ function renderWith(transaction: Partial<Transaction>, accounts: Account[]) {
 }
 
 describe('BudgetShow: the note on shared transactions', () => {
+    afterEach(() => {
+        page.transactionShare = false;
+    });
+
     it("says the rows show the full charge when the row's account is shared", () => {
         renderWith({ account: account('account-1', 50) } as never, []);
 
@@ -131,5 +140,20 @@ describe('BudgetShow: the note on shared transactions', () => {
         renderWith({}, [account('account-1', 50)]);
 
         expect(screen.getByText(NOTE)).toBeTruthy();
+    });
+
+    it('says nothing with the share flag on, since the rows show each share themselves', () => {
+        page.transactionShare = true;
+
+        renderWith(
+            {
+                ownership_percentage: 50,
+                account: account('account-1', 50),
+            } as never,
+            [account('account-1', 50)],
+        );
+
+        expect(screen.queryByText(NOTE)).toBeNull();
+        expect(screen.getByTestId('transaction-list')).toBeTruthy();
     });
 });
