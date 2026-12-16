@@ -10,7 +10,7 @@ import {
     within,
 } from '@testing-library/react';
 import { toast } from 'sonner';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImportTransactionsDrawer } from './import-transactions-drawer';
 
 const {
@@ -119,6 +119,31 @@ function upload(name: string, file: File = fixtureFile(name)) {
     ) as HTMLInputElement;
 
     fireEvent.change(input, { target: { files: [file] } });
+}
+
+/**
+ * Confirms a file that only brings a portfolio's history and waits for its
+ * one balances request. The accounts it made, as [name, type].
+ */
+async function importPortfolioHistory(): Promise<unknown[][]> {
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    fireEvent.click(
+        await screen.findByRole('button', {
+            name: 'Import portfolio history',
+        }),
+    );
+
+    await waitFor(() =>
+        expect(
+            post.mock.calls.filter(([url]) =>
+                String(url).includes('/balances'),
+            ),
+        ).toHaveLength(1),
+    );
+
+    return post.mock.calls
+        .filter(([url]) => String(url).includes('/settings/accounts'))
+        .map(([, body]) => [body.name, body.type]);
 }
 
 async function reachTradeRepublicStep(accounts: Account[]) {
@@ -724,13 +749,15 @@ describe('ImportTransactionsDrawer with broker imports on', () => {
             await screen.findByText(heading);
         }
 
-        it('imports the current-account xlsx into a new savings account, balance from the file', async () => {
+        it('imports the current-account xlsx into a new savings account named by its number, balance from the file', async () => {
             await reachMyInvestorStep(
                 'myinvestor-cash.xlsx',
                 'This is a MyInvestor current-account export',
                 'MyInvestor current account',
             );
 
+            // The account number tells this account from the user's others.
+            expect(screen.getByText('Current account ··0001')).not.toBeNull();
             // The file says the balance: nothing to type.
             expect(document.querySelector('#broker-cash-balance')).toBeNull();
             expect(screen.getByText(/The file's last balance/)).not.toBeNull();
@@ -749,7 +776,7 @@ describe('ImportTransactionsDrawer with broker imports on', () => {
                         String(url).includes('/settings/accounts'),
                     )
                     .map(([, body]) => [body.name, body.type]),
-            ).toEqual([['MyInvestor', 'savings']]);
+            ).toEqual([['MyInvestor ··0001', 'savings']]);
             await waitFor(() =>
                 expect(
                     post.mock.calls.filter(([url]) =>
@@ -757,6 +784,40 @@ describe('ImportTransactionsDrawer with broker imports on', () => {
                     ),
                 ).toHaveLength(1),
             );
+        });
+
+        it('names a current account still encrypted on the device as encrypted, never by its ciphertext', async () => {
+            const ciphertext = 'gB7xQ2v9Lk3e+Zp0Yw==';
+            const encrypted: Account = {
+                ...checking,
+                id: 'mi-encrypted',
+                name: ciphertext,
+                name_iv: 'iv-1',
+                encrypted: true,
+                bank: null,
+                type: 'savings',
+            };
+            loadBrokerLinks.mockResolvedValue([
+                {
+                    accountId: encrypted.id,
+                    config: {
+                        broker: 'myinvestor_cash',
+                        accountNumber: '0000000001',
+                        lastImportedAt: '2026-02-01T10:00:00.000Z',
+                    },
+                },
+            ]);
+
+            await reachMyInvestorStep(
+                'myinvestor-cash.xlsx',
+                'This is a MyInvestor current-account export',
+                'MyInvestor current account',
+                [encrypted],
+            );
+
+            expect(screen.getByText('Last import: Feb 1, 2026')).not.toBeNull();
+            expect(screen.getByText('Encrypted account')).not.toBeNull();
+            expect(document.body.textContent).not.toContain(ciphertext);
         });
 
         it('has nothing to import into a current account connected to the bank', async () => {
@@ -814,27 +875,9 @@ describe('ImportTransactionsDrawer with broker imports on', () => {
                 screen.getByText(/1 pension-plan contribution has no ISIN/),
             ).not.toBeNull();
 
-            fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
-            fireEvent.click(
-                await screen.findByRole('button', {
-                    name: 'Import portfolio history',
-                }),
-            );
-
-            await waitFor(() =>
-                expect(
-                    post.mock.calls.filter(([url]) =>
-                        String(url).includes('/balances'),
-                    ),
-                ).toHaveLength(1),
-            );
-            expect(
-                post.mock.calls
-                    .filter(([url]) =>
-                        String(url).includes('/settings/accounts'),
-                    )
-                    .map(([, body]) => [body.name, body.type]),
-            ).toEqual([['MyInvestor · Portfolio', 'investment']]);
+            expect(await importPortfolioHistory()).toEqual([
+                ['MyInvestor · Portfolio', 'investment'],
+            ]);
             expect(create).not.toHaveBeenCalled();
             expect(checkDuplicates).not.toHaveBeenCalled();
         });
@@ -986,6 +1029,123 @@ describe('ImportTransactionsDrawer with broker imports on', () => {
                     expect.stringContaining('mi-portfolio'),
                 ]),
             );
+        });
+    });
+
+    describe('Criptan', () => {
+        const fetchPrice = vi.fn();
+
+        beforeEach(() => {
+            fetchPrice.mockReset().mockResolvedValue({
+                ok: true,
+                json: async () => ({ amount: 7_000_000_000 }),
+            });
+            vi.stubGlobal('fetch', fetchPrice);
+        });
+
+        afterEach(() => {
+            vi.unstubAllGlobals();
+        });
+
+        it('takes a file dropped with no account picked to its step and writes the daily balances to a new investment account', async () => {
+            renderDrawer([checking]);
+
+            fireEvent.click(
+                await screen.findByText("Upload the file and we'll create it"),
+            );
+            upload('criptan.csv');
+
+            expect(
+                await screen.findByText('This is a Criptan movements export'),
+            ).not.toBeNull();
+
+            fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+            await screen.findByText('Crypto portfolio');
+            expect(screen.getByText(/per BTC, today/)).not.toBeNull();
+
+            expect(await importPortfolioHistory()).toEqual([
+                ['Criptan', 'investment'],
+            ]);
+            expect(fetchPrice).toHaveBeenCalledTimes(1);
+            expect(String(fetchPrice.mock.calls[0][0])).toMatch(
+                /^\/api\/exchange-rate\?from=BTC&to=EUR&amount=100000&date=/,
+            );
+            expect(create).not.toHaveBeenCalled();
+            expect(checkDuplicates).not.toHaveBeenCalled();
+        });
+
+        it('says nothing about the currency of an account picked first, since the file has no transactions', async () => {
+            renderDrawer([testAccount({ id: 'usd', currency_code: 'USD' })]);
+
+            fireEvent.click(await screen.findByRole('radio'));
+            fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+            upload('criptan.csv');
+            await screen.findByText('This is a Criptan movements export');
+
+            expect(
+                screen.queryByText(/kept in USD and this file is in EUR/),
+            ).toBeNull();
+        });
+    });
+
+    describe('MyInvestor fund', () => {
+        const ISIN = 'ES0000000009';
+
+        /** The fixture under the name MyInvestor gives the download, which carries the ISIN. */
+        function fundFile(): File {
+            return new File(
+                [fixtureFile('myinvestor-fund.csv')],
+                `Plusvalías y minusvalías fondo ${ISIN}.csv`,
+            );
+        }
+
+        it('takes a file whose name carries an ISIN to its step and writes the daily balances to a new account named after the fund', async () => {
+            renderDrawer([checking]);
+
+            fireEvent.click(
+                await screen.findByText("Upload the file and we'll create it"),
+            );
+            upload('myinvestor-fund.csv', fundFile());
+
+            expect(
+                await screen.findByText(`MyInvestor fund ${ISIN}`),
+            ).not.toBeNull();
+
+            fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+            await screen.findByText(`Fund ${ISIN}`);
+
+            expect(await importPortfolioHistory()).toEqual([
+                [`MyInvestor · ${ISIN}`, 'investment'],
+            ]);
+            await waitFor(() => expect(saveBrokerLink).toHaveBeenCalled());
+            expect(saveBrokerLink).toHaveBeenCalledWith(
+                'new-1',
+                expect.objectContaining({
+                    broker: 'myinvestor_fund',
+                    isin: ISIN,
+                }),
+            );
+            // Only the ISIN leaves the browser, never the rest of the file name.
+            expect(
+                JSON.stringify([post.mock.calls, saveBrokerLink.mock.calls]),
+            ).not.toContain('Plusval');
+            expect(create).not.toHaveBeenCalled();
+            expect(checkDuplicates).not.toHaveBeenCalled();
+        });
+
+        it('says nothing about the currency of an account picked first, since the file has no transactions', async () => {
+            renderDrawer([testAccount({ id: 'usd', currency_code: 'USD' })]);
+
+            fireEvent.click(await screen.findByRole('radio'));
+            fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+            upload('myinvestor-fund.csv', fundFile());
+            await screen.findByText(`MyInvestor fund ${ISIN}`);
+
+            expect(
+                screen.queryByText(/kept in USD and this file is in EUR/),
+            ).toBeNull();
         });
     });
 });

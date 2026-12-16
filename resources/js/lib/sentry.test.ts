@@ -1,4 +1,4 @@
-import type { Event } from '@sentry/react';
+import type { Breadcrumb, Event } from '@sentry/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     isBrowserExtensionNoise,
@@ -11,11 +11,94 @@ import {
     SENTRY_COLLECTION_OPTIONS,
     SENTRY_DATA_COLLECTION,
     SENTRY_SESSION_LIFECYCLE,
+    withoutExchangeRateQuery,
 } from './sentry';
 
 function exceptionEvent(type: string, value: string): Event {
     return { exception: { values: [{ type, value }] } };
 }
+
+describe('withoutExchangeRateQuery', () => {
+    const PRICE_QUERY = 'from=BTC&to=EUR&amount=100000&date=2026-06-03';
+
+    // The shape the browser SDK's breadcrumbs integration gives a completed
+    // fetch or XHR request: the URL as the page passed it, under data.url.
+    function httpBreadcrumb(category: 'fetch' | 'xhr', url: string) {
+        return {
+            category,
+            type: 'http',
+            level: 'info',
+            data: { method: 'GET', url, status_code: 200 },
+        } satisfies Breadcrumb;
+    }
+
+    it.each([
+        ['fetch', `/api/exchange-rate?${PRICE_QUERY}`, '/api/exchange-rate'],
+        [
+            'fetch',
+            `https://whisper.money/api/exchange-rate?${PRICE_QUERY}`,
+            'https://whisper.money/api/exchange-rate',
+        ],
+        ['xhr', `/api/exchange-rate?${PRICE_QUERY}`, '/api/exchange-rate'],
+        [
+            'xhr',
+            `https://whisper.money/api/exchange-rate?${PRICE_QUERY}#rate`,
+            'https://whisper.money/api/exchange-rate',
+        ],
+    ] as const)(
+        'drops the query of a %s breadcrumb for %s',
+        (category, url, expectedUrl) => {
+            const cleaned = withoutExchangeRateQuery(
+                httpBreadcrumb(category, url),
+            );
+
+            expect(cleaned).toStrictEqual(
+                httpBreadcrumb(category, expectedUrl),
+            );
+            expect(JSON.stringify(cleaned)).not.toMatch(/BTC|100000|2026/);
+        },
+    );
+
+    it.each([
+        '/api/exchange-rates?from=BTC&to=EUR',
+        '/app/api/exchange-rate?from=BTC&to=EUR',
+        '/transactions?search=api/exchange-rate',
+        '/api/accounts?page=2',
+    ])('leaves an HTTP breadcrumb for %s as it is', (url) => {
+        const breadcrumb = httpBreadcrumb('fetch', url);
+
+        expect(withoutExchangeRateQuery(breadcrumb)).toBe(breadcrumb);
+    });
+
+    it('leaves a navigation breadcrumb as it is', () => {
+        const breadcrumb: Breadcrumb = {
+            category: 'navigation',
+            data: {
+                from: '/transactions',
+                to: `/api/exchange-rate?${PRICE_QUERY}`,
+            },
+        };
+
+        expect(withoutExchangeRateQuery(breadcrumb)).toBe(breadcrumb);
+    });
+
+    it('leaves a console breadcrumb as it is', () => {
+        const breadcrumb: Breadcrumb = {
+            category: 'console',
+            level: 'warning',
+            message: 'Price request failed',
+            data: { arguments: ['Price request failed'], logger: 'console' },
+        };
+
+        expect(withoutExchangeRateQuery(breadcrumb)).toBe(breadcrumb);
+    });
+
+    it('leaves an HTTP breadcrumb with no data as it is', () => {
+        const breadcrumb: Breadcrumb = { category: 'fetch', type: 'http' };
+
+        expect(withoutExchangeRateQuery(breadcrumb)).toBe(breadcrumb);
+    });
+});
 
 describe('isPageLeaveAbortNoise', () => {
     // The flag lives at module scope and is deliberately one-way, so each case

@@ -155,6 +155,66 @@ describe('ImportStepBrokerTradeRepublic', () => {
     });
 });
 
+describe('ImportStepBrokerTradeRepublic with an account still encrypted on the device', () => {
+    const ciphertext = 'gB7xQ2v9Lk3e+Zp0Yw==';
+    const encrypted = testAccount({
+        id: 'encrypted-1',
+        name: ciphertext,
+        name_iv: 'iv-1',
+        encrypted: true,
+        bank: { id: 'bank-bbva', user_id: null, name: 'BBVA', logo: null },
+    });
+
+    it('names it as encrypted in the picker and the warning, never by its ciphertext', async () => {
+        renderStep(
+            await sampleImport({
+                cash: { kind: 'existing', accountId: encrypted.id },
+            }),
+            vi.fn(),
+            [encrypted],
+        );
+
+        expect(
+            screen.getByText(/You picked “Encrypted account”/),
+        ).not.toBeNull();
+
+        fireEvent.keyDown(screen.getAllByRole('combobox')[0], { key: 'Enter' });
+        const options = screen
+            .getAllByRole('option')
+            .map((option) => option.textContent);
+
+        expect(options).toContain('Encrypted account · BBVA');
+        expect(document.body.textContent).not.toContain(ciphertext);
+    });
+
+    it('names it as encrypted among the accounts of last time', async () => {
+        const broker = await sampleImport({
+            cash: { kind: 'existing', accountId: encrypted.id },
+            portfolio: { kind: 'skip' },
+        });
+
+        renderStep(
+            {
+                ...broker,
+                memory: {
+                    accountId: encrypted.id,
+                    config: {
+                        broker: 'trade_republic',
+                        portfolioAccountId: null,
+                        lastImportedAt: '2026-02-01T10:00:00.000Z',
+                    },
+                },
+            },
+            vi.fn(),
+            [encrypted],
+        );
+
+        expect(screen.getByText('Last import: Feb 1, 2026')).not.toBeNull();
+        expect(screen.getByText('Encrypted account')).not.toBeNull();
+        expect(document.body.textContent).not.toContain(ciphertext);
+    });
+});
+
 describe('ImportStepBrokerTradeRepublic with a connected cash account', () => {
     const connected: Account = {
         ...checking,
