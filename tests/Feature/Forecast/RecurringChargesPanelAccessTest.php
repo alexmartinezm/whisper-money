@@ -57,7 +57,8 @@ function panelAccessQueriesOf(Closure $request): array
 /**
  * The panel's routes, found by name or by URI, so one left without a name or
  * outside the names still shows up: name => the middleware that decides who
- * reaches it (`auth`, `block-demo` and any feature flag).
+ * reaches it (`auth`, `verified`, `onboarded`, `subscribed`, `block-demo` and
+ * any feature flag).
  *
  * @return array<string, list<string>>
  */
@@ -68,7 +69,7 @@ function panelAccessRoutes(): array
             || str_starts_with($route->uri(), 'forecast/recurring-charges'))
         ->mapWithKeys(fn (RoutingRoute $route): array => [(string) $route->getName() => collect($route->gatherMiddleware())
             ->filter(fn (mixed $middleware): bool => is_string($middleware)
-                && (in_array($middleware, ['auth', 'block-demo'], true) || str_starts_with($middleware, EnsureFeaturesAreActive::class)))
+                && (in_array($middleware, ['auth', 'verified', 'onboarded', 'subscribed', 'block-demo'], true) || str_starts_with($middleware, EnsureFeaturesAreActive::class)))
             ->values()
             ->all()])
         ->sortKeys()
@@ -149,15 +150,16 @@ function panelAccessOwnKey(User $user): string
 
 /*
  * A new route of the panel joins this list with what gates it. Every one
- * needs a signed-in user; the two writes are closed to the demo account;
+ * sits behind the Transactions page's own gate (signed in, verified,
+ * onboarded, subscribed); the two writes are closed to the demo account;
  * none answers to a feature flag, so the Forecast flag neither opens nor
  * closes any (ForecastFlagOffTest says the same of every forecast.* route).
  */
-it('lists every route of the panel with what gates it: signed in, the writes closed to the demo account, no flag', function () {
+it('lists every route of the panel with what gates it: the Transactions page\'s gate, the writes closed to the demo account, no flag', function () {
     expect(panelAccessRoutes())->toBe([
-        'forecast.recurring-charges.kinds.update' => ['auth', 'block-demo'],
-        'forecast.recurring-charges.show' => ['auth'],
-        'forecast.recurring-charges.views.store' => ['auth', 'block-demo'],
+        'forecast.recurring-charges.kinds.update' => ['auth', 'verified', 'onboarded', 'subscribed', 'block-demo'],
+        'forecast.recurring-charges.show' => ['auth', 'verified', 'onboarded', 'subscribed'],
+        'forecast.recurring-charges.views.store' => ['auth', 'verified', 'onboarded', 'subscribed', 'block-demo'],
     ]);
 });
 

@@ -84,7 +84,7 @@ it('closes a recurring charge, then the panel, before leaving the page', functio
     goBack($page)->assertPathIs('/dashboard')->assertNoJavascriptErrors();
 });
 
-it('closes the transaction dialog before leaving the page, with no flag on', function () {
+it('closes the transaction dialog before leaving the page', function () {
     $page = transactionsFromDashboard(390, 844)
         ->click('MAPFRE HOGAR')
         ->assertVisible('[role="dialog"]');
