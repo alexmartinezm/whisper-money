@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\CategoryType;
 use App\Jobs\ReassignTransactionsToBudgets;
+use App\Listeners\AssignTransactionToBudget;
 use App\Models\Account;
 use App\Models\Budget;
 use App\Models\BudgetPeriod;
@@ -11,8 +12,6 @@ use App\Models\BudgetTransaction;
 use App\Models\Transaction;
 use App\Services\Budgets\BudgetAssignmentLookups;
 use App\Services\Budgets\SplitBudgetRows;
-use Closure;
-use Illuminate\Contracts\Database\Query\Builder as BuilderContract;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Collection as SupportCollection;
@@ -270,21 +269,47 @@ class BudgetTransactionService
      * The amounts were written when each transaction was assigned, so a new
      * share only reaches the budgets already counting this account if something
      * recomputes them. Recomputed rather than rescaled in SQL, so every
-     * snapshot is what its budget would write today.
+     * snapshot is what its budget would write today. A transaction carrying
+     * its own share does not weigh by the account's, so its snapshots and the
+     * alerts of their periods are left as they are.
      *
-     * @return int see {@see self::reweighSnapshots()}
+     * @return int the number of transactions queued for a fresh assignment
      */
     public function reweighAccountSnapshots(Account $account): int
     {
-        return $this->reweighSnapshots(fn ($query) => $query->where('transactions.account_id', $account->id));
+        $rows = BudgetTransaction::query()->whereIn('transaction_id', Transaction::withTrashed()
+            ->select('id')
+            ->where('account_id', $account->id)
+            ->whereNull('ownership_percentage'));
+
+        $transactionIds = (clone $rows)->distinct()->pluck('transaction_id')->all();
+
+        if ($transactionIds === []) {
+            return 0;
+        }
+
+        $this->forgetLimitAlerts($rows);
+
+        ReassignTransactionsToBudgets::dispatch($transactionIds, notify: false);
+
+        return count($transactionIds);
     }
 
     /**
-     * Rewrite the budget snapshots of the given transactions after their own
-     * share changed, or was reset to inherit their account's.
+     * Clear the limit alerts of the periods holding budget rows of
+     * transactions whose own share just changed, or was reset to inherit their
+     * account's.
+     *
+     * Queues nothing: every write of a share already queues the assignment that
+     * rewrites those rows, {@see AssignTransactionToBudget} after a save and
+     * {@see ReassignTransactionsToBudgets} after the bulk edit, and that
+     * assignment reads the share from the row it locks, so it is never the
+     * stale copy of an earlier save. Called inside the write's own database
+     * transaction, while it holds the transactions' row locks, so the alerts
+     * are cleared with the share or not at all.
      *
      * @param  array<int, string>  $transactionIds
-     * @return int see {@see self::reweighSnapshots()}
+     * @return int the number of periods whose alerts were cleared
      */
     public function reweighTransactionSnapshots(array $transactionIds): int
     {
@@ -292,43 +317,35 @@ class BudgetTransactionService
             return 0;
         }
 
-        return $this->reweighSnapshots(fn ($query) => $query->whereIn('transactions.id', $transactionIds));
+        return $this->forgetLimitAlerts(BudgetTransaction::query()->whereIn('transaction_id', $transactionIds));
     }
 
     /**
-     * Recompute the budget snapshots of the transactions $scope narrows to
-     * after the owner's share of them changed.
+     * Clear the limit alerts already sent for the periods holding $rows: their
+     * totals are about to change, so those alerts describe a state that will
+     * no longer exist. Clearing the flags lets the next crossing notify again,
+     * the same way a refund that drops a budget back under its limit does.
+     * Only the periods with an alert sent are written, so a share change in a
+     * period with none locks no period row.
      *
-     * @param  Closure(BuilderContract): mixed  $scope  narrows the transactions
-     * @return int the number of transactions queued for a fresh assignment
+     * @param  Builder<BudgetTransaction>  $rows
+     * @return int the number of periods whose alerts were cleared
      */
-    private function reweighSnapshots(Closure $scope): int
+    private function forgetLimitAlerts(Builder $rows): int
     {
-        $transactionIds = BudgetTransaction::query()
-            ->join('transactions', 'transactions.id', '=', 'budget_transactions.transaction_id')
-            ->where($scope)
-            ->distinct()
-            ->pluck('transactions.id')
+        $periodIds = BudgetPeriod::query()
+            ->whereIn('id', $rows->select('budget_period_id'))
+            ->where(fn (Builder $sent) => $sent->where('close_to_limit_notified', true)->orWhere('over_limit_notified', true))
+            ->pluck('id')
             ->all();
 
-        if ($transactionIds === []) {
+        if ($periodIds === []) {
             return 0;
         }
 
-        // Every affected period now holds a different total, so the limit alerts
-        // it already sent describe a state that no longer exists. Clearing the
-        // flags lets the next crossing notify again, the same way a refund that
-        // drops a budget back under its limit does.
-        BudgetPeriod::query()
-            ->whereHas(
-                'budgetTransactions.transaction',
-                fn (Builder $query) => $query->where($scope),
-            )
+        return BudgetPeriod::query()
+            ->whereKey($periodIds)
             ->update(['close_to_limit_notified' => false, 'over_limit_notified' => false]);
-
-        ReassignTransactionsToBudgets::dispatch($transactionIds, notify: false);
-
-        return count($transactionIds);
     }
 
     public function unassignTransaction(Transaction $transaction): void

@@ -37,7 +37,7 @@ use LogicException;
 
 /**
  * @property Carbon $transaction_date
- * @property ?float $ownership_percentage the user's own share of this row, in percent with two decimals; null follows its account's share. A query that also selects `accounts.ownership_percentage` reads the account's share under this name instead
+ * @property ?float $ownership_percentage the user's own share of this row, in percent with two decimals; null follows its account's share. Always the row's own: a query joining the account never selects `accounts.ownership_percentage` under this name
  * @property-read float $effective_ownership_percentage
  * @property ?Carbon $source_date
  * @property ?string $split_parent_id
@@ -152,8 +152,9 @@ class Transaction extends Model
             $transaction->source_date = $transaction->getOriginal('transaction_date');
         });
 
-        // Budget amounts are snapshots taken when the transaction is assigned,
-        // so a new share of it only reaches them if something rewrites them.
+        // Budget amounts are snapshots taken when the transaction is assigned.
+        // The assignment queued on every update (TransactionUpdated) rewrites
+        // them at the new share; this clears the alerts sent for their periods.
         // Hooked here rather than in the controller so every save is covered;
         // the bulk edit's mass update fires no event and reweighs itself.
         static::updated(function (Transaction $transaction): void {

@@ -558,3 +558,66 @@ test('the monthly figures match adding every posting up one at a time', function
     expect($summary['current'])->toMatchArray($expected['2026-05'])
         ->and($summary['previous'])->toMatchArray($expected['2026-04']);
 });
+
+test('rows carrying their own share add up as the row-by-row path weighs them, to the cent', function () {
+    ExchangeRate::factory()->create(['base_currency' => 'eur', 'date' => '2026-05-10', 'rates' => ['usd' => 1.0873]]);
+    $groceries = aggregateCategory($this->user, CategoryType::Expense);
+    $salary = aggregateCategory($this->user, CategoryType::Income);
+    $full = aggregateAccount($this->user);
+    $half = aggregateAccount($this->user, ['ownership_percentage' => 50]);
+    $dollars = aggregateAccount($this->user, ['currency_code' => 'USD', 'ownership_percentage' => 50]);
+    $deleted = aggregateAccount($this->user, ['ownership_percentage' => 50]);
+
+    aggregateRow($full, $groceries, -3333, ['ownership_percentage' => 35.71]);
+    aggregateRow($full, $groceries, -3333, ['ownership_percentage' => 35.71]);
+    aggregateRow($full, $groceries, -2004, ['ownership_percentage' => 12.5]);
+    aggregateRow($half, $groceries, -1001, ['ownership_percentage' => 25]);
+    aggregateRow($half, $groceries, -1001, ['ownership_percentage' => 100]);
+    aggregateRow($half, $groceries, -1001);
+    aggregateRow($half, $groceries, -1001, ['ownership_percentage' => 0]);
+    aggregateRow($half, null, -777, ['ownership_percentage' => 33.33]);
+    aggregateRow($half, $salary, 200001, ['ownership_percentage' => 30]);
+    aggregateRow($dollars, $groceries, -2500, ['ownership_percentage' => 33.33]);
+    aggregateRow($dollars, $groceries, -2500);
+    $split = aggregateSplitRow($half, -10001, [[$groceries, -5001], [$groceries, -5000]], ['ownership_percentage' => 35.71]);
+    aggregateRow($deleted, $groceries, -4001, ['ownership_percentage' => 25]);
+    aggregateRow($deleted, $groceries, -4001);
+    $deleted->delete();
+
+    $reference = new class(app(ExchangeRateService::class))
+    {
+        use ConvertsTransactionCurrency;
+
+        public function __construct(private ExchangeRateService $exchangeRateService) {}
+
+        /** @return array<string, int> by account and category */
+        public function groups(string $userId): array
+        {
+            $groups = [];
+            $rows = Transaction::query()->where('transactions.user_id', $userId)->countingTowardsTotals()->with('account')->get();
+
+            foreach ($rows as $row) {
+                $key = "{$row->account_id}|{$row->category_id}";
+                $groups[$key] = ($groups[$key] ?? 0) + $this->convertTransactionAmount($row, 'EUR');
+            }
+
+            ksort($groups);
+
+            return $groups;
+        }
+    };
+
+    $aggregated = app(CashflowAggregateQuery::class)
+        ->aggregate(Transaction::query()->where('transactions.user_id', $this->user->id), 'EUR')
+        ->groupBy(fn (CashflowAggregate $aggregate): string => "{$aggregate->transaction->account_id}|{$aggregate->transaction->category_id}")
+        ->map(fn ($group): int => CashflowAggregate::total($group))
+        ->sortKeys()
+        ->all();
+
+    expect(Transaction::query()->where('split_parent_id', $split->id)->pluck('ownership_percentage')->all())->toBe([35.71, 35.71])
+        ->and($aggregated)->toBe($reference->groups($this->user->id))
+        // 35.71 % of 33.33 twice, 12.5 % of 20.04 at the half: -11.90 * 2 - 2.51.
+        ->and($aggregated["{$full->id}|{$groceries->id}"])->toBe(-1190 * 2 - 251)
+        // The deleted account is not loaded, so only the row's own share applies.
+        ->and($aggregated["{$deleted->id}|{$groceries->id}"])->toBe(-1000 - 4001);
+});

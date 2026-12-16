@@ -24,6 +24,7 @@ use App\Services\Forecast\RecurringChargesPresenter;
 use App\Services\ManualBalanceAdjuster;
 use App\Services\TransactionDayTotals;
 use App\Services\TransactionFilterSummary;
+use App\Support\OwnershipShare;
 use Closure;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -437,12 +438,9 @@ class TransactionController extends Controller
             if ($generalData !== []) {
                 $candidates = $this->rowsNeedingUpdate($lockedTransactions, $generalData);
                 $changedIds = $changedIds->merge($this->massUpdate($candidates, $generalData));
-            }
-
-            // The mass update skips Transaction's `updated` hook, which re-weighs
-            // the budget snapshots of a transaction whose share changed.
-            if (array_key_exists('ownership_percentage', $generalData)) {
-                $budgetTransactions->reweighTransactionSnapshots($lockedTransactions->modelKeys());
+                // The mass update skips Transaction's `updated` hook, which
+                // clears the budget alerts of the rows whose share it changes.
+                $budgetTransactions->reweighTransactionSnapshots($this->shareChangedIds($candidates, $generalData));
             }
 
             if ($labelChange !== null) {
@@ -520,7 +518,8 @@ class TransactionController extends Controller
 
     /**
      * The rows whose stored value actually differs from what is being written.
-     * Comparing raw originals keeps a no-op edit out of the updated set.
+     * Comparing raw originals keeps a no-op edit out of the updated set. A
+     * share is compared as a share: the decimal column reads back as "30.00".
      *
      * @param  EloquentCollection<int, Transaction>  $transactions
      * @param  array<string, mixed>  $data
@@ -530,9 +529,27 @@ class TransactionController extends Controller
     {
         return $transactions->filter(
             fn (Transaction $candidate): bool => collect($data)->contains(
-                fn (mixed $value, string $field): bool => $candidate->getRawOriginal($field) !== $value,
+                fn (mixed $value, string $field): bool => $field === 'ownership_percentage'
+                    ? ! OwnershipShare::same($candidate->getRawOriginal($field), $value)
+                    : $candidate->getRawOriginal($field) !== $value,
             ),
         );
+    }
+
+    /**
+     * The ids among $candidates whose own share this edit changes.
+     *
+     * @param  EloquentCollection<int, Transaction>  $candidates
+     * @param  array<string, mixed>  $data
+     * @return array<int, string>
+     */
+    private function shareChangedIds(EloquentCollection $candidates, array $data): array
+    {
+        if (! array_key_exists('ownership_percentage', $data)) {
+            return [];
+        }
+
+        return $this->rowsNeedingUpdate($candidates, ['ownership_percentage' => $data['ownership_percentage']])->modelKeys();
     }
 
     /**

@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Enums\CategoryType;
-use App\Models\Account;
 use App\Models\Transaction;
 use App\Models\User;
 use Carbon\Carbon;
@@ -35,13 +34,14 @@ class CategorySpendingService
         $transactions = Transaction::query()
             ->where('transactions.user_id', $userId)
             ->whereBetween('transactions.transaction_date', [$from, $to])
-            // Joined rather than eager loaded: the percentage is the only column
-            // needed, and the join keeps this at the query count it had before
-            // ownership existed. It ignores the account's soft-delete scope, so
-            // a deleted account keeps its transactions in the totals.
+            // Joined rather than eager loaded: the owner's share of each row is
+            // weighed in SQL, and the join keeps this at the query count it had
+            // before ownership existed. It ignores the account's soft-delete
+            // scope, so a deleted account keeps its transactions in the totals.
             ->joinOwningAccount()
             ->withoutArchivedAccountActivity()
-            ->select('transactions.*', 'accounts.ownership_percentage')
+            ->select('transactions.*')
+            ->selectRaw(Transaction::OWNED_AMOUNT_SQL.' as owned_amount')
             ->with(['category'])
             ->get();
 
@@ -54,8 +54,8 @@ class CategorySpendingService
 
             $rows[] = [
                 'category_id' => $transaction->category_id,
-                // A shared account is only the user's at their percentage.
-                'amount' => Account::shareOf($transaction->amount, $transaction->ownership_percentage),
+                // Only the user's share of the row: its own, else its account's.
+                'amount' => (int) $transaction->getAttribute('owned_amount'),
             ];
         }
 

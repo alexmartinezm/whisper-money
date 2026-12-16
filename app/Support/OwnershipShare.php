@@ -31,7 +31,7 @@ final class OwnershipShare
      */
     public static function of(int $amount, float|int|null $percentage): int
     {
-        $hundredths = (int) round(($percentage ?? 100) * 100);
+        $hundredths = self::hundredths($percentage ?? 100);
 
         if ($hundredths >= 10000) {
             return $amount;
@@ -40,5 +40,25 @@ final class OwnershipShare
         $weighed = intdiv(abs($amount) * $hundredths + 5000, 10000);
 
         return $amount < 0 ? -$weighed : $weighed;
+    }
+
+    /**
+     * Whether two stored shares are the same share: null (inherit the
+     * account's) only equals null, and a number equals another at two
+     * decimals, whether it comes from the decimal column as "30.00" or from a
+     * request as 30.
+     */
+    public static function same(float|int|string|null $left, float|int|string|null $right): bool
+    {
+        if ($left === null || $right === null) {
+            return $left === $right;
+        }
+
+        return self::hundredths($left) === self::hundredths($right);
+    }
+
+    private static function hundredths(float|int|string $percentage): int
+    {
+        return (int) round((float) $percentage * 100);
     }
 }

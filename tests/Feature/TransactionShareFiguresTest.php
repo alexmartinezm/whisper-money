@@ -13,7 +13,6 @@ use App\Models\User;
 use App\Services\BudgetTransactionService;
 use App\Support\OwnershipShare;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Queue;
 use Laravel\Pennant\Feature;
 
 /*
@@ -191,8 +190,9 @@ describe('budgets', function () {
         expect($period->spentAmount())->toBe(40000);
     });
 
-    test('a bulk share edit re-weighs the budget snapshots without waiting for the queue', function () {
-        Queue::fake();
+    // Sync adaptation: the fork recomputes snapshots in the reassignment the
+    // bulk edit queues, under the rows' locks, so this runs that queue.
+    test('a bulk share edit re-weighs the budget snapshots', function () {
         ['account' => $account, 'period' => $period, 'transaction' => $first] = shareBudget($this, 100, null);
         $second = shareRow($account, $this->expense, -20000, null);
         app(BudgetTransactionService::class)->assignTransaction($second);

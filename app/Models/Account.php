@@ -175,16 +175,6 @@ class Account extends Model
     }
 
     /**
-     * The same slice, for callers holding the percentage without the model —
-     * the row-by-row aggregates read it off the owning-account join rather than
-     * loading an Account per transaction. One rounding rule, one place.
-     */
-    public static function shareOf(int $amount, int|float|null $percentage): int
-    {
-        return OwnershipShare::of($amount, $percentage);
-    }
-
-    /**
      * The linked loan account id, surfaced from the real estate detail. Guarded
      * on relationLoaded so serialization never triggers a lazy load, avoiding
      * N+1 queries when accounts are listed without the relation.
