@@ -8,7 +8,6 @@ import {
     parseSharePercentage,
     percentageForAmount,
     shareOfAmount,
-    withSharePercentage,
 } from '@/lib/transaction-share';
 import { type Account } from '@/types/account';
 import { type ServerTransaction } from '@/types/transaction';
@@ -129,30 +128,5 @@ describe('share maths', () => {
     it('writes a share with only the decimals it has', () => {
         expect(formatSharePercentage(50, 'en-US')).toBe('50%');
         expect(formatSharePercentage(35.71, 'es-ES')).toBe('35,71 %');
-    });
-});
-
-describe('withSharePercentage', () => {
-    it('sets the override and the share that now applies', () => {
-        expect(withSharePercentage(transaction(), 25, 50)).toMatchObject({
-            ownership_percentage: 25,
-            effective_ownership_percentage: 25,
-        });
-    });
-
-    it('hands the row back to its account on null', () => {
-        expect(
-            withSharePercentage(
-                transaction({
-                    ownership_percentage: 25,
-                    effective_ownership_percentage: 25,
-                }),
-                null,
-                50,
-            ),
-        ).toMatchObject({
-            ownership_percentage: null,
-            effective_ownership_percentage: 50,
-        });
     });
 });

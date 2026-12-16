@@ -176,20 +176,3 @@ export function formatSharePercentage(value: number, locale: string): string {
         maximumFractionDigits: 2,
     }).format(value / 100);
 }
-
-/**
- * The row once its share is saved: `null` hands it back to its account's
- * share. The effective share is set here because the update response does not
- * resolve it.
- */
-export function withSharePercentage(
-    transaction: ServerTransaction,
-    percentage: number | null,
-    accountShare: number,
-): ServerTransaction {
-    return {
-        ...transaction,
-        ownership_percentage: percentage,
-        effective_ownership_percentage: percentage ?? accountShare,
-    };
-}
