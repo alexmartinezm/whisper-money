@@ -37,6 +37,41 @@ test('demo account has restricted actions', function () {
     expect($demoUser->isDemoAccount())->toBeTrue();
 });
 
+test('demo account profile is read-only', function (array $changes) {
+    config(['app.demo.email' => 'demo@whisper.money']);
+
+    $demoUser = User::factory()->create([
+        'name' => 'Demo',
+        'email' => 'demo@whisper.money',
+        'password' => 'demo',
+        'currency_code' => 'USD',
+        'locale' => 'en',
+    ]);
+
+    $this->actingAs($demoUser)
+        ->patch(route('profile.update'), [
+            'name' => 'Demo',
+            'email' => 'demo@whisper.money',
+            'currency_code' => 'USD',
+            'locale' => 'en',
+            ...$changes,
+        ])
+        ->assertSessionHasErrors('demo');
+
+    $demoUser->refresh();
+
+    expect($demoUser->name)->toBe('Demo')
+        ->and($demoUser->email)->toBe('demo@whisper.money')
+        ->and($demoUser->currency_code)->toBe('USD')
+        ->and($demoUser->locale)->toBe('en')
+        ->and($demoUser->isDemoAccount())->toBeTrue();
+})->with([
+    'e-mail with the password' => [['email' => 'someone@example.com', 'password' => 'demo']],
+    'e-mail without a password' => [['email' => 'someone@example.com']],
+    'name only' => [['name' => 'Renamed']],
+    'currency and language' => [['currency_code' => 'EUR', 'locale' => 'es']],
+]);
+
 test('demo account cannot log in when demo is disabled', function () {
     config(['app.demo.email' => 'demo@whisper.money']);
     config(['app.demo.enabled' => false]);
@@ -123,5 +158,12 @@ test('regular user is not restricted', function () {
         'password_confirmation' => 'newpassword123',
     ])->assertSessionHasNoErrors();
 
-    expect($user->isDemoAccount())->toBeFalse();
+    $this->patch(route('profile.update'), [
+        'name' => 'Renamed',
+        'email' => $user->email,
+        'currency_code' => 'EUR',
+    ])->assertSessionHasNoErrors();
+
+    expect($user->refresh()->name)->toBe('Renamed')
+        ->and($user->isDemoAccount())->toBeFalse();
 });

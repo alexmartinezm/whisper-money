@@ -29,7 +29,7 @@ Route::middleware('auth')->group(function () {
 
     Route::get('settings/account', [ProfileController::class, 'account'])->name('account.edit');
     Route::patch('settings/profile', [ProfileController::class, 'update'])
-        ->middleware('throttle:password-confirmation')
+        ->middleware(['throttle:password-confirmation', 'block-demo'])
         ->name('profile.update');
     Route::patch('settings/timezone', [TimezoneController::class, 'update'])->name('timezone.update');
     Route::delete('settings/profile', [ProfileController::class, 'destroy'])
