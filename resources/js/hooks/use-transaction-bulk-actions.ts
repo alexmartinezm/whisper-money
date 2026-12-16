@@ -256,6 +256,8 @@ export function useTransactionBulkActions({
      * Applies a bulk edit to every row matching the filters, or to the ticked
      * rows. Either way the server hands the changed rows back, and those are
      * what the table shows: a split transaction it skipped stays as it was.
+     * Resolves to the server's answer, or null when nothing was sent or the
+     * edit failed.
      */
     async function applyBulkEdit(
         changes:
@@ -269,9 +271,9 @@ export function useTransactionBulkActions({
             alwaysAnnounce?: boolean;
         },
         failure: { log: string; toast: string },
-    ): Promise<boolean> {
+    ): Promise<BulkUpdateResult | null> {
         if (selectedIds.length === 0 && !reachesAllMatching) {
-            return false;
+            return null;
         }
 
         setIsBulkUpdating(true);
@@ -293,7 +295,7 @@ export function useTransactionBulkActions({
                 clearSelection();
                 onServerChanged?.();
 
-                return true;
+                return result;
             }
 
             const result = await transactionSyncService.updateMany(
@@ -310,14 +312,14 @@ export function useTransactionBulkActions({
 
             setRowSelection({});
 
-            return true;
+            return result;
         } catch (error) {
             console.error(failure.log, error);
             if (announceOutcome) {
                 toast.error(failure.toast);
             }
 
-            return false;
+            return null;
         } finally {
             // Never leave "Updating transactions..." up after a failure. No
             // id would dismiss every toast, the success one included.
@@ -411,7 +413,7 @@ export function useTransactionBulkActions({
 
     /** Sets the user's share of each row; null hands each back to its account's. */
     async function handleBulkShareChange(percentage: number | null) {
-        const updated = await applyBulkEdit(
+        const result = await applyBulkEdit(
             { ownership_percentage: percentage },
             { describe: bulkEditOutcome },
             {
@@ -420,7 +422,8 @@ export function useTransactionBulkActions({
             },
         );
 
-        if (updated && !reachesAllMatching) {
+        // A share re-sent as it is stored changes no row and no figure.
+        if (result && result.updated_count > 0 && !reachesAllMatching) {
             onTransactionsChanged?.();
         }
     }

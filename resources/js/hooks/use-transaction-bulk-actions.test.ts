@@ -690,5 +690,38 @@ describe('useTransactionBulkActions', () => {
             expect(sync.updateMany).not.toHaveBeenCalled();
             expect(onServerChanged).toHaveBeenCalled();
         });
+
+        it('leaves the rows and the page alone when the server changed none', async () => {
+            const onTransactionsChanged = vi.fn();
+            const rows = [transaction('a', { ownership_percentage: 50 })];
+            const { result } = renderBulk(rows, ['a'], {
+                canShare: true,
+                onTransactionsChanged,
+            });
+
+            await act(() => result.current.bulk.barProps.onShareChange!(50));
+
+            expect(result.current.rows).toEqual(rows);
+            expect(onTransactionsChanged).not.toHaveBeenCalled();
+        });
+
+        it('says the share could not be saved, and keeps the selection', async () => {
+            sync.updateMany.mockRejectedValue(new Error('422'));
+            vi.spyOn(console, 'error').mockImplementation(() => {});
+            const onTransactionsChanged = vi.fn();
+            const { result } = renderBulk([transaction('a')], ['a'], {
+                canShare: true,
+                announceOutcome: true,
+                onTransactionsChanged,
+            });
+
+            await act(() => result.current.bulk.barProps.onShareChange!(25));
+
+            expect(toastMock.error).toHaveBeenCalledWith(
+                'Your share could not be saved.',
+            );
+            expect(result.current.rowSelection).toEqual({ a: true });
+            expect(onTransactionsChanged).not.toHaveBeenCalled();
+        });
     });
 });

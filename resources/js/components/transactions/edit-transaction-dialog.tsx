@@ -130,6 +130,11 @@ interface EditTransactionDialogProps {
      * whose compact list has no row menu to reach them from.
      */
     rowActions?: TransactionRowActionHandlers;
+    /**
+     * Edit mode: offers the "My share" row, as the table's `canShare` says
+     * (the `TransactionShare` flag, never on a widget's rows).
+     */
+    canShare?: boolean;
     mode: 'create' | 'edit';
     initialAccountId?: string | null;
     /**
@@ -250,6 +255,7 @@ export function EditTransactionDialog({
     onDelete,
     onSplit,
     rowActions,
+    canShare = false,
     mode,
     initialAccountId = null,
     duplicateFrom = null,
@@ -301,6 +307,7 @@ export function EditTransactionDialog({
         transaction: mode === 'edit' ? transaction : null,
         accounts,
         open,
+        canShare,
     });
     const [decryptedAccountNames, setDecryptedAccountNames] = useState<
         Map<string, string>

@@ -65,7 +65,6 @@ export function BulkShareSelect({
             trigger={trigger}
             title={drawer?.title ?? title}
             description={drawer?.description}
-            side="top"
             align="center"
             className="w-[320px]"
         >

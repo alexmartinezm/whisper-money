@@ -1,9 +1,5 @@
 import { useBackCloses } from '@/hooks/use-back-closes';
-import { useTransactionShareFlag } from '@/hooks/use-transaction-share-flag';
-import {
-    accountSharePercentage,
-    withSharePercentage,
-} from '@/lib/transaction-share';
+import { accountSharePercentage } from '@/lib/transaction-share';
 import { type Account } from '@/types/account';
 import { type ServerTransaction } from '@/types/transaction';
 import { useState } from 'react';
@@ -14,7 +10,7 @@ import { useState } from 'react';
  * and whether the "My share" view is open over the form.
  */
 export interface TransactionShareDraft {
-    /** Off without the `TransactionShare` flag, or with no row to edit. */
+    /** Off unless the table offers the share, or with no row to edit. */
     enabled: boolean;
     percentage: number | null;
     accountShare: number;
@@ -25,21 +21,24 @@ export interface TransactionShareDraft {
     apply: (percentage: number | null) => void;
     /** What Save sends: the share, only when it changed. */
     changes: () => { ownership_percentage?: number | null };
-    /** The saved row with its share, as the update response leaves it out. */
-    applyTo: (transaction: ServerTransaction) => ServerTransaction;
 }
 
 export function useTransactionShareDraft({
     transaction,
     accounts,
     open,
+    canShare,
 }: {
     /** The row being edited; null while creating one. */
     transaction: ServerTransaction | null;
     accounts: Account[];
     open: boolean;
+    /**
+     * The table's `canShare`: the `TransactionShare` flag, and false for rows
+     * that cannot carry a share of their own (a widget's).
+     */
+    canShare: boolean;
 }): TransactionShareDraft {
-    const flag = useTransactionShareFlag();
     const saved = transaction?.ownership_percentage ?? null;
     const [percentage, setPercentage] = useState<number | null>(saved);
     const [isViewOpen, setIsViewOpen] = useState(false);
@@ -55,7 +54,7 @@ export function useTransactionShareDraft({
         setIsViewOpen(false);
     }
 
-    const enabled = flag && transaction !== null;
+    const enabled = canShare && transaction !== null;
     const accountShare = transaction
         ? accountSharePercentage(transaction, accounts)
         : 100;
@@ -77,7 +76,5 @@ export function useTransactionShareDraft({
             setIsViewOpen(false);
         },
         changes: () => (changed ? { ownership_percentage: percentage } : {}),
-        applyTo: (row) =>
-            changed ? withSharePercentage(row, percentage, accountShare) : row,
     };
 }

@@ -66,6 +66,7 @@ export function TransactionRowDialogs({
                         : undefined
                 }
                 rowActions={editing.dialogRowActions}
+                canShare={editing.canShare}
                 mode="edit"
             />
 

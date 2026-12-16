@@ -1,4 +1,7 @@
-import { PrivacyModeProvider } from '@/contexts/privacy-mode-context';
+import {
+    FixedPrivacyMode,
+    PrivacyModeProvider,
+} from '@/contexts/privacy-mode-context';
 import { type Category } from '@/types/category';
 import { type Label } from '@/types/label';
 import { type DecryptedTransaction } from '@/types/transaction';
@@ -404,6 +407,41 @@ describe('TransactionListRow', () => {
             expect(
                 screen.getByTestId('transaction-share-total'),
             ).toHaveTextContent('of €42.50');
+        });
+
+        it('keeps the category whole while the flag is off', () => {
+            renderRow({
+                transaction: buildTransaction({
+                    account: halfAccount,
+                    ownership_percentage: 25,
+                } as never),
+            });
+
+            expect(screen.getByText('Groceries').className).toBe('shrink-0');
+        });
+
+        it('masks your part, the share and the total in privacy mode', () => {
+            render(
+                <FixedPrivacyMode enabled>
+                    <TransactionListRow
+                        transaction={buildTransaction({
+                            account: halfAccount,
+                            ownership_percentage: 25,
+                        } as never)}
+                        categories={[groceries]}
+                        labels={labels}
+                        selected={false}
+                        selectionActive={false}
+                        onToggleSelect={vi.fn()}
+                        onOpen={vi.fn()}
+                        showShare
+                    />
+                </FixedPrivacyMode>,
+            );
+
+            expect(screen.getByTestId('transaction-share-chip')).toBeTruthy();
+            expect(screen.getByTestId('transaction-share-total')).toBeTruthy();
+            expect(row().textContent).not.toMatch(/\d/);
         });
     });
 });

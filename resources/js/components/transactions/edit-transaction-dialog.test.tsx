@@ -23,7 +23,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EditTransactionDialog } from './edit-transaction-dialog';
 
 const inertiaProps = vi.hoisted(() => ({
-    features: { transactionShare: false },
     auth: { user: { currency_code: 'EUR' } },
     currencies: {
         profile: [{ code: 'EUR', name: 'Euro' }],
@@ -38,8 +37,6 @@ vi.mock('@inertiajs/react', () => ({
     router: { delete: vi.fn(), visit: vi.fn() },
     usePage: () => ({ props: inertiaProps }),
 }));
-
-const features = inertiaProps.features;
 
 vi.mock('@/contexts/privacy-mode-context', () => ({
     usePrivacyMode: () => ({ isPrivacyModeEnabled: false }),
@@ -203,10 +200,12 @@ vi.mock('@/components/ui/dialog', async () => {
         DialogContent: ({
             children,
             onOpenAutoFocus,
+            onEscapeKeyDown,
             ...props
         }: React.HTMLAttributes<HTMLDivElement> & {
             children: React.ReactNode;
             onOpenAutoFocus?: (event: Event) => void;
+            onEscapeKeyDown?: (event: KeyboardEvent) => void;
         }) => {
             const contentRef = useRef<HTMLDivElement>(null);
 
@@ -225,7 +224,17 @@ vi.mock('@/components/ui/dialog', async () => {
             }, [onOpenAutoFocus]);
 
             return (
-                <div ref={contentRef} data-testid="dialog-content" {...props}>
+                <div
+                    ref={contentRef}
+                    data-testid="dialog-content"
+                    // Radix hands Escape to the content before dismissing.
+                    onKeyDown={(event) => {
+                        if (event.key === 'Escape') {
+                            onEscapeKeyDown?.(event.nativeEvent);
+                        }
+                    }}
+                    {...props}
+                >
                     {children}
                 </div>
             );
@@ -1194,7 +1203,7 @@ describe('EditTransactionDialog', () => {
             ownership_percentage: 50,
         };
 
-        function renderShareDialog(onSuccess = vi.fn()) {
+        function renderShareDialog(onSuccess = vi.fn(), canShare = true) {
             render(
                 <EditTransactionDialog
                     transaction={manualTransaction}
@@ -1205,6 +1214,7 @@ describe('EditTransactionDialog', () => {
                     open
                     onOpenChange={vi.fn()}
                     onSuccess={onSuccess}
+                    canShare={canShare}
                     mode="edit"
                 />,
             );
@@ -1225,21 +1235,36 @@ describe('EditTransactionDialog', () => {
         }
 
         beforeEach(() => {
-            features.transactionShare = true;
             vi.mocked(transactionSyncService.update).mockResolvedValue(
                 {} as never,
             );
         });
 
-        afterEach(() => {
-            features.transactionShare = false;
-        });
-
-        it('is not offered without the TransactionShare flag', () => {
-            features.transactionShare = false;
-            renderShareDialog();
+        it('is not offered, nor sent, unless the table offers the share', async () => {
+            renderShareDialog(vi.fn(), false);
 
             expect(screen.queryByTestId('transaction-share-row')).toBeNull();
+
+            fireEvent.click(screen.getByTestId('submit-transaction'));
+
+            await waitFor(() =>
+                expect(transactionSyncService.update).toHaveBeenCalled(),
+            );
+            expect(
+                vi.mocked(transactionSyncService.update).mock.calls[0][1],
+            ).not.toHaveProperty('ownership_percentage');
+        });
+
+        it('steps back to the form on Esc', () => {
+            renderShareDialog();
+
+            fireEvent.click(screen.getByTestId('transaction-share-row'));
+            fireEvent.keyDown(screen.getByTestId('transaction-share-panel'), {
+                key: 'Escape',
+            });
+
+            expect(screen.queryByTestId('transaction-share-panel')).toBeNull();
+            expect(screen.getByTestId('submit-transaction')).toBeTruthy();
         });
 
         it("says the share follows the account's, and sends none when it is left alone", async () => {
@@ -1321,6 +1346,7 @@ describe('EditTransactionDialog', () => {
                     open
                     onOpenChange={vi.fn()}
                     onSuccess={onSuccess}
+                    canShare
                     mode="edit"
                 />,
             );

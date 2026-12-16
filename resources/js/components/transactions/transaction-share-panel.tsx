@@ -1,3 +1,4 @@
+import { readableDescription } from '@/components/transactions/transaction-description';
 import {
     TransactionShareForm,
     useTransactionShareForm,
@@ -9,14 +10,13 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
-import { useLocale } from '@/hooks/use-locale';
-import { formatSharePercentage } from '@/lib/transaction-share';
-import { type ServerTransaction } from '@/types/transaction';
+import { useFormatSharePercentage } from '@/hooks/use-format-share-percentage';
+import { type DecryptedTransaction } from '@/types/transaction';
 import { __ } from '@/utils/i18n';
 import { ChevronLeft, ChevronRight, Users } from 'lucide-react';
 
 interface TransactionSharePanelProps {
-    transaction: ServerTransaction;
+    transaction: DecryptedTransaction;
     /** The share being edited: the transaction's own, or null for the account's. */
     percentage: number | null;
     accountShare: number;
@@ -38,7 +38,7 @@ export function TransactionSharePanel({
     onApply,
     onBack,
 }: TransactionSharePanelProps) {
-    const locale = useLocale();
+    const formatShare = useFormatSharePercentage();
     const form = useTransactionShareForm(percentage ?? accountShare);
 
     return (
@@ -68,7 +68,7 @@ export function TransactionSharePanel({
                     <DialogTitle>{__('My share')}</DialogTitle>
                     <DialogDescription className="flex min-w-0 gap-1">
                         <span className="truncate">
-                            {transaction.description}
+                            {readableDescription(transaction)}
                         </span>
                         <span aria-hidden>·</span>
                         <AmountDisplay
@@ -107,7 +107,7 @@ export function TransactionSharePanel({
                     onClick={() => onApply(null)}
                 >
                     {__("Use the account's (:share)", {
-                        share: formatSharePercentage(accountShare, locale),
+                        share: formatShare(accountShare),
                     })}
                 </Button>
             </div>
@@ -130,7 +130,7 @@ export function TransactionShareRow({
     disabled?: boolean;
     onOpen: () => void;
 }) {
-    const locale = useLocale();
+    const formatShare = useFormatSharePercentage();
 
     return (
         <button
@@ -153,7 +153,7 @@ export function TransactionShareRow({
                 </span>
             </span>
             <span className="shrink-0 font-mono text-sm">
-                {formatSharePercentage(percentage ?? accountShare, locale)}
+                {formatShare(percentage ?? accountShare)}
             </span>
             <ChevronRight
                 aria-hidden
