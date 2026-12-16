@@ -41,6 +41,7 @@ it('repeats a line every period of its frequency from the anchor date', function
     'monthly' => [ForecastFrequency::Monthly, ['2027-01-15', '2027-02-15', '2027-03-15', '2027-04-15', '2027-05-15', '2027-06-15', '2027-07-15', '2027-08-15', '2027-09-15', '2027-10-15', '2027-11-15', '2027-12-15']],
     'bimonthly' => [ForecastFrequency::Bimonthly, ['2027-01-15', '2027-03-15', '2027-05-15', '2027-07-15', '2027-09-15', '2027-11-15']],
     'quarterly' => [ForecastFrequency::Quarterly, ['2027-01-15', '2027-04-15', '2027-07-15', '2027-10-15']],
+    'semiannual' => [ForecastFrequency::Semiannual, ['2027-01-15', '2027-07-15']],
     'yearly' => [ForecastFrequency::Yearly, ['2027-01-15']],
     'once' => [ForecastFrequency::Once, ['2027-01-15']],
 ]);

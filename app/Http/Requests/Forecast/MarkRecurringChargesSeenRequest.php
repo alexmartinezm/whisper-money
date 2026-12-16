@@ -10,11 +10,12 @@ use Illuminate\Foundation\Http\FormRequest;
  * The recurring charges the panel showed as new when the user opened it, by
  * their keys (see RecurringCharge::$key). Sync adaptation: upstream stores
  * any key without looking it up; here the keys are looked up among the
- * charges the user pays now in their active space, worked out again as
- * RecurringChargeRequest does, and a key of someone else's charge, of
- * another space's or of one nobody pays is dropped in silence. The response
- * is the same either way, so it never tells which keys name a charge, and
- * nothing is stored under a key that is not the user's.
+ * charges the user pays in their active space, as RecurringCharges last
+ * worked them out (the ones the panel showed, as RecurringChargeRequest
+ * reads them), and a key of someone else's charge, of another space's or
+ * of one nobody pays is dropped in silence. The response is the same
+ * either way, so it never tells which keys name a charge, and nothing is
+ * stored under a key that is not the user's.
  */
 class MarkRecurringChargesSeenRequest extends FormRequest
 {

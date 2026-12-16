@@ -93,6 +93,8 @@ export function lineKindLabel(kind: ForecastLineKind): string {
             return __('Bimonthly');
         case 'quarterly':
             return __('Quarterly');
+        case 'semiannual':
+            return __('Semiannual');
         case 'yearly':
             return __('Yearly');
         case 'once':

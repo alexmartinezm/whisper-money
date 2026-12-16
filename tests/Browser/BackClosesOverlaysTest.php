@@ -1,16 +1,13 @@
 <?php
 
-use App\Features\RecurringChargesInTransactions;
 use App\Models\User;
-use Laravel\Pennant\Feature;
 
 use function Pest\Laravel\actingAs;
 
 /**
  * The browser's back (a phone's back gesture) closes what the Transactions
  * page opened on top of itself, innermost first, instead of leaving for the
- * page before it. The transaction dialog does it for everyone; the recurring
- * charges panel only exists with its flag on.
+ * page before it.
  */
 beforeEach(function () {
     config(['subscriptions.enabled' => false]);
@@ -67,7 +64,6 @@ function assertNotRemounted(mixed $page): mixed
 it('closes a recurring charge, then the panel, before leaving the page', function () {
     // The detector reads the owner's today: the day the history was booked for.
     $this->travelTo('2026-11-26 12:00:00');
-    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
 
     $page = transactionsFromDashboard(390, 844)
         ->click('[data-testid="recurring-charges-button"]')
@@ -88,7 +84,7 @@ it('closes a recurring charge, then the panel, before leaving the page', functio
     goBack($page)->assertPathIs('/dashboard')->assertNoJavascriptErrors();
 });
 
-it('closes the transaction dialog before leaving the page, with no flag on', function () {
+it('closes the transaction dialog before leaving the page', function () {
     $page = transactionsFromDashboard(390, 844)
         ->click('MAPFRE HOGAR')
         ->assertVisible('[role="dialog"]');

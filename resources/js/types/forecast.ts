@@ -22,6 +22,7 @@ export type ForecastLineKind =
     | 'monthly'
     | 'bimonthly'
     | 'quarterly'
+    | 'semiannual'
     | 'yearly'
     | 'once'
     | 'transfer';
@@ -433,7 +434,13 @@ export interface ForecastRecurringCharge {
     accountId: string;
     accountName: string | null;
     currencyCode: string;
-    frequency: 'weekly' | 'monthly' | 'bimonthly' | 'quarterly' | 'yearly';
+    frequency:
+        | 'weekly'
+        | 'monthly'
+        | 'bimonthly'
+        | 'quarterly'
+        | 'semiannual'
+        | 'yearly';
     /** The median of its last three charges, positive, in minor units. */
     amount: number;
     /** What it costs a month and a year at its frequency. */
