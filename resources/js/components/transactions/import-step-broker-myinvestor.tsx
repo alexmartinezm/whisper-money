@@ -7,10 +7,11 @@ import {
     portfolioAccountOptions,
 } from '@/lib/broker-imports/broker-accounts';
 import {
+    accountNumberTail,
     fileBalanceToday,
     investedOrders,
-    MYINVESTOR_CASH_NAME,
     MYINVESTOR_PORTFOLIO_NAME,
+    myInvestorCashName,
     myInvestorCashSummary,
     myInvestorCurrency,
     myInvestorInvestedToday,
@@ -20,6 +21,7 @@ import {
     type MyInvestorSecuritiesImport,
     type MyInvestorSecuritiesPlan,
 } from '@/lib/broker-imports/myinvestor-import';
+import { readableAccountName } from '@/lib/readable-account-name';
 import { formatAccountType, type Account } from '@/types/account';
 import { formatDateMedium } from '@/utils/date';
 import { __ } from '@/utils/i18n';
@@ -36,7 +38,7 @@ import {
     InvestedAndValueFields,
     Panel,
     PortfolioSummaryTiles,
-    RememberedAccountsBox,
+    RememberedAccountBox,
     ReplacesFromNote,
     SummaryTile,
     useMonthRange,
@@ -81,15 +83,21 @@ export function ImportStepBrokerMyInvestorCash({
 
     return (
         <div className="flex flex-col gap-4">
-            {!showPickers && remembered && cashAccount && (
-                <RememberedAccountsBox
-                    importedAt={remembered.lastImportedAt}
-                    accounts={[{ name: cashAccount.name }]}
+            {!showPickers && (
+                <RememberedAccountBox
+                    remembered={remembered}
+                    account={cashAccount}
                     onChange={change}
                 />
             )}
             <Panel
-                title={__('Current account')}
+                title={
+                    file.accountNumber
+                        ? __('Current account ··:digits', {
+                              digits: accountNumberTail(file.accountNumber),
+                          })
+                        : __('Current account')
+                }
                 tag={__(':count transactions', {
                     count: file.movements.length,
                 })}
@@ -103,7 +111,7 @@ export function ImportStepBrokerMyInvestorCash({
                         value={plan.cash}
                         accounts={cashOptions}
                         createLabel={__('Create “:name” · :type', {
-                            name: MYINVESTOR_CASH_NAME,
+                            name: myInvestorCashName(file),
                             type: formatAccountType('savings'),
                         })}
                         replacesFrom={replacesFrom}
@@ -146,7 +154,7 @@ export function ImportStepBrokerMyInvestorCash({
                 <BankConnectedNotice>
                     {__(
                         '“:account” is connected to your bank: its transactions and balance come from the sync, so this file has nothing to import into it.',
-                        { account: cashAccount.name },
+                        { account: readableAccountName(cashAccount) },
                     )}
                 </BankConnectedNotice>
             )}
@@ -189,10 +197,10 @@ export function ImportStepBrokerMyInvestorSecurities({
 
     return (
         <div className="flex flex-col gap-4">
-            {!showPickers && remembered && portfolioAccount && (
-                <RememberedAccountsBox
-                    importedAt={remembered.lastImportedAt}
-                    accounts={[{ name: portfolioAccount.name }]}
+            {!showPickers && (
+                <RememberedAccountBox
+                    remembered={remembered}
+                    account={portfolioAccount}
                     onChange={change}
                 />
             )}

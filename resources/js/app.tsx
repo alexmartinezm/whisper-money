@@ -43,6 +43,7 @@ import {
     isUnattendedRequestNoise,
     SENTRY_COLLECTION_OPTIONS,
     SENTRY_SESSION_LIFECYCLE,
+    withoutExchangeRateQuery,
 } from './lib/sentry';
 import { installSessionExpiryRecovery } from './lib/session-expiry-recovery';
 import { trackUnattendedRequests } from './lib/unattended-requests';
@@ -68,6 +69,7 @@ Sentry.init({
     ],
     tracesSampleRate: 0,
     ...SENTRY_COLLECTION_OPTIONS,
+    beforeBreadcrumb: withoutExchangeRateQuery,
     beforeSend(event) {
         if (
             isChunkLoadErrorEvent(event) ||

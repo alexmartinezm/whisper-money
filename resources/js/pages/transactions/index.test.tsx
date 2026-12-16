@@ -49,10 +49,28 @@ vi.mock('@/layouts/app/app-sidebar-layout', () => ({
 }));
 vi.mock('@inertiajs/react', () => ({
     Head: () => null,
-    usePage: () => ({
-        props: { features: { recurringInTransactions: false } },
-    }),
+    router: { post: vi.fn(), visit: vi.fn() },
 }));
+
+function renderPage() {
+    render(
+        <Transactions
+            {...({
+                transactions: { data: [] },
+                dayTotals: {},
+                appliedFilters: {},
+                categories: [],
+                accounts: [],
+                banks: [],
+                labels: [],
+                automationRules: [],
+                hasAiConsent: false,
+                aiConsentPromptDismissed: false,
+                lastVisitAt: null,
+            } as unknown as ComponentProps<typeof Transactions>)}
+        />,
+    );
+}
 
 describe('Transactions page', () => {
     beforeEach(() => {
@@ -60,26 +78,16 @@ describe('Transactions page', () => {
     });
 
     it('asks for the filter summary again when the table reports a local edit', () => {
-        render(
-            <Transactions
-                {...({
-                    transactions: { data: [] },
-                    dayTotals: {},
-                    appliedFilters: {},
-                    categories: [],
-                    accounts: [],
-                    banks: [],
-                    labels: [],
-                    automationRules: [],
-                    hasAiConsent: false,
-                    aiConsentPromptDismissed: false,
-                    lastVisitAt: null,
-                } as unknown as ComponentProps<typeof Transactions>)}
-            />,
-        );
+        renderPage();
 
         table.props?.onTransactionsChanged?.();
 
         expect(refreshSummary).toHaveBeenCalledOnce();
+    });
+
+    it('gives the rows their recurring charge mark with no flag to read (sync adaptation)', () => {
+        renderPage();
+
+        expect(table.props?.markOf).toBeTypeOf('function');
     });
 });

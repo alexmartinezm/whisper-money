@@ -1,4 +1,5 @@
 import { store as storeAccount } from '@/actions/App/Http/Controllers/Settings/AccountController';
+import { ownsBalanceUpdates } from '@/hooks/use-owns-balance-updates';
 import { dailyInvested, type BalancePoint } from '@/lib/broker-imports/series';
 import {
     atBrokerStage,
@@ -235,6 +236,26 @@ export async function writeBalanceSeries(
     }
 
     return allWritten;
+}
+
+/**
+ * Writes a portfolio-only file's daily balances. False when they were not
+ * all written, or not sent at all.
+ */
+export async function writePortfolioSeries(
+    kind: BrokerFileKind,
+    account: Account,
+    balances: BulkBalance[],
+): Promise<boolean> {
+    // The plan never picks an account whose balance is not the app's, such
+    // as one connected to a bank (see portfolioAccountOptions). Should one get
+    // through, nothing is sent and the user hears the balances are missing.
+    return (
+        ownsBalanceUpdates(account) &&
+        (await writeBalanceSeries(kind, [
+            { role: 'portfolio', account, balances },
+        ]))
+    );
 }
 
 /**

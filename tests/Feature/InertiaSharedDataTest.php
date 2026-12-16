@@ -111,7 +111,6 @@ test('shared feature flags do not include coinbase flag', function () {
         'customDashboards' => false,
         'transactionShare' => false,
         'forecast' => false,
-        'recurringInTransactions' => false,
     ]);
 });
 
@@ -149,7 +148,6 @@ test('an authenticated user\'s shared flags no longer carry the retired Recurrin
         'customDashboards',
         'transactionShare',
         'forecast',
-        'recurringInTransactions',
     ]);
 });
 
@@ -411,13 +409,14 @@ test('guests never get AI import mapping', function () {
     $response->assertInertia(fn (Assert $page) => $page->where('aiImportMappingEnabled', false));
 });
 
-test('shared feature flags no longer carry the broker imports flag', function () {
+test('shared feature flags no longer carry the broker imports or recurring charges flags', function () {
     $user = User::factory()->onboarded()->create();
 
     actingAs($user)->withoutVite()->get(route('dashboard'))
         ->assertInertia(fn (Assert $page) => $page
             ->has('features.cashflow')
             ->missing('features.brokerImports')
+            ->missing('features.recurringInTransactions')
         );
 });
 
