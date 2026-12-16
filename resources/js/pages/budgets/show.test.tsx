@@ -50,7 +50,7 @@ vi.mock('@/components/transactions/transaction-list', () => ({
 }));
 
 const NOTE =
-    'Each row shows the full amount charged by the bank. The totals above only count your share of the transactions you share with someone else.';
+    'Each row shows the full amount charged by the bank. The totals above only count your share of the accounts you share with someone else.';
 
 const budget = {
     id: 'budget-1',

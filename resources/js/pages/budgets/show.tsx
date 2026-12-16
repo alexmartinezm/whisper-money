@@ -260,7 +260,7 @@ export default function BudgetShow({
                                 {hasSharedTransactions && !rowsShowShare && (
                                     <p className="text-xs text-muted-foreground">
                                         {__(
-                                            'Each row shows the full amount charged by the bank. The totals above only count your share of the transactions you share with someone else.',
+                                            'Each row shows the full amount charged by the bank. The totals above only count your share of the accounts you share with someone else.',
                                         )}
                                     </p>
                                 )}
