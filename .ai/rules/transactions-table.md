@@ -27,6 +27,12 @@ paths:
   - resources/js/lib/transaction-splits.ts
   - app/Services/TransactionDayTotals.php
   - app/Services/TransactionFilterSummary.php
+  - resources/js/lib/transaction-share.ts
+  - 'resources/js/components/transactions/transaction-share-*.tsx'
+  - resources/js/components/transactions/bulk-share-select.tsx
+  - 'resources/js/hooks/use-transaction-share-*.ts'
+  - resources/js/hooks/use-format-share-percentage.ts
+  - resources/js/components/dashboard/custom-dashboards/widget-transaction-table.tsx
 ---
 
 # Transactions table

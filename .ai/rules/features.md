@@ -1,6 +1,8 @@
 ---
 paths:
   - '{app/Http/Controllers/TransactionController.php,app/Http/Requests/UpdateTransactionRequest.php,app/Http/Requests/BulkUpdateTransactionsRequest.php,app/Http/Requests/Concerns/ValidatesTransactionShare.php,app/Features/TransactionShare.php}'
+  - app/Http/Middleware/HandleInertiaRequests.php
+  - app/Models/Transaction.php
 ---
 
 # Features
