@@ -409,13 +409,15 @@ class TransactionController extends Controller
             ], 400);
         }
 
+        $shareChangedIds = [];
+
         $result = DB::transaction(function () use (
             $user,
             $transactionIds,
             $request,
             $updateData,
             $labelChange,
-            $budgetTransactions,
+            &$shareChangedIds,
         ): array {
             $lockedTransactions = $this->lockBulkTargets($request);
 
@@ -438,9 +440,7 @@ class TransactionController extends Controller
             if ($generalData !== []) {
                 $candidates = $this->rowsNeedingUpdate($lockedTransactions, $generalData);
                 $changedIds = $changedIds->merge($this->massUpdate($candidates, $generalData));
-                // The mass update skips Transaction's `updated` hook, which
-                // clears the budget alerts of the rows whose share it changes.
-                $budgetTransactions->reweighTransactionSnapshots($this->shareChangedIds($candidates, $generalData));
+                $shareChangedIds = $this->shareChangedIds($candidates, $generalData);
             }
 
             if ($labelChange !== null) {
@@ -464,6 +464,10 @@ class TransactionController extends Controller
         if ($result['updated_ids'] !== []) {
             ReassignTransactionsToBudgets::dispatch($result['updated_ids'], notify: false);
         }
+
+        // Past the commit on purpose: inside the edit it would lock budget
+        // periods while holding the transactions' row locks.
+        $budgetTransactions->forgetLimitAlertsOfTransactions($shareChangedIds);
 
         return response()->json([
             'message' => 'Transactions updated successfully',

@@ -12,7 +12,6 @@ use App\Events\TransactionCreated;
 use App\Events\TransactionDeleted;
 use App\Events\TransactionUpdated;
 use App\Models\Concerns\BelongsToSpace;
-use App\Services\BudgetTransactionService;
 use App\Services\CashflowBlockQuery;
 use App\Services\CategoryTree;
 use App\Services\PeriodComparator;
@@ -150,17 +149,6 @@ class Transaction extends Model
             }
 
             $transaction->source_date = $transaction->getOriginal('transaction_date');
-        });
-
-        // Budget amounts are snapshots taken when the transaction is assigned.
-        // The assignment queued on every update (TransactionUpdated) rewrites
-        // them at the new share; this clears the alerts sent for their periods.
-        // Hooked here rather than in the controller so every save is covered;
-        // the bulk edit's mass update fires no event and reweighs itself.
-        static::updated(function (Transaction $transaction): void {
-            if ($transaction->wasChanged('ownership_percentage')) {
-                app(BudgetTransactionService::class)->reweighTransactionSnapshots([$transaction->id]);
-            }
         });
     }
 

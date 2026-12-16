@@ -297,21 +297,24 @@ class BudgetTransactionService
 
     /**
      * Clear the limit alerts of the periods holding budget rows of
-     * transactions whose own share just changed, or was reset to inherit their
-     * account's.
+     * transactions whose own share a bulk edit just changed, or reset to
+     * inherit their account's.
      *
-     * Queues nothing: every write of a share already queues the assignment that
-     * rewrites those rows, {@see AssignTransactionToBudget} after a save and
-     * {@see ReassignTransactionsToBudgets} after the bulk edit, and that
-     * assignment reads the share from the row it locks, so it is never the
-     * stale copy of an earlier save. Called inside the write's own database
-     * transaction, while it holds the transactions' row locks, so the alerts
-     * are cleared with the share or not at all.
+     * The snapshots are rewritten by the {@see ReassignTransactionsToBudgets}
+     * the bulk edit queues, which sends no alert and so never re-evaluates
+     * them; this stands in for that, as {@see self::reweighAccountSnapshots()}
+     * does for an account's share. A single save needs none of it: its
+     * {@see AssignTransactionToBudget} assigns with alerts on, and
+     * {@see BudgetNotificationService} re-evaluates each current period there.
+     *
+     * Call it once the edit has committed: inside the edit, while it holds
+     * the transactions' row locks, it would lock periods after transactions,
+     * the reverse of the order the historical and catch-all jobs take them in.
      *
      * @param  array<int, string>  $transactionIds
      * @return int the number of periods whose alerts were cleared
      */
-    public function reweighTransactionSnapshots(array $transactionIds): int
+    public function forgetLimitAlertsOfTransactions(array $transactionIds): int
     {
         if ($transactionIds === []) {
             return 0;
