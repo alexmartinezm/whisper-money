@@ -18,7 +18,9 @@ use App\Models\User;
 use App\Services\BudgetTransactionService;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Events\CallQueuedListener;
+use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
@@ -271,22 +273,18 @@ describe('a single edit', function () {
         Mail::assertQueued(BudgetNotificationEmail::class, fn (BudgetNotificationEmail $mail): bool => $mail->type === BudgetNotificationType::OverLimit);
     });
 
-    test('a save that leaves the share as it is reads no budget table and keeps the alerts', function () {
+    test('a save that sends the stored share again is no change: it runs no query and queues no assignment', function () {
         $period = snapshotSharePeriod($this->user, $this->expense);
         $transaction = snapshotShareRow(snapshotShareAccount($this->user, 100), $this->expense, -80000, 35.71);
-        markLimitAlertsSent($period);
         Queue::fake();
         $transaction = $transaction->fresh();
 
-        $notes = countQueries(fn () => $transaction->update(['notes' => 'Shared dinner']));
         $sameShare = countQueries(fn () => $transaction->update(['ownership_percentage' => 35.71]));
 
-        $budgetQueries = collect([...$notes['queries'], ...$sameShare['queries']])
-            ->filter(fn (string $sql): bool => str_contains($sql, 'budget_'));
-
-        expect($budgetQueries->all())->toBe([])
-            ->and($sameShare['count'])->toBe(0)
-            ->and(limitAlertsSent($period))->toBeTrue();
+        expect($sameShare['count'])->toBe(0)
+            ->and($transaction->wasChanged())->toBeFalse()
+            ->and(snapshotsOf($transaction))->toBe([$period->id => 28568]);
+        Queue::assertNothingPushed();
     });
 });
 
@@ -365,6 +363,77 @@ describe('a bulk edit', function () {
             ->and(limitAlertsSent($period))->toBeTrue()
             ->and(snapshotsOf($transaction))->toBe([$period->id => 20000]);
         Queue::assertNotPushed(ReassignTransactionsToBudgets::class);
+    });
+
+    test('a share cut to 0 clears its period\'s alerts even when a worker reassigns the row the moment it is queued', function () {
+        Feature::for($this->user)->activate(TransactionShare::class);
+        $period = snapshotSharePeriod($this->user, $this->expense);
+        $transaction = snapshotShareRow(snapshotShareAccount($this->user, 100), $this->expense, -20000, null);
+        markLimitAlertsSent($period);
+        $alertsSentWhenReassigned = null;
+
+        Queue::before(function (JobProcessing $event) use ($period, &$alertsSentWhenReassigned): void {
+            if ($event->job->resolveName() === ReassignTransactionsToBudgets::class) {
+                $alertsSentWhenReassigned = limitAlertsSent($period);
+            }
+        });
+
+        $this->patchJson(route('transactions.bulk-update'), [
+            'transaction_ids' => [$transaction->id],
+            'ownership_percentage' => 0,
+        ])->assertOk();
+
+        expect($alertsSentWhenReassigned)->toBeFalse()
+            ->and(snapshotsOf($transaction))->toBe([])
+            ->and(noLimitAlertSent($period))->toBeTrue();
+    });
+
+    test('a share cut to 0 clears its period\'s alerts when a worker reassigns the row after the request', function () {
+        Feature::for($this->user)->activate(TransactionShare::class);
+        $period = snapshotSharePeriod($this->user, $this->expense);
+        $transaction = snapshotShareRow(snapshotShareAccount($this->user, 100), $this->expense, -20000, null);
+        markLimitAlertsSent($period);
+        Queue::fake();
+
+        $this->patchJson(route('transactions.bulk-update'), [
+            'transaction_ids' => [$transaction->id],
+            'ownership_percentage' => 0,
+        ])->assertOk();
+
+        expect(noLimitAlertSent($period))->toBeTrue()
+            ->and(snapshotsOf($transaction))->toBe([$period->id => 20000]);
+
+        runQueuedShareAssignments();
+
+        expect(snapshotsOf($transaction))->toBe([])
+            ->and(noLimitAlertSent($period))->toBeTrue();
+    });
+
+    test('a clearing that fails is reported, and the edit still answers and queues its reassignment', function () {
+        Feature::for($this->user)->activate(TransactionShare::class);
+        $period = snapshotSharePeriod($this->user, $this->expense);
+        $transaction = snapshotShareRow(snapshotShareAccount($this->user, 100), $this->expense, -20000, null);
+        markLimitAlertsSent($period);
+        Queue::fake();
+        Exceptions::fake();
+
+        $this->app->instance(BudgetTransactionService::class, new class extends BudgetTransactionService
+        {
+            public function forgetLimitAlertsOfTransactions(array $transactionIds): int
+            {
+                throw new RuntimeException('The limit alerts could not be cleared.');
+            }
+        });
+
+        $this->patchJson(route('transactions.bulk-update'), [
+            'transaction_ids' => [$transaction->id],
+            'ownership_percentage' => 30,
+        ])->assertOk()->assertJsonPath('updated_ids', [$transaction->id]);
+
+        expect($transaction->fresh()->ownership_percentage)->toBe(30.0)
+            ->and(limitAlertsSent($period))->toBeTrue();
+        Queue::assertPushed(ReassignTransactionsToBudgets::class, fn (ReassignTransactionsToBudgets $job): bool => $job->transactionIds === [$transaction->id] && ! $job->notify);
+        Exceptions::assertReported(fn (RuntimeException $exception): bool => $exception->getMessage() === 'The limit alerts could not be cleared.');
     });
 });
 

@@ -310,6 +310,9 @@ class BudgetTransactionService
      * Call it once the edit has committed: inside the edit, while it holds
      * the transactions' row locks, it would lock periods after transactions,
      * the reverse of the order the historical and catch-all jobs take them in.
+     * And call it before queuing that reassignment: once the reassignment has
+     * deleted a row (a share cut to 0), that row no longer leads here to its
+     * period.
      *
      * @param  array<int, string>  $transactionIds
      * @return int the number of periods whose alerts were cleared

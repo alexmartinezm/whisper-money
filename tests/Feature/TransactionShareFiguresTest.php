@@ -223,7 +223,8 @@ describe('budgets', function () {
         ['period' => $period, 'transaction' => $transaction] = shareBudget($this, 100, 35.71, amount: -3333);
         expect($period->spentAmount())->toBe(1190);
 
-        // Round-trip through 100% and back so the SQL path recomputes 35.71%.
+        // Round-trip through 100% and back so the assignment each save queues,
+        // not the one at creation, recomputes 35.71%.
         $transaction->update(['ownership_percentage' => 100]);
         expect($period->spentAmount())->toBe(3333);
 

@@ -457,17 +457,18 @@ class TransactionController extends Controller
             ];
         }, attempts: 5);
 
-        // Neither branch above fires a model event — the category goes through a
-        // query-builder mass update and the labels through the pivot — so nothing
-        // else would re-derive which budgets now track these transactions.
-        // Silently: editing existing rows is not new spending.
+        // Past the commit, so no period is locked while the transactions' rows
+        // are; before the dispatch, so a worker that drops a row cut to 0 cannot
+        // hide its period from the clearing. Rescued: a committed edit keeps its
+        // recompute whatever the clearing does.
+        rescue(fn (): int => $budgetTransactions->forgetLimitAlertsOfTransactions($shareChangedIds), report: true);
+
+        // The mass update and the label pivot fire no model event, so nothing
+        // else re-derives these transactions' budget rows. Silently: editing
+        // existing rows is not new spending.
         if ($result['updated_ids'] !== []) {
             ReassignTransactionsToBudgets::dispatch($result['updated_ids'], notify: false);
         }
-
-        // Past the commit on purpose: inside the edit it would lock budget
-        // periods while holding the transactions' row locks.
-        $budgetTransactions->forgetLimitAlertsOfTransactions($shareChangedIds);
 
         return response()->json([
             'message' => 'Transactions updated successfully',
