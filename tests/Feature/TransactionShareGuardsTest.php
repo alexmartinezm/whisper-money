@@ -45,37 +45,40 @@ describe('with the flag off', function () {
             'start_date' => now()->subDays(30),
             'end_date' => now()->addDays(30),
         ]);
-        $this->transaction->update(['category_id' => $category->id, 'transaction_date' => now()->subDays(2)]);
+        // A share stored before the flag went off: an edit that wrote null
+        // (or anything else) would move the snapshot off 30.00, the 35.71 %
+        // of 84.00, since the assignment after every edit rewrites it.
+        $this->transaction->update(['category_id' => $category->id, 'transaction_date' => now()->subDays(2), 'ownership_percentage' => 35.71]);
 
         expect(BudgetTransaction::query()->where('transaction_id', $this->transaction->id)->pluck('amount')->all())
-            ->toBe([4_200]);
+            ->toBe([3_000]);
     });
 
     it('writes neither the row\'s share nor its budget snapshot on a single edit', function () {
         actingAs($this->user)->patchJson(route('transactions.update', $this->transaction), [
             'ownership_percentage' => 30,
             'notes' => 'Split with Ana',
-        ])->assertOk()->assertJsonPath('data.ownership_percentage', null);
+        ])->assertOk()->assertJsonPath('data.ownership_percentage', 35.71);
 
         expect($this->transaction->fresh())
-            ->ownership_percentage->toBeNull()
+            ->ownership_percentage->toBe(35.71)
             ->notes->toBe('Split with Ana')
             ->and(BudgetTransaction::query()->where('transaction_id', $this->transaction->id)->pluck('amount')->all())
-            ->toBe([4_200]);
+            ->toBe([3_000]);
     });
 
     it('writes neither the row\'s share nor its budget snapshot on a bulk edit that writes something else', function () {
         actingAs($this->user)->patchJson(route('transactions.bulk-update'), [
             'transaction_ids' => [$this->transaction->id],
-            'ownership_percentage' => 30,
+            'ownership_percentage' => null,
             'notes' => 'Split with Ana',
         ])->assertOk()->assertJsonPath('updated_ids', [$this->transaction->id]);
 
         expect($this->transaction->fresh())
-            ->ownership_percentage->toBeNull()
+            ->ownership_percentage->toBe(35.71)
             ->notes->toBe('Split with Ana')
             ->and(BudgetTransaction::query()->where('transaction_id', $this->transaction->id)->pluck('amount')->all())
-            ->toBe([4_200]);
+            ->toBe([3_000]);
     });
 });
 
@@ -136,7 +139,8 @@ describe('the public API and MCP, with the flag on', function () {
 
     it('never writes the share through the API\'s label replacement or create', function () {
         withHeaders($this->apiWriter)
-            ->putJson('/api/v1/transactions/'.$this->transaction->id.'/labels', ['label_ids' => [], 'ownership_percentage' => 30]);
+            ->putJson('/api/v1/transactions/'.$this->transaction->id.'/labels', ['label_ids' => [], 'ownership_percentage' => 30])
+            ->assertJsonValidationErrors('ownership_percentage');
 
         withHeaders($this->apiWriter)->postJson('/api/v1/transactions', [
             'account_id' => $this->account->id,
@@ -144,7 +148,7 @@ describe('the public API and MCP, with the flag on', function () {
             'amount' => -100,
             'transaction_date' => '2026-01-15',
             'ownership_percentage' => 30,
-        ]);
+        ])->assertJsonValidationErrors('ownership_percentage');
 
         expect(Transaction::query()->whereNotNull('ownership_percentage')->exists())->toBeFalse();
     });
