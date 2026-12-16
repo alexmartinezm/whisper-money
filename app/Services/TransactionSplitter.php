@@ -6,6 +6,7 @@ use App\Enums\CategorySource;
 use App\Jobs\ReassignTransactionsToBudgets;
 use App\Models\Transaction;
 use App\Services\Budgets\SplitBudgetRows;
+use App\Services\Forecast\RecurringCharges;
 use App\Services\Labels\ArchivedLabelGuard;
 use Closure;
 use Illuminate\Support\Collection;
@@ -28,7 +29,10 @@ class TransactionSplitter
 
     private const string NotASplitPart = 'That transaction is not part of a split, so there is nothing to merge.';
 
-    public function __construct(private readonly SplitBudgetRows $budgetRows) {}
+    public function __construct(
+        private readonly SplitBudgetRows $budgetRows,
+        private readonly RecurringCharges $recurringCharges,
+    ) {}
 
     /**
      * The shape of a split request, shared by the `split_transaction` MCP tool
@@ -100,7 +104,7 @@ class TransactionSplitter
             ]);
         }
 
-        $this->assignToBudgets($created);
+        $this->assignToBudgetsThenForgetRecurringCharges($created, $transaction);
 
         return $created;
     }
@@ -135,7 +139,7 @@ class TransactionSplitter
             $original->legacySplitLines()->delete();
         });
 
-        $this->assignToBudgets(collect([$original]));
+        $this->assignToBudgetsThenForgetRecurringCharges(collect([$original]), $original);
 
         return $original->fresh();
     }
@@ -319,5 +323,22 @@ class TransactionSplitter
     private function assignToBudgets(Collection $transactions): void
     {
         ReassignTransactionsToBudgets::dispatch($transactions->pluck('id')->values()->all(), notify: false);
+    }
+
+    /**
+     * Only the owner's kept recurring charges in the payment's space can hold
+     * it, whichever member split it or merged it back. A caller may hold a
+     * transaction around this one, so they are forgotten only once the
+     * outermost commits.
+     *
+     * @param  Collection<int, Transaction>  $transactions
+     */
+    private function assignToBudgetsThenForgetRecurringCharges(Collection $transactions, Transaction $original): void
+    {
+        try {
+            $this->assignToBudgets($transactions);
+        } finally {
+            DB::afterCommit(fn () => $this->recurringCharges->forget($original->user, $original->space_id));
+        }
     }
 }

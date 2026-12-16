@@ -265,9 +265,7 @@ it('leaves out a transaction deleted since the panel loaded: the detail reads th
  * decision, as upstream): once the charges are worked out after the split,
  * the detail lists each part, not the original in the trash. The month the
  * split happened in counts what the parts add up to, as two charges, and
- * "last charge" is one part, not the whole payment. A split forgets no kept
- * charges: while the ones worked out before it are kept, they name the
- * original, which the detail no longer reads, and none of its parts.
+ * "last charge" is one part, not the whole payment.
  */
 it('lists a split charge by its parts, never the original in the trash', function () {
     $this->travelTo('2026-11-26 12:00:00');
@@ -290,37 +288,29 @@ it('lists a split charge by its parts, never the original in the trash', functio
         ->and($detail['lastCharge'])->toBeIn([3000, 1500]);
 });
 
-it('lists neither the original nor its parts for a payment split while the charges worked out before it are kept, and the parts once they are forgotten', function () {
+it('lists the parts at once for a payment split while the charges worked out before it were kept: the split forgets them', function () {
     $this->travelTo('2026-11-26 12:00:00');
     $user = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
     $checking = recurringAdaptationGym($user);
     $charges = app(RecurringCharges::class);
-    $key = collect($charges->for($user, $user->activeSpace()->id))->sole()->key;
+    $before = collect($charges->for($user, $user->activeSpace()->id))->sole();
     $original = Transaction::query()->where('account_id', $checking->id)->where('transaction_date', '2026-11-02')->sole();
+
+    expect($before->transactionIds)->toContain($original->id);
+
     $parts = app(TransactionSplitter::class)->split($original, [
         ['amount' => -3000, 'category_id' => $original->category_id],
         ['amount' => -1500, 'category_id' => null],
     ]);
 
     $kept = collect($charges->for($user, $user->activeSpace()->id))->sole();
-    $stale = $this->actingAs($user)->getJson(route('forecast.recurring-charges.show', $key))->assertOk()->json();
-    $staleIds = array_column($stale['transactions'], 'id');
-
-    expect($kept->transactionIds)->toContain($original->id)
-        ->and(array_intersect($kept->transactionIds, $parts->pluck('id')->all()))->toBe([])
-        ->and($staleIds)->toHaveCount(6)
-        ->and($staleIds)->not->toContain($original->id)
-        ->and(array_intersect($staleIds, $parts->pluck('id')->all()))->toBe([])
-        ->and($stale['months'][11])->toBe(['month' => '2026-11', 'amount' => 0, 'count' => 0])
-        ->and($stale['months'][10])->toBe(['month' => '2026-10', 'amount' => 4500, 'count' => 1])
-        ->and($stale['lastCharge'])->toBe(4500)
-        ->and($stale['total'])->toBe(6 * 4500);
-
-    $charges->forget($user, $user->activeSpace()->id);
-    $detail = recurringAdaptationDetail($user);
+    $detail = $this->actingAs($user)->getJson(route('forecast.recurring-charges.show', $before->key))->assertOk()->json();
     $ids = array_column($detail['transactions'], 'id');
 
-    expect($ids)->toHaveCount(8)
+    expect($kept->key)->toBe($before->key)
+        ->and($kept->transactionIds)->not->toContain($original->id)
+        ->and($kept->transactionIds)->toContain(...$parts->pluck('id')->all())
+        ->and($ids)->toHaveCount(8)
         ->and($ids)->not->toContain($original->id)
         ->and(array_slice($ids, 0, 2))->toEqualCanonicalizing($parts->pluck('id')->all())
         ->and($detail['months'][11])->toBe(['month' => '2026-11', 'amount' => 4500, 'count' => 2]);

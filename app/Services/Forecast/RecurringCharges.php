@@ -34,7 +34,8 @@ use Illuminate\Support\Facades\Cache;
  * Finding no charge is kept too. It is forgotten only when the history
  * itself changes in bulk or the user asks: a bank connection's first (or
  * full) sync, a file or full import, changing which accounts the forecast
- * includes, and "Start over". Everyday transactions and scheduled bank
+ * includes, and "Start over" (the fork forgets it in a few more places,
+ * see .ai/rules/forecast.md). Everyday transactions and scheduled bank
  * syncs do not forget it. A caller passing its own `$today` always gets a
  * fresh run, never the cached one.
  */
