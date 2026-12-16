@@ -53,8 +53,9 @@ function coherenceMonth(): array
  * The month's rows: account, category, full amount, day, whether the trip
  * label is on it, the share set on it (null keeps the account's) and the edit
  * that sets it. The split row is split into `parts` once its share is set, so
- * the parts inherit it. Amounts are odd so that rounding each row differs
- * from rounding a total.
+ * the parts inherit it. Amounts are picked so that rounding each row differs
+ * from rounding a total: with the shares set, two trip rows and both catch-all
+ * parts each weigh to an amount ending in half a cent.
  *
  * @return array<string, array{account: string, category: string, amount: int, date: string, trip: bool, share: int|float|null, via: ?string, parts?: list<int>}>
  */
@@ -70,7 +71,8 @@ function coherenceRows(): array
         'groceries at 12.5' => ['account' => 'full', 'category' => 'groceries', 'amount' => -2_004, 'date' => '2026-05-08', 'trip' => false, 'share' => 12.5, 'via' => 'single'],
         'groceries inheriting 100' => ['account' => 'full', 'category' => 'groceries', 'amount' => -4_321, 'date' => '2026-05-09', 'trip' => false, 'share' => null, 'via' => null],
         'dinner inheriting 50' => ['account' => 'half', 'category' => 'dining', 'amount' => -1_235, 'date' => '2026-05-10', 'trip' => true, 'share' => null, 'via' => null],
-        'split dinner at 25' => ['account' => 'half', 'category' => 'dining', 'amount' => -5_003, 'date' => '2026-05-12', 'trip' => false, 'share' => 25, 'via' => 'single', 'parts' => [-2_001, -3_002]],
+        'trip lunch at 50' => ['account' => 'full', 'category' => 'dining', 'amount' => -1_001, 'date' => '2026-05-11', 'trip' => true, 'share' => 50, 'via' => 'bulk'],
+        'split dinner at 25' => ['account' => 'half', 'category' => 'dining', 'amount' => -5_004, 'date' => '2026-05-12', 'trip' => false, 'share' => 25, 'via' => 'single', 'parts' => [-2_002, -3_002]],
     ];
 }
 
@@ -249,6 +251,14 @@ function coherenceResetShares(array $book): void
 }
 
 /**
+ * A share as a number to compare strictly: null (no share) never equals 0.
+ */
+function coherenceShare(int|float|string|null $share): ?float
+{
+    return $share === null ? null : (float) $share;
+}
+
+/**
  * $rows keyed by the book's name for the id under $idKey, sorted by name.
  *
  * @param  array<string, Category|Label|BudgetPeriod>  $named
@@ -287,10 +297,9 @@ function coherenceProps(string $url, string $component, ?string $only = null): a
  * What the transactions page lists for the month: its rows, its day headers
  * and its filter summary.
  *
- * @param  array<string, mixed>  $book
  * @return array{rows: list<array<string, mixed>>, days: array<string, array{count: int, total: ?int}>, summary: array<string, mixed>}
  */
-function coherenceTransactionsPage(array $book): array
+function coherenceTransactionsPage(): array
 {
     $url = route('transactions.index', ['date_from' => '2026-05-01', 'date_to' => '2026-05-31']);
     $page = coherenceProps($url, 'transactions/index');
@@ -423,15 +432,15 @@ it('lists full amounts with each row\'s share, and its day headers and filter su
     $days = [];
     foreach ($book['transactions'] as $name => $transaction) {
         $row = $rows[$name] ?? $rows['split dinner at 25'];
-        $listed[$transaction->id] = [$transaction->amount, $row['share'], $row['share'] ?? $accountShares[$row['account']]];
+        $listed[$transaction->id] = [$transaction->amount, coherenceShare($row['share']), coherenceShare($row['share'] ?? $accountShares[$row['account']])];
         $days[$row['date']] = ($days[$row['date']] ?? 0) + $transaction->amount;
     }
     ksort($days);
 
-    $page = coherenceTransactionsPage($book);
+    $page = coherenceTransactionsPage();
 
-    expect(collect($page['rows'])->mapWithKeys(fn (array $row): array => [$row['id'] => [$row['amount'], $row['ownership_percentage'], $row['effective_ownership_percentage']]])->sortKeys()->all())
-        ->toEqual(collect($listed)->sortKeys()->all())
+    expect(collect($page['rows'])->mapWithKeys(fn (array $row): array => [$row['id'] => [$row['amount'], coherenceShare($row['ownership_percentage']), coherenceShare($row['effective_ownership_percentage'])]])->sortKeys()->all())
+        ->toBe(collect($listed)->sortKeys()->all())
         ->and(collect($page['days'])->map(fn (array $day): ?int => $day['total'])->sortKeys()->all())->toBe($days)
         ->and($page['summary']['count'])->toBe(count($listed))
         ->and($page['summary']['total'])->toBe(array_sum($days))
@@ -461,8 +470,13 @@ it('gives the same weighed figures over API v1 and MCP, whose rows still carry n
     $apiRows = withHeaders(apiV1Bearer($user))->getJson('/api/v1/transactions')->assertOk()->json('data');
     $searched = mcpPayload(WhisperMoneyServer::actingAs($user)->tool(SearchTransactions::class, coherenceMonth())->assertOk())['transactions'];
 
+    $fullAmounts = collect($book['transactions'])->mapWithKeys(fn (Transaction $transaction): array => [$transaction->id => $transaction->amount])->sortKeys()->all();
+    $amountsOf = fn (array $rows): array => collect($rows)->mapWithKeys(fn (array $row): array => [$row['id'] => $row['amount']])->sortKeys()->all();
+
     expect($apiRows)->toHaveCount(count($book['transactions']))
-        ->and($searched)->toHaveCount(count($book['transactions']));
+        ->and($searched)->toHaveCount(count($book['transactions']))
+        ->and($amountsOf($apiRows))->toBe($fullAmounts)
+        ->and($amountsOf($searched))->toBe($fullAmounts);
 
     foreach ([...$apiRows, ...$searched] as $row) {
         expect(array_intersect($hidden, array_keys($row)))->toBe([]);
@@ -477,7 +491,7 @@ it('brings every figure and budget snapshot back to where it started once every 
         ...coherenceApiAndMcp($book),
     ];
     $baseline = $read($book);
-    $baselineList = coherenceTransactionsPage($book);
+    $baselineList = coherenceTransactionsPage();
     coherenceAssertScreens($baseline, coherenceExpected(ownShares: false));
 
     $book = coherenceSetShares($book);
@@ -486,5 +500,5 @@ it('brings every figure and budget snapshot back to where it started once every 
     coherenceResetShares($book);
 
     expect($read($book))->toBe($baseline)
-        ->and(coherenceTransactionsPage($book)['summary']['total'])->toBe($baselineList['summary']['total']);
+        ->and(coherenceTransactionsPage()['summary']['total'])->toBe($baselineList['summary']['total']);
 });
