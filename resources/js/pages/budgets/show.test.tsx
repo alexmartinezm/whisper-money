@@ -142,6 +142,15 @@ describe('BudgetShow: the note on shared transactions', () => {
         expect(screen.getByText(NOTE)).toBeTruthy();
     });
 
+    it('says nothing when neither the row nor its account is shared', () => {
+        renderWith({ account: account('account-1', 100) } as never, [
+            account('account-1', 100),
+        ]);
+
+        expect(screen.queryByText(NOTE)).toBeNull();
+        expect(screen.getByTestId('transaction-list')).toBeTruthy();
+    });
+
     it('says nothing with the share flag on, since the rows show each share themselves', () => {
         page.transactionShare = true;
 
