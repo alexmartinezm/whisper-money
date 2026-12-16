@@ -86,6 +86,10 @@ mark it superseded instead.
 - 2026-12-15 — No newsletter (upstream #1504, #1505, #1506, #1510): this is a
   private instance, and its screens live in the admin panel the fork did not
   take.
+- 2026-12-15 — Recurring charges on the Transactions page ship to everyone, as
+  upstream #1546: the `RecurringChargesInTransactions` flag is gone. The AI
+  classification of #1453 stays out. Where upstream closes a write to its
+  shared accounts with `block-shared`, the fork uses `block-demo`.
 
 ## Corrections made in past syncs
 
