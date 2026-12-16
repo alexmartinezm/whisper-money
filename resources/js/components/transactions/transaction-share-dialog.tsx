@@ -12,12 +12,12 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import { useFormatSharePercentage } from '@/hooks/use-format-share-percentage';
 import { useLocale } from '@/hooks/use-locale';
 import { mergeAuthoritativeTransactions } from '@/lib/transaction-bulk-update';
 import {
     accountSharePercentage,
     effectiveSharePercentage,
-    formatSharePercentage,
     hasShareOverride,
 } from '@/lib/transaction-share';
 import { transactionSyncService } from '@/services/transaction-sync';
@@ -72,6 +72,7 @@ function TransactionShareDialogBody({
     onSaved,
 }: TransactionShareDialogProps & { transaction: DecryptedTransaction }) {
     const locale = useLocale();
+    const formatShare = useFormatSharePercentage();
     const form = useTransactionShareForm(
         effectiveSharePercentage(transaction, accounts),
     );
@@ -139,7 +140,7 @@ function TransactionShareDialogBody({
                     onClick={() => void save(null)}
                 >
                     {__("Use the account's (:share)", {
-                        share: formatSharePercentage(accountShare, locale),
+                        share: formatShare(accountShare),
                     })}
                 </Button>
                 <div className="flex gap-2">

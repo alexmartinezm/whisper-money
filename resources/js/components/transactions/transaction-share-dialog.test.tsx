@@ -1,4 +1,7 @@
-import { PrivacyModeProvider } from '@/contexts/privacy-mode-context';
+import {
+    FixedPrivacyMode,
+    PrivacyModeProvider,
+} from '@/contexts/privacy-mode-context';
 import { transactionSyncService } from '@/services/transaction-sync';
 import { type Account } from '@/types/account';
 import {
@@ -229,5 +232,27 @@ describe('TransactionShareDialog', () => {
                 }) as HTMLButtonElement
             ).disabled,
         ).toBe(true);
+    });
+
+    it("masks the account's share in privacy mode, on the hint and the way back", () => {
+        render(
+            <FixedPrivacyMode enabled>
+                <TransactionShareDialog
+                    transaction={transaction({
+                        ownership_percentage: 25,
+                        account: { ...account, ownership_percentage: 50 },
+                    })}
+                    accounts={[account]}
+                    onOpenChange={vi.fn()}
+                    onSaved={vi.fn()}
+                />
+            </FixedPrivacyMode>,
+        );
+
+        const back = screen.getByRole('button', { name: /Use the account's/ });
+        const hint = screen.getByText(/Only this transaction changes/);
+        expect(back.textContent).not.toMatch(/\d/);
+        expect(hint.textContent).toContain('BBVA Personal');
+        expect(hint.textContent).not.toMatch(/\d/);
     });
 });

@@ -13,6 +13,7 @@ import {
     StatTileValue,
 } from '@/components/ui/stat-tile';
 import { useFormatAmount } from '@/hooks/use-format-amount';
+import { useFormatSharePercentage } from '@/hooks/use-format-share-percentage';
 import { useLocale } from '@/hooks/use-locale';
 import {
     formatSharePercentage,
@@ -91,7 +92,8 @@ export function TransactionShareForm({
     const percentage = form.percentage ?? 0;
     const mine = shareOfAmount(amount, percentage);
     const rest = amount - mine;
-    const accountShareText = formatSharePercentage(accountShare, locale);
+    const formatShare = useFormatSharePercentage();
+    const accountShareText = formatShare(accountShare);
 
     return (
         <div className="flex flex-col gap-5">
