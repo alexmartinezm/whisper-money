@@ -1,6 +1,7 @@
 import { usePwaReconnectGate } from '@/components/open-banking/pwa-bank-redirect-notice';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { actionRequiredDescription } from '@/lib/banking-connections';
 import { joinNames } from '@/lib/join-names';
 import { leavePage } from '@/lib/leave-page';
 import { index as connectionsIndex } from '@/routes/settings/connections';
@@ -49,6 +50,33 @@ function localDateKey(date: Date): string {
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+/** What the banner asks the user to do, in words. */
+function bannerCallToAction(
+    single: BankConnectionIssue | null,
+    reconnectUrl: string | null,
+): { description: string; button: string } {
+    if (reconnectUrl) {
+        return {
+            description: actionRequiredDescription('reconnect'),
+            button: __('Reconnect'),
+        };
+    }
+
+    if (single?.action === 'update_credentials') {
+        return {
+            description: actionRequiredDescription(single.action),
+            button: __('Update credentials'),
+        };
+    }
+
+    return {
+        description: __(
+            'Your balances and transactions are not updating. Review your connections to get them syncing again.',
+        ),
+        button: __('Review connections'),
+    };
+}
+
 function readStorage(key: string): string | null {
     try {
         return window.localStorage.getItem(key);
@@ -67,14 +95,15 @@ function writeStorage(key: string, value: string) {
 
 /**
  * Warns, on every authenticated page, that a bank connection stopped syncing
- * until the user reconnects it: an expired consent, or an error the scheduled
- * sync gave up retrying. Left alone, the data goes stale without a word, so
- * this replaces the one-off toast that used to be the only sign in the app.
+ * until the user acts, whatever the reason (an expired consent, rejected
+ * credentials, a sync that kept failing): the server only lists connections
+ * that need the user. Left alone, the data goes stale without a word, so this
+ * replaces the one-off toast that used to be the only sign in the app.
  *
  * A single Enable Banking connection gets a Reconnect straight into the bank's
- * consent flow. An API-key provider is fixed on the connections page (new
- * credentials, or a sync), and several connections send the user there to
- * pick, so those get "Review connections" instead.
+ * consent flow. A single API-key provider gets "Update credentials", which
+ * opens the connections page where that is done, and several connections send
+ * the user there to pick, so those get "Review connections" instead.
  *
  * Dismissible for the rest of the day, since a bank the user cannot reach
  * right now should not block every page; it returns the next day, or as soon
@@ -118,6 +147,7 @@ export function BankConnectionIssueBanner() {
     // Only an Enable Banking connection has a consent to renew; anything else is
     // fixed on the connections page, and the button says so.
     const reconnectUrl = single?.reconnect_url ?? null;
+    const callToAction = bannerCallToAction(single, reconnectUrl);
 
     const reconnect = () => {
         if (single && reconnectUrl) {
@@ -160,19 +190,9 @@ export function BankConnectionIssueBanner() {
                           })}
                 </AlertTitle>
                 <AlertDescription>
-                    <p>
-                        {reconnectUrl
-                            ? __(
-                                  'Your balances and transactions are not updating. Reconnect to resume automatic syncing.',
-                              )
-                            : __(
-                                  'Your balances and transactions are not updating. Review your connections to get them syncing again.',
-                              )}
-                    </p>
+                    <p>{callToAction.description}</p>
                     <Button size="sm" className="mt-1" onClick={reconnect}>
-                        {reconnectUrl
-                            ? __('Reconnect')
-                            : __('Review connections')}
+                        {callToAction.button}
                     </Button>
                 </AlertDescription>
                 <Button

@@ -15,6 +15,11 @@ return [
 
     'drip_emails_enabled' => env('DRIP_EMAILS_ENABLED', true),
 
+    /**
+     * The accounts allowed into /admin, comma-separated (User::adminEmails()).
+     * Unset means nobody is an admin: User::isAdmin() fails closed rather than
+     * matching an empty email.
+     */
     'admin_email' => env('ADMIN_EMAIL'),
 
     /**

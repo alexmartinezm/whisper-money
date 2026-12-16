@@ -92,7 +92,7 @@ class AccountMappingController extends Controller
         $user = auth()->user();
         $mappings = $request->validated()['mappings'];
 
-        $bank = $this->resolveConnectionBank($connection);
+        $bank = $this->sharedBankFor($connection);
 
         $pendingAccounts = collect($connection->mappablePendingAccounts())
             ->keyBy('uid');
