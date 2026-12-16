@@ -84,8 +84,9 @@ jobs:
         #
         # pcov.directory must be set explicitly: left to autodetect it picks
         # "src", which does not exist here, and every method silently reports
-        # zero coverage.
-        run: php -d pcov.directory=app ./vendor/bin/pest --exclude-testsuite=Browser,Performance --parallel --processes=4 --coverage-crap4j=build/crap4j.xml
+        # zero coverage. The -d flag only reaches the process that starts the
+        # run: the parallel workers are PHP processes of their own.
+        run: php -d pcov.directory=app ./vendor/bin/pest --exclude-testsuite=Browser,Performance --parallel --processes=4 --passthru-php="'-d' 'pcov.directory=app'" --coverage-crap4j=build/crap4j.xml
         env:
           TESTCONTAINERS: false
           DB_CONNECTION: mysql
