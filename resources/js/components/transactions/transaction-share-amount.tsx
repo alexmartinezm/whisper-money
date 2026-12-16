@@ -6,10 +6,9 @@ import {
     TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { useFormatAmount } from '@/hooks/use-format-amount';
-import { useLocale } from '@/hooks/use-locale';
+import { useFormatSharePercentage } from '@/hooks/use-format-share-percentage';
 import {
     effectiveSharePercentage,
-    formatSharePercentage,
     hasShareOverride,
     isSharedTransaction,
     shareOfAmount,
@@ -35,8 +34,8 @@ export function TransactionShareChip({
     percentage: number;
     overridden: boolean;
 }) {
-    const locale = useLocale();
-    const share = formatSharePercentage(percentage, locale);
+    const formatShare = useFormatSharePercentage();
+    const share = formatShare(percentage);
     const explanation = overridden
         ? __('Your share, set on this transaction: :share', { share })
         : __("Your share, from the account's: :share", { share });

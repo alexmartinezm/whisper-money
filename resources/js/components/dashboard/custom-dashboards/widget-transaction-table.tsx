@@ -127,6 +127,7 @@ export default function WidgetTransactionTable({
             displayRow={displayRow}
             badgeOf={badgeOf}
             showDayTotals={showDayTotals}
+            hideShare
             resolveRow={loadTransaction}
             onSplitChanged={onChanged}
             framedOnPhone

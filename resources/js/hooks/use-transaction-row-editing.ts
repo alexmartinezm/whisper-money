@@ -71,6 +71,7 @@ export function useTransactionRowEditing({
     onRowUpdated,
     resolveRow,
     canStartSplits = false,
+    hideShare = false,
 }: {
     initialLabels: Label[];
     setRows: Dispatch<SetStateAction<DecryptedTransaction[]>>;
@@ -88,6 +89,11 @@ export function useTransactionRowEditing({
      * back is always offered.
      */
     canStartSplits?: boolean;
+    /**
+     * Offer no "My share…" whatever the TransactionShare flag says, for rows
+     * that cannot tell their own share (a dashboard widget's API rows).
+     */
+    hideShare?: boolean;
 }) {
     const [labels, setLabels] = useState<Label[]>(() => initialLabels);
 
@@ -191,7 +197,7 @@ export function useTransactionRowEditing({
         [],
     );
 
-    const canShare = useTransactionShareFlag();
+    const canShare = useTransactionShareFlag() && !hideShare;
 
     const rowActions = useMemo<TransactionRowActionHandlers>(() => {
         const opening = (

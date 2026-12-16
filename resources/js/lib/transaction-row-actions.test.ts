@@ -148,10 +148,13 @@ describe('getTransactionRowActions', () => {
     });
 
     it('offers "My share…" right after splitting, with the share that applies', () => {
-        const shared: ServerTransaction[] = [];
-        const source = transaction({ ownership_percentage: 25 });
+        const shared: DecryptedTransaction[] = [];
+        const source = {
+            ...transaction,
+            ownership_percentage: 25,
+        } as DecryptedTransaction;
         const actions = getTransactionRowActions({
-            ...handlers,
+            ...splittingHandlers,
             transaction: source,
             onShare: (selected) => shared.push(selected),
         });
@@ -171,8 +174,8 @@ describe('getTransactionRowActions', () => {
 
     it('offers no "My share…" without its handler (the flag off)', () => {
         const ids = getTransactionRowActions({
-            transaction: transaction(),
-            ...handlers,
+            transaction,
+            ...splittingHandlers,
         }).map((action) => action.id);
 
         expect(ids).not.toContain('share');

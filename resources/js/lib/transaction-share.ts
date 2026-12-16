@@ -70,9 +70,21 @@ export function isSharedTransaction(transaction: ServerTransaction): boolean {
     );
 }
 
-/** The part of `amount` (minor units, sign kept) that `percentage` makes yours. */
+/**
+ * The part of `amount` (minor units, sign kept) that `percentage` makes yours.
+ * Rounds as the server weighs a share: in hundredths of a percent, half away
+ * from zero, so a refund and a charge of the same size round to the same cent.
+ */
 export function shareOfAmount(amount: number, percentage: number): number {
-    return Math.round((amount * percentage) / 100);
+    const hundredths = Math.round(percentage * 100);
+
+    if (hundredths >= 10000) {
+        return amount;
+    }
+
+    const weighed = Math.floor((Math.abs(amount) * hundredths + 5000) / 10000);
+
+    return amount < 0 ? -weighed : weighed;
 }
 
 /**

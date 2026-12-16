@@ -71,7 +71,11 @@ describe('mergeUpdatedTransaction', () => {
 
 const NO_LABELS: Label[] = [];
 
-function renderEditing(onRowUpdated?: () => void, canStartSplits = true) {
+function renderEditing(
+    onRowUpdated?: () => void,
+    canStartSplits = true,
+    hideShare = false,
+) {
     return renderHook(() => {
         const [rows, setRows] = useState([transaction()]);
         const editing = useTransactionRowEditing({
@@ -79,6 +83,7 @@ function renderEditing(onRowUpdated?: () => void, canStartSplits = true) {
             setRows,
             onRowUpdated,
             canStartSplits,
+            hideShare,
         });
 
         return { rows, editing };
@@ -168,5 +173,14 @@ describe('useTransactionRowEditing', () => {
 
         expect(result.current.editing.shareTransaction).toBe(row);
         shareFlag.on = false;
+    });
+
+    it('offers no "My share…" on rows that cannot tell their share, flag or not', () => {
+        shareFlag.on = true;
+        const { result } = renderEditing(undefined, true, true);
+        shareFlag.on = false;
+
+        expect(result.current.editing.rowActions.onShare).toBe(undefined);
+        expect(result.current.editing.canShare).toBe(false);
     });
 });

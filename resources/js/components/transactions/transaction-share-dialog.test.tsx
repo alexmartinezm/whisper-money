@@ -1,8 +1,12 @@
 import { PrivacyModeProvider } from '@/contexts/privacy-mode-context';
 import { transactionSyncService } from '@/services/transaction-sync';
 import { type Account } from '@/types/account';
-import { type ServerTransaction } from '@/types/transaction';
+import {
+    type DecryptedTransaction,
+    type ServerTransaction,
+} from '@/types/transaction';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { toast } from 'sonner';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TransactionShareDialog } from './transaction-share-dialog';
 
@@ -25,9 +29,25 @@ const account = {
 } as Account;
 
 function transaction(
-    overrides: Partial<ServerTransaction> = {},
-): ServerTransaction {
+    overrides: Partial<DecryptedTransaction> = {},
+): DecryptedTransaction {
     return {
+        id: 'txn-1',
+        account_id: 'account-1',
+        account,
+        description: 'La Tagliatella',
+        decryptedDescription: 'La Tagliatella',
+        description_iv: null,
+        transaction_date: '2026-12-12',
+        amount: -8400,
+        currency_code: 'EUR',
+        ...overrides,
+    } as DecryptedTransaction;
+}
+
+/** What the server answers an update with: its own row, share resolved. */
+function answerWith(overrides: Partial<ServerTransaction>) {
+    vi.mocked(transactionSyncService.update).mockResolvedValue({
         id: 'txn-1',
         account_id: 'account-1',
         account,
@@ -35,11 +55,12 @@ function transaction(
         transaction_date: '2026-12-12',
         amount: -8400,
         currency_code: 'EUR',
+        labels: [],
         ...overrides,
-    } as ServerTransaction;
+    } as never);
 }
 
-function renderDialog(row: ServerTransaction = transaction()) {
+function renderDialog(row: DecryptedTransaction = transaction()) {
     const onSaved = vi.fn();
     const onOpenChange = vi.fn();
 
@@ -107,6 +128,10 @@ describe('TransactionShareDialog', () => {
     });
 
     it('saves the share on the transaction', async () => {
+        answerWith({
+            ownership_percentage: 25,
+            effective_ownership_percentage: 25,
+        });
         const { onSaved, onOpenChange } = renderDialog();
 
         fireEvent.change(percentageField(), { target: { value: '25' } });
@@ -119,11 +144,18 @@ describe('TransactionShareDialog', () => {
         expect(onSaved.mock.calls[0][0]).toMatchObject({
             ownership_percentage: 25,
             effective_ownership_percentage: 25,
+            decryptedDescription: 'La Tagliatella',
         });
         expect(onOpenChange).toHaveBeenCalledWith(false);
     });
 
     it("hands the row back to the account's share with null", async () => {
+        // The account's share changed since the page loaded: the row takes the
+        // server's, not the one this page still holds.
+        answerWith({
+            ownership_percentage: null,
+            effective_ownership_percentage: 50,
+        });
         const { onSaved } = renderDialog(
             transaction({ ownership_percentage: 25 }),
         );
@@ -139,8 +171,40 @@ describe('TransactionShareDialog', () => {
         });
         expect(onSaved.mock.calls[0][0]).toMatchObject({
             ownership_percentage: null,
-            effective_ownership_percentage: 100,
+            effective_ownership_percentage: 50,
         });
+    });
+
+    it('keeps the dialog open and the row as it was when the save fails', async () => {
+        vi.mocked(transactionSyncService.update).mockRejectedValue(
+            new Error('422'),
+        );
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const { onSaved, onOpenChange } = renderDialog();
+
+        fireEvent.change(percentageField(), { target: { value: '25' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+        await waitFor(() =>
+            expect(toast.error).toHaveBeenCalledWith(
+                'Your share could not be saved.',
+            ),
+        );
+        expect(onSaved).not.toHaveBeenCalled();
+        expect(onOpenChange).not.toHaveBeenCalled();
+        expect(
+            (screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement)
+                .disabled,
+        ).toBe(false);
+    });
+
+    it('rounds the part a share makes yours as the server does: half away from zero', () => {
+        renderDialog(transaction({ amount: -50 }));
+
+        fireEvent.click(screen.getByRole('button', { name: '33%' }));
+
+        // 33 % of 0.50 is 0.165: a charge rounds to -0.17 like a refund to 0.17.
+        expect(mine()).toBe('-€0.17');
     });
 
     it('will not save a share it cannot read', () => {

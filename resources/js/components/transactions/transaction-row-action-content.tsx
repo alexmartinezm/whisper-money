@@ -1,6 +1,15 @@
-import { useLocale } from '@/hooks/use-locale';
+import { useFormatSharePercentage } from '@/hooks/use-format-share-percentage';
 import { type TransactionRowAction } from '@/lib/transaction-row-actions';
-import { formatSharePercentage } from '@/lib/transaction-share';
+
+function ActionPercentage({ percentage }: { percentage: number }) {
+    const formatShare = useFormatSharePercentage();
+
+    return (
+        <span className="ml-auto pl-2 font-mono text-xs text-muted-foreground">
+            {formatShare(percentage)}
+        </span>
+    );
+}
 
 /**
  * What a row action's menu item reads, the same in the dropdown and the
@@ -11,7 +20,6 @@ export function TransactionRowActionContent({
 }: {
     action: TransactionRowAction;
 }) {
-    const locale = useLocale();
     const Icon = action.icon;
 
     return (
@@ -19,9 +27,7 @@ export function TransactionRowActionContent({
             {Icon && <Icon aria-hidden />}
             <span className="flex-1">{action.label}</span>
             {action.percentage !== undefined && (
-                <span className="ml-auto pl-2 font-mono text-xs text-muted-foreground">
-                    {formatSharePercentage(action.percentage, locale)}
-                </span>
+                <ActionPercentage percentage={action.percentage} />
             )}
         </>
     );

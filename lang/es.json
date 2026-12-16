@@ -4272,5 +4272,6 @@
     "Your share could not be saved.": "No se ha podido guardar tu parte.",
     "Your share, set on this transaction: :share": "Tu parte, cambiada en esta transacción: :share",
     "Your share, from the account's: :share": "Tu parte, heredada de la cuenta: :share",
-    "Enter a share from 0 to 100.": "Introduce una parte de 0 a 100."
+    "Enter a share from 0 to 100.": "Introduce una parte de 0 a 100.",
+    "of :total": "de :total"
 }

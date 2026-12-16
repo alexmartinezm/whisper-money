@@ -1,4 +1,7 @@
-import { PrivacyModeProvider } from '@/contexts/privacy-mode-context';
+import {
+    FixedPrivacyMode,
+    PrivacyModeProvider,
+} from '@/contexts/privacy-mode-context';
 import { type Account } from '@/types/account';
 import { type ServerTransaction } from '@/types/transaction';
 import { render, screen } from '@testing-library/react';
@@ -82,5 +85,22 @@ describe('TransactionAmount', () => {
         expect(screen.queryByTestId('transaction-share-chip')).toBeNull();
         expect(screen.getByText('-€62.40')).toBeTruthy();
         expect(screen.queryByText(/^of /)).toBeNull();
+    });
+
+    it('masks the share, the part and the total in privacy mode', () => {
+        const { container } = render(
+            <FixedPrivacyMode enabled>
+                <TransactionAmount
+                    transaction={transaction({
+                        ownership_percentage: 25,
+                        account: sharedAccount,
+                    })}
+                    showShare
+                />
+            </FixedPrivacyMode>,
+        );
+
+        expect(screen.getByTestId('transaction-share-chip')).toBeTruthy();
+        expect(container.textContent).not.toMatch(/\d/);
     });
 });

@@ -101,18 +101,17 @@ describe('createTransactionColumns headings', () => {
 });
 
 describe('createTransactionColumns amount', () => {
-    it('shows the amount in the currency the transaction was made in', () => {
-        const amount = buildColumns().find(
+    function renderAmount(
+        transaction: DecryptedTransaction,
+        options: Partial<Parameters<typeof createTransactionColumns>[0]> = {},
+    ) {
+        const amount = createTransactionColumns({
+            ...buildColumnsOptions(),
+            ...options,
+        }).find(
             (column) =>
                 'accessorKey' in column && column.accessorKey === 'amount',
         );
-
-        const transaction = {
-            amount: -1200,
-            // The account is in euros; the row is not, and the table shows the
-            // row as it stands rather than converting it.
-            currency_code: 'USD',
-        } as DecryptedTransaction;
 
         render(
             <PrivacyModeProvider>
@@ -128,38 +127,50 @@ describe('createTransactionColumns amount', () => {
                 } as unknown as AppCellContext<DecryptedTransaction, unknown>)}
             </PrivacyModeProvider>,
         );
+    }
+
+    it('shows the amount in the currency the transaction was made in', () => {
+        renderAmount({
+            amount: -1200,
+            // The account is in euros; the row is not, and the table shows the
+            // row as it stands rather than converting it.
+            currency_code: 'USD',
+        } as DecryptedTransaction);
 
         expect(screen.getByText(/\$/)).toBeInTheDocument();
         expect(screen.queryByText(/€/)).not.toBeInTheDocument();
     });
 
     it('draws a row whose stored currency is not a code Intl takes', () => {
-        const amount = buildColumns(false).find(
-            (column) =>
-                'accessorKey' in column && column.accessorKey === 'amount',
-        );
-
-        const transaction = {
+        renderAmount({
             amount: -1200,
             currency_code: 'N/A',
-        } as DecryptedTransaction;
-
-        render(
-            <PrivacyModeProvider>
-                {(
-                    amount?.cell as (
-                        context: AppCellContext<DecryptedTransaction, unknown>,
-                    ) => React.ReactNode
-                )?.({
-                    row: {
-                        getValue: () => transaction.amount,
-                        original: transaction,
-                    },
-                } as unknown as AppCellContext<DecryptedTransaction, unknown>)}
-            </PrivacyModeProvider>,
-        );
+        } as DecryptedTransaction);
 
         expect(screen.getByText(/12\.00.*N\/A/)).toBeInTheDocument();
+    });
+
+    const sharedRow = {
+        amount: -6240,
+        currency_code: 'EUR',
+        ownership_percentage: 25,
+        effective_ownership_percentage: 25,
+    } as DecryptedTransaction;
+
+    it('shows the whole amount and no share while the TransactionShare flag is off', () => {
+        renderAmount(sharedRow);
+
+        expect(screen.getByText('-€62.40')).toBeTruthy();
+        expect(screen.queryByTestId('transaction-share-chip')).toBeNull();
+        expect(screen.queryByText(/^of /)).toBeNull();
+    });
+
+    it('shows the part that is yours, its share and the total with the flag on', () => {
+        renderAmount(sharedRow, { showShare: true });
+
+        expect(screen.getByText('-€15.60')).toBeTruthy();
+        expect(screen.getByTestId('transaction-share-chip')).toBeTruthy();
+        expect(screen.getByText('of €62.40')).toBeTruthy();
     });
 });
 

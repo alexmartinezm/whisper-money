@@ -1,3 +1,4 @@
+import { readableDescription } from '@/components/transactions/transaction-description';
 import {
     TransactionShareForm,
     useTransactionShareForm,
@@ -12,16 +13,16 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { useLocale } from '@/hooks/use-locale';
+import { mergeAuthoritativeTransactions } from '@/lib/transaction-bulk-update';
 import {
     accountSharePercentage,
     effectiveSharePercentage,
     formatSharePercentage,
     hasShareOverride,
-    withSharePercentage,
 } from '@/lib/transaction-share';
 import { transactionSyncService } from '@/services/transaction-sync';
 import { type Account } from '@/types/account';
-import { type ServerTransaction } from '@/types/transaction';
+import { type DecryptedTransaction } from '@/types/transaction';
 import { formatDate } from '@/utils/date';
 import { __ } from '@/utils/i18n';
 import { parseISO } from 'date-fns';
@@ -29,11 +30,11 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 
 interface TransactionShareDialogProps {
-    transaction: ServerTransaction | null;
+    transaction: DecryptedTransaction | null;
     accounts: Account[];
     onOpenChange: (open: boolean) => void;
-    /** The row with its new share, once the server has it. */
-    onSaved: (transaction: ServerTransaction) => void;
+    /** The row as the server answered the save, its new share included. */
+    onSaved: (transaction: DecryptedTransaction) => void;
 }
 
 /**
@@ -69,7 +70,7 @@ function TransactionShareDialogBody({
     accounts,
     onOpenChange,
     onSaved,
-}: TransactionShareDialogProps & { transaction: ServerTransaction }) {
+}: TransactionShareDialogProps & { transaction: DecryptedTransaction }) {
     const locale = useLocale();
     const form = useTransactionShareForm(
         effectiveSharePercentage(transaction, accounts),
@@ -84,10 +85,10 @@ function TransactionShareDialogBody({
         setIsSaving(true);
 
         try {
-            await transactionSyncService.update(transaction.id, {
+            const saved = await transactionSyncService.update(transaction.id, {
                 ownership_percentage: percentage,
             });
-            onSaved(withSharePercentage(transaction, percentage, accountShare));
+            onSaved(mergeAuthoritativeTransactions([transaction], [saved])[0]);
             onOpenChange(false);
         } catch (error) {
             console.error('Failed to save the transaction share:', error);
@@ -111,7 +112,7 @@ function TransactionShareDialogBody({
             <DialogHeader>
                 <DialogTitle>{__('My share of this transaction')}</DialogTitle>
                 <DialogDescription className="truncate">
-                    {`${transaction.description} · ${formatDate(
+                    {`${readableDescription(transaction)} · ${formatDate(
                         parseISO(transaction.transaction_date),
                         'd MMM',
                         locale,
