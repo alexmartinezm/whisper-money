@@ -304,6 +304,8 @@ it('acts on no charge of another user: 404 on moving and opening it, dropped whe
  * has seen, and writes none of them (since upstream #1458 it no longer reads
  * drops or kept charges); moving a charge writes its kind and nothing else,
  * and marking charges seen (upstream #1460) writes the seen charges alone.
+ * The panel keeps the charges it worked out (upstream #1551), so a move, a
+ * "seen" and a charge's detail right after it read no account settings.
  */
 it('reads the forecast tables it needs and writes only a charge\'s kind, or the seen charges, without the Forecast flag', function () {
     $this->actingAs($this->user)->get(route('transactions.index'))->assertOk();
@@ -324,7 +326,7 @@ it('reads the forecast tables it needs and writes only a charge\'s kind, or the 
         ->assertRedirect());
 
     expect(panelAccessTables($move))->toBe([
-        'reads' => ['forecast_account_settings', 'forecast_recurring_kinds'],
+        'reads' => ['forecast_recurring_kinds'],
         'writes' => ['forecast_recurring_kinds'],
     ]);
 
@@ -333,18 +335,18 @@ it('reads the forecast tables it needs and writes only a charge\'s kind, or the 
         ->assertRedirect());
 
     expect(panelAccessTables($seen))->toBe([
-        'reads' => ['forecast_account_settings'],
+        'reads' => [],
         'writes' => ['forecast_recurring_views'],
     ]);
 
-    // Opening a charge (upstream #1459) works it out again and reads its
+    // Opening a charge (upstream #1459) reads the kept charge and its
     // transactions: it writes nothing.
     $detail = panelAccessQueriesOf(fn () => $this->actingAs($this->user)
         ->getJson(route('forecast.recurring-charges.show', $key))
         ->assertOk());
 
     expect(panelAccessTables($detail))->toBe([
-        'reads' => ['forecast_account_settings'],
+        'reads' => [],
         'writes' => [],
     ]);
 });

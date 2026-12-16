@@ -136,7 +136,8 @@ it('classifies no charge on its own: the panel queues no job and sends no reques
  * the transactions it was detected from. On this fork a description or an
  * account name may still be encrypted on the owner's device, the window is
  * the owner's, and the transactions are the ones the detector found in the
- * user's active space, worked out again on each request.
+ * user's active space, as they are when the detail is opened: the charge is
+ * the one kept for the panel (upstream #1551), its rows are read afresh.
  */
 
 /**
@@ -242,7 +243,7 @@ it('never lists a transaction of the user\'s in another space, even on the charg
         ->and(array_column($detail['transactions'], 'id'))->not->toContain($stray->id);
 });
 
-it('leaves out a transaction deleted since the panel loaded: the detail works the charge out again', function () {
+it('leaves out a transaction deleted since the panel loaded: the detail reads the kept charge\'s rows afresh', function () {
     $this->travelTo('2026-11-26 12:00:00');
     $user = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
     $checking = recurringAdaptationGym($user);

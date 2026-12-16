@@ -511,7 +511,9 @@ it('starts over only the user\'s own forecast in the active space, and keeps som
 
 /**
  * Books a gym the source pays every month on its checking account, and
- * returns that charge's key, as the source's own panel names it.
+ * returns that charge's key, as the source's own panel names it. Worked out
+ * for the owner's today, so it keeps nothing for the requests that follow
+ * (see RecurringCharges): those read the charges as they are then.
  *
  * @param  array{account: Account, category: Category}  $rows
  */
@@ -523,7 +525,8 @@ function forecastAuthzCharge(array $rows): string
         Transaction::withoutEvents(fn () => forecastCharge($account, "{$month}-02", -4500, 'GYM', $rows['category'], ['space_id' => $account->space_id, 'creditor_name' => 'Basic Fit']));
     }
 
-    $charges = app(RecurringCharges::class)->for(User::query()->findOrFail($account->user_id), $account->space_id);
+    $owner = User::query()->findOrFail($account->user_id);
+    $charges = app(RecurringCharges::class)->for($owner, $account->space_id, $owner->localToday()->toDateString());
 
     return collect($charges)->firstOrFail(fn (RecurringCharge $charge): bool => $charge->name === 'Basic Fit')->key;
 }
