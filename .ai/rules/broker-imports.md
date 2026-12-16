@@ -1,9 +1,13 @@
 ---
 paths:
   - 'resources/js/lib/{broker-imports/**,transaction-import.ts}'
+  - 'resources/js/components/transactions/import-step-broker*.tsx'
 ---
 
 # Broker Imports
 
 ## Broker imports: the fork's guards and adaptation points
 Upstream's broker importer with four fork changes a sync keeps: a file goes only to accounts in its currency (`cashAccountOptions()` and `portfolioAccountOptions()` in `broker-accounts.ts`; rows and balances are never converted); the portfolio series never goes to an account connected to a bank or a provider (`isBankConnected()` in `portfolioAccountOptions()`: it would overwrite the history the sync reported, which the sync never restores); a failure logs only the error's message, since console output lands in Sentry breadcrumbs and an HTTP error carries the balances it sent; `importTransactions()` in `lib/transaction-import.ts` keeps upstream's signature with the fork's body (automation rules run only with the user's key and decrypt a rule's note).
+
+## Broker imports: what a new kind takes from the fork (account numbers, Criptan, MyInvestor fund)
+Upstream #1603, #1602 and #1607. A kind that only writes a portfolio series (MyInvestor securities, Criptan, a MyInvestor fund) writes it through `writePortfolioSeries()` in `broker-accounts.ts`, which holds the bank-connected guard (`ownsBalanceUpdates`): those three runs never call `writeBalanceSeries()` themselves (Trade Republic, which writes cash and portfolio together, keeps its own guard in `writeBalances()`). Its default plan, its step, its remembered account and `myInvestorCashChoiceForNewNumber(file, …)` take the file's currency (`portfolioAccountOptions(accounts, currency)`, `rememberedLink(kind, currency, …)`). `BrokerCurrencyNotice` is silent for a kind with no cash role through `brokerHasCash()`, which reads `ACCOUNT_ROLES`: a new kind only needs its entry there. An account's name is printed through `readableAccountName()` (`RememberedAccountBox` for a step with one account), because an old account may still hold a name encrypted on the device. Criptan asks `/api/exchange-rate` for the price of 1,000 units of each asset at the fork's fixed scale (`amount=100000`; upstream sends the asset's own decimals) and the server applies the rate to that integer with no rescaling: `criptan.test.ts` and `ExchangeRateEndpointTest` pin both ends, so a sync that moves either side fails a test. Crypto quantities stay in the browser; only hundredths of the file's fiat currency are stored. A broker link also keeps `accountNumber` (MyInvestor current account, the 10 digits the file names) and `isin` (a fund's, read from the file's name; the rest of the name goes nowhere). No docs link here: `BrokerStepFooter` and `BrokerFileNoticeCard` take no `kind`.

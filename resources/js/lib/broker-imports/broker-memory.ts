@@ -9,7 +9,16 @@ import {
     type BrokerAccountRole,
     type BrokerImport,
 } from '@/lib/broker-imports/broker-import';
-import { myInvestorInvestedToday } from '@/lib/broker-imports/myinvestor-import';
+import { criptanToday } from '@/lib/broker-imports/criptan-import';
+import {
+    fundFileContinues,
+    fundInvested,
+    type MyInvestorFundImport,
+} from '@/lib/broker-imports/myinvestor-fund-import';
+import {
+    myInvestorCashChoiceForNewNumber,
+    myInvestorInvestedToday,
+} from '@/lib/broker-imports/myinvestor-import';
 import { investedToday } from '@/lib/broker-imports/trade-republic-import';
 import {
     type BrokerFileKind,
@@ -31,6 +40,8 @@ const LINK_ROLE: Record<BrokerFileKind, BrokerAccountRole> = {
     trade_republic: 'cash',
     myinvestor_cash: 'cash',
     myinvestor_securities: 'portfolio',
+    criptan: 'portfolio',
+    myinvestor_fund: 'portfolio',
 };
 
 function linkOptions(
@@ -50,6 +61,8 @@ function linkedAccountId(broker: BrokerImport): UUID | null {
         case 'myinvestor_cash':
             return chosenAccountId(broker.plan.cash);
         case 'myinvestor_securities':
+        case 'criptan':
+        case 'myinvestor_fund':
             return chosenAccountId(broker.plan.portfolio);
         default:
             return unknownBroker(broker);
@@ -65,10 +78,27 @@ function latest(links: BrokerLink[]): BrokerLink | null {
 }
 
 /**
+ * Whether a link was left by a file of another account number. A file or a
+ * link that names none (an import from before numbers were kept) matches
+ * any.
+ */
+function isOtherAccountNumber(
+    link: BrokerLink,
+    accountNumber: string | null,
+): boolean {
+    const linked = link.config.accountNumber ?? null;
+
+    return (
+        accountNumber !== null && linked !== null && linked !== accountNumber
+    );
+}
+
+/**
  * The remembered import a new one of this broker goes by. An account picked
- * on the first step only goes by its own; otherwise the one on the account
- * the heuristic found, else the latest. Only links on accounts that are
- * still there, not archived and in the file's currency count.
+ * on the first step only goes by its own; otherwise the one of the file's
+ * account number, else the one on the account the heuristic found, else the
+ * latest. Only links on accounts that are still there, not archived and in
+ * the file's currency count, and never one of another account number.
  */
 export function rememberedLink(
     kind: BrokerFileKind,
@@ -77,11 +107,13 @@ export function rememberedLink(
     accounts: Account[],
     selectedAccountId: UUID | null,
     heuristicAccountId: UUID | null,
+    accountNumber: string | null = null,
 ): BrokerLink | null {
     const options = linkOptions(kind, accounts, currencyCode);
     const usable = links.filter(
         (link) =>
             link.config.broker === kind &&
+            !isOtherAccountNumber(link, accountNumber) &&
             options.some((account) => account.id === link.accountId),
     );
 
@@ -94,10 +126,107 @@ export function rememberedLink(
         );
     }
 
+    if (accountNumber === null) {
+        return (
+            usable.find((link) => link.accountId === heuristicAccountId) ??
+            latest(usable)
+        );
+    }
+
+    // A file of a known number never falls back on another account's link.
     return (
+        usable.find((link) => link.config.accountNumber === accountNumber) ??
         usable.find((link) => link.accountId === heuristicAccountId) ??
-        latest(usable)
+        null
     );
+}
+
+/** The account number of the file, for a broker whose files name one. */
+function brokerAccountNumber(broker: BrokerImport): string | null {
+    return broker.kind === 'myinvestor_cash' ? broker.file.accountNumber : null;
+}
+
+/**
+ * A MyInvestor current-account import with its account picked by the
+ * file's account number rather than by the heuristic, which would send
+ * every MyInvestor file to the same account. Any other import, or a file
+ * that names no number, is left as it is.
+ */
+function withAccountNumberChoice(
+    broker: BrokerImport,
+    links: BrokerLink[],
+    accounts: Account[],
+    selectedAccountId: UUID | null,
+): BrokerImport {
+    if (broker.kind !== 'myinvestor_cash' || !broker.file.accountNumber) {
+        return broker;
+    }
+
+    const { accountNumber } = broker.file;
+    const cashLinks = links.filter(
+        (link) => link.config.broker === broker.kind,
+    );
+    const accountIdsOf = (test: (link: BrokerLink) => boolean) =>
+        cashLinks.filter(test).map((link) => link.accountId);
+
+    return {
+        ...broker,
+        plan: {
+            ...broker.plan,
+            cash: myInvestorCashChoiceForNewNumber(
+                broker.file,
+                accounts,
+                selectedAccountId,
+                {
+                    taken: accountIdsOf((link) =>
+                        isOtherAccountNumber(link, accountNumber),
+                    ),
+                    unnumbered: accountIdsOf(
+                        (link) => !link.config.accountNumber,
+                    ),
+                },
+            ),
+        },
+    };
+}
+
+/**
+ * A fund file with the account its fund went to last time. A fund can be
+ * in several accounts, one per holder: the file goes to the one whose lots
+ * it continues. When none of them, it is likely another holder's, so it
+ * goes to a new account and the one it could have gone to is kept for the
+ * step to offer. A file whose name carries no ISIN remembers nothing.
+ */
+function withRememberedFund(
+    broker: MyInvestorFundImport,
+    links: BrokerLink[],
+    accounts: Account[],
+): MyInvestorFundImport {
+    const isin = broker.file.isin;
+    const options = portfolioAccountOptions(accounts, broker.file.currency);
+    const sameFund = links.filter(
+        (link) =>
+            isin !== null &&
+            link.config.broker === broker.kind &&
+            link.config.isin === isin &&
+            options.some((account) => account.id === link.accountId),
+    );
+    const link = sameFund.find((candidate) =>
+        fundFileContinues(broker.file, candidate.config),
+    );
+
+    if (!link) {
+        return { ...broker, otherHolderLink: latest(sameFund) };
+    }
+
+    return {
+        ...broker,
+        memory: link,
+        plan: {
+            ...broker.plan,
+            portfolio: { kind: 'existing', accountId: link.accountId },
+        },
+    };
 }
 
 /**
@@ -107,11 +236,21 @@ export function rememberedLink(
  * in place.
  */
 export function withRememberedAccounts(
-    broker: BrokerImport,
+    found: BrokerImport,
     links: BrokerLink[],
     accounts: Account[],
     selectedAccountId: UUID | null,
 ): BrokerImport {
+    if (found.kind === 'myinvestor_fund') {
+        return withRememberedFund(found, links, accounts);
+    }
+
+    const broker = withAccountNumberChoice(
+        found,
+        links,
+        accounts,
+        selectedAccountId,
+    );
     const currencyCode = brokerCurrency(broker);
     const link = rememberedLink(
         broker.kind,
@@ -120,6 +259,7 @@ export function withRememberedAccounts(
         accounts,
         selectedAccountId,
         linkedAccountId(broker),
+        brokerAccountNumber(broker),
     );
 
     if (!link) {
@@ -161,6 +301,15 @@ export function withRememberedAccounts(
                 memory: link,
                 plan: { ...broker.plan, portfolio: linked },
             };
+        case 'criptan':
+            return {
+                ...broker,
+                memory: link,
+                plan: { ...broker.plan, portfolio: linked },
+            };
+        case 'myinvestor_fund':
+            // Remembered by its ISIN, above.
+            return broker;
         default:
             return unknownBroker(broker);
     }
@@ -197,6 +346,16 @@ function portfolioToday(
                 invested: myInvestorInvestedToday(broker.file, broker.today),
                 currentValue: broker.plan.currentValue,
             };
+        case 'criptan':
+            return {
+                invested: criptanToday(broker).investedMinor,
+                currentValue: broker.plan.currentValue,
+            };
+        case 'myinvestor_fund':
+            return {
+                invested: fundInvested(broker.file),
+                currentValue: broker.plan.currentValue,
+            };
         default:
             return unknownBroker(broker);
     }
@@ -220,6 +379,9 @@ export function brokerLinkAfterImport(
     const previous =
         broker.memory?.accountId === account.id ? broker.memory.config : null;
     const portfolio = portfolioToday(broker);
+    // A file that names no number keeps the one an earlier file named.
+    const accountNumber =
+        brokerAccountNumber(broker) ?? previous?.accountNumber ?? null;
     const typedValue = portfolio?.currentValue ?? null;
 
     return {
@@ -228,6 +390,10 @@ export function brokerLinkAfterImport(
             broker: broker.kind,
             ...(broker.kind === 'trade_republic'
                 ? { portfolioAccountId: accounts.portfolio?.id ?? null }
+                : {}),
+            ...(accountNumber ? { accountNumber } : {}),
+            ...(broker.kind === 'myinvestor_fund'
+                ? { isin: broker.file.isin }
                 : {}),
             lastImportedAt: now.toISOString(),
             lastInvestedMinor:

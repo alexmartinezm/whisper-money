@@ -1,4 +1,4 @@
-import type { BrowserOptions, Event } from '@sentry/react';
+import type { Breadcrumb, BrowserOptions, Event } from '@sentry/react';
 import { isChunkLoadError } from './chunk-load-recovery';
 import { isLeavingPage } from './leave-page';
 import { wasUnattended } from './unattended-requests';
@@ -93,6 +93,51 @@ const OUTLOOK_SAFE_LINKS_PATTERN =
 const BROWSER_EXTENSION_URL_PATTERN =
     /^(chrome-extension|moz-extension|safari-web-extension|safari-extension|ms-browser-extension):\/\//i;
 const LOOPBACK_IPV4_PATTERN = /^127(\.\d{1,3}){3}$/;
+const HTTP_BREADCRUMB_CATEGORIES = new Set(['fetch', 'xhr']);
+const EXCHANGE_RATE_PATH = '/api/exchange-rate';
+
+function pathnameOf(url: string): string | null {
+    try {
+        return new URL(url, 'https://relative.invalid').pathname;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * The exchange-rate request's query names what the user holds (the Criptan
+ * import prices each crypto asset through it) or a transaction's amount,
+ * currency and date (the transaction dialog), and `urlQueryParams` keeps
+ * breadcrumb queries. The browser SDK writes a fetch or XHR request's URL to
+ * `data.url` only, as the page passed it (relative or absolute).
+ */
+export function withoutExchangeRateQuery(breadcrumb: Breadcrumb): Breadcrumb {
+    const url: unknown = breadcrumb.data?.url;
+
+    if (
+        !HTTP_BREADCRUMB_CATEGORIES.has(breadcrumb.category ?? '') ||
+        typeof url !== 'string'
+    ) {
+        return breadcrumb;
+    }
+
+    const queryStart = url.search(/[?#]/);
+
+    if (queryStart === -1) {
+        return breadcrumb;
+    }
+
+    const urlWithoutQuery = url.slice(0, queryStart);
+
+    if (pathnameOf(urlWithoutQuery) !== EXCHANGE_RATE_PATH) {
+        return breadcrumb;
+    }
+
+    return {
+        ...breadcrumb,
+        data: { ...breadcrumb.data, url: urlWithoutQuery },
+    };
+}
 
 export function isChunkLoadErrorEvent(event: Event): boolean {
     return (

@@ -16,6 +16,7 @@ import {
     type TradeRepublicImport,
     type TradeRepublicPlan,
 } from '@/lib/broker-imports/trade-republic-import';
+import { readableAccountName } from '@/lib/readable-account-name';
 import { formatAccountType, type Account } from '@/types/account';
 import { __ } from '@/utils/i18n';
 import {
@@ -89,8 +90,12 @@ export function ImportStepBrokerTradeRepublic({
               )
             : undefined;
     const rememberedAccounts: RememberedAccount[] = [
-        ...(cashAccount ? [{ name: cashAccount.name, role: __('cash') }] : []),
-        ...(rememberedPortfolio ? [{ name: rememberedPortfolio.name }] : []),
+        ...(cashAccount
+            ? [{ name: readableAccountName(cashAccount), role: __('cash') }]
+            : []),
+        ...(rememberedPortfolio
+            ? [{ name: readableAccountName(rememberedPortfolio) }]
+            : []),
     ];
 
     return (
@@ -195,13 +200,13 @@ export function ImportStepBrokerTradeRepublic({
                             ? __(
                                   'You picked “:account”, which is at :bank. Sure the Trade Republic cash goes there? You can create a new account above.',
                                   {
-                                      account: cashAccount.name,
+                                      account: readableAccountName(cashAccount),
                                       bank: cashAccount.bank.name,
                                   },
                               )
                             : __(
                                   'You picked “:account”, which is not a Trade Republic account. Sure the Trade Republic cash goes there? You can create a new account above.',
-                                  { account: cashAccount.name },
+                                  { account: readableAccountName(cashAccount) },
                               )}
                     </BrokerWarning>
                 )}
@@ -211,11 +216,11 @@ export function ImportStepBrokerTradeRepublic({
                     {portfolioSkipped
                         ? __(
                               '“:account” is connected to your bank: its transactions and balance come from the sync. Choose an account for the portfolio above, or there is nothing to import.',
-                              { account: cashAccount.name },
+                              { account: readableAccountName(cashAccount) },
                           )
                         : __(
                               '“:account” is connected to your bank: its transactions and balance come from the sync, so only the portfolio will be imported.',
-                              { account: cashAccount.name },
+                              { account: readableAccountName(cashAccount) },
                           )}
                 </BankConnectedNotice>
             )}
