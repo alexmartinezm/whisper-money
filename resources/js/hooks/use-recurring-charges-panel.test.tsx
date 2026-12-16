@@ -113,7 +113,14 @@ describe('useRecurringChargesPanel', () => {
         const props = (
             charges: ForecastRecurringCharge[] | undefined,
         ): ForecastRecurringCharges | undefined =>
-            charges ? { charges, totals: [], unreviewedCount: 0 } : undefined;
+            charges
+                ? {
+                      charges,
+                      totals: [],
+                      unreviewedCount: 0,
+                      today: '2026-11-26',
+                  }
+                : undefined;
         const marks: unknown[] = [];
 
         function Probe({

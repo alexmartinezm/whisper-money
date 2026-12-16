@@ -121,7 +121,10 @@ export function useRecurringChargesPanel(
             ),
         [chargesKey],
     );
-    const today = recurringCharges?.today;
+    // Sync adaptation: the owner's day lands with the charges too, so with
+    // none to mark it must not give `markOf` a new identity either.
+    const today =
+        byTransactionId.size > 0 ? recurringCharges?.today : undefined;
 
     const openOn = useCallback((charge: ForecastRecurringCharge) => {
         setHighlightedKey(charge.key);
