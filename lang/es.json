@@ -2398,7 +2398,7 @@
     "Reconnect Account": "Volver a conectar",
     "If the button does not work, open your connection settings and reconnect :provider from there.": "Si el botón no funciona, abre los ajustes de tus conexiones y vuelve a conectar :provider desde ahí.",
     "This account's balance comes from your bank, so it won't change.": "El saldo de esta cuenta lo trae tu banco, así que no cambiará.",
-    "Each row shows the full amount charged by the bank. The totals above only count your share of the accounts you share with someone else.": "Cada línea muestra el importe completo que cobró el banco. Los totales de arriba solo cuentan tu parte de las cuentas que compartes con otra persona.",
+    "Each row shows the full amount charged by the bank. The totals above only count your share of the transactions you share with someone else.": "Cada línea muestra el importe completo que cobró el banco. Los totales de arriba solo cuentan tu parte de los movimientos que compartes con otra persona.",
     "For accounts you share with someone else. Income and expenses only count towards your figures by this percentage. Changing it also rewrites what this account has already spent in your budgets, past periods included.": "Para cuentas que compartes con otra persona. Los ingresos y gastos solo cuentan en tus cifras en ese porcentaje. Cambiarlo también reescribe lo que esta cuenta ya ha gastado en tus presupuestos, incluidos los periodos pasados.",
     ":days days free": ":days días gratis",
     "The sync did not finish. We will try again later.": "La sincronización no se completó. Volveremos a intentarlo más tarde.",
