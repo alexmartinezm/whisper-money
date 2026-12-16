@@ -21,19 +21,6 @@ beforeEach(function () {
     ]);
 });
 
-test('users can view their connections page', function () {
-    $user = User::factory()->onboarded()->create();
-    BankingConnection::factory()->create(['user_id' => $user->id]);
-
-    $response = $this->actingAs($user)->get('/settings/connections');
-
-    $response->assertOk();
-    $response->assertInertia(fn ($page) => $page
-        ->component('settings/connections')
-        ->has('connections', 1)
-    );
-});
-
 test('connections page only shows own connections', function () {
     $user = User::factory()->onboarded()->create();
     $otherUser = User::factory()->onboarded()->create();
@@ -44,6 +31,7 @@ test('connections page only shows own connections', function () {
 
     $response->assertOk();
     $response->assertInertia(fn ($page) => $page
+        ->component('settings/connections')
         ->has('connections', 1)
     );
 });

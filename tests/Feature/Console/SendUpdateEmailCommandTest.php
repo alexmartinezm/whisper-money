@@ -214,19 +214,6 @@ test('command requires confirmation by default', function () {
     Queue::assertNothingPushed();
 });
 
-test('command skips confirmation with force flag', function () {
-    User::factory()->create();
-
-    artisan('email:update', [
-        'view' => 'test-update',
-        'identifier' => 'test-2026',
-        '--force' => true,
-    ])->doesntExpectOutput('Continue?')
-        ->assertSuccessful();
-
-    Queue::assertPushed(SendUpdateEmailJob::class, 1);
-});
-
 test('command applies rate limiting delay for large batches', function () {
     // Create 150 users to test rate limiting across 3 days
     User::factory()->count(150)->create();

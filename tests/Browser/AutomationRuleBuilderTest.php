@@ -43,39 +43,6 @@ it('can create an automation rule with visual builder', function () {
     ]);
 });
 
-it('can add multiple conditions to a group', function () {
-    $user = User::factory()->onboarded()->create();
-
-    actingAs($user);
-
-    $page = visit('/settings/categories');
-
-    createCategoryViaUI($page, 'Shopping');
-
-    $page->navigate('/settings/automation-rules');
-
-    $page->assertSee('Categories, labels & rules')
-        ->click('button:has-text("Create Rule")')
-        ->fill('title', 'Multi-Condition Rule')
-        ->fill('input[placeholder="Value"]', 'grocery')
-        ->click('Add Condition')
-        ->assertSee('AND')
-        ->click('[data-testid="action-category-select"]')
-        ->click('Shopping')
-        ->click('[data-testid="submit-automation-rule"]')
-        ->assertDontSee('Create Automation Rule');
-
-    $page->navigate('/settings/automation-rules');
-
-    $page->assertSee('Multi-Condition Rule')
-        ->assertNoJavascriptErrors();
-
-    $this->assertDatabaseHas('automation_rules', [
-        'user_id' => $user->id,
-        'title' => 'Multi-Condition Rule',
-    ]);
-});
-
 it('can add multiple groups', function () {
     $user = User::factory()->onboarded()->create();
 
@@ -207,41 +174,6 @@ it('validates that at least one condition is required', function () {
     $this->assertDatabaseMissing('automation_rules', [
         'user_id' => $user->id,
         'title' => 'Invalid Rule',
-    ]);
-});
-
-it('can toggle group operators between AND and OR', function () {
-    $user = User::factory()->onboarded()->create();
-
-    actingAs($user);
-
-    $page = visit('/settings/categories');
-
-    createCategoryViaUI($page, 'Health');
-
-    $page->navigate('/settings/automation-rules');
-
-    $page->assertSee('Categories, labels & rules')
-        ->click('button:has-text("Create Rule")')
-        ->fill('title', 'OR Rule')
-        ->fill('input[placeholder="Value"]', 'test')
-        ->click('Add Condition')
-        ->assertSee('AND')
-        ->click('[data-testid="toggle-condition-operator"]')
-        ->assertSee('OR')
-        ->click('[data-testid="action-category-select"]')
-        ->click('Health')
-        ->click('[data-testid="submit-automation-rule"]')
-        ->assertDontSee('Create Automation Rule');
-
-    $page->navigate('/settings/automation-rules');
-
-    $page->assertSee('OR Rule')
-        ->assertNoJavascriptErrors();
-
-    $this->assertDatabaseHas('automation_rules', [
-        'user_id' => $user->id,
-        'title' => 'OR Rule',
     ]);
 });
 

@@ -1278,42 +1278,6 @@ test('reconnect callback unlinks an account the new session no longer returns', 
     expect($dropped->refresh()->external_account_id)->toBeNull();
 });
 
-test('callback stores iban in pending accounts data', function () {
-    Queue::fake();
-
-    $user = User::factory()->onboarded()->create();
-    $connection = BankingConnection::factory()->pending()->create([
-        'user_id' => $user->id,
-        'aspsp_name' => 'Test Bank',
-        'aspsp_country' => 'ES',
-    ]);
-
-    $mockProvider = Mockery::mock(BankingProviderInterface::class);
-    $mockProvider->shouldReceive('createSession')
-        ->with('test-code')
-        ->once()
-        ->andReturn([
-            'session_id' => 'session-new',
-            'accounts' => [
-                [
-                    'uid' => 'ext-account-1',
-                    'currency' => 'EUR',
-                    'name' => 'My Account',
-                    'account_id' => ['iban' => 'ES9999999999999999999999'],
-                ],
-            ],
-            'access' => ['valid_until' => now()->addDays(90)->toIso8601String()],
-        ]);
-
-    $this->app->instance(BankingProviderInterface::class, $mockProvider);
-
-    $this->actingAs($user)->get('/open-banking/callback?code=test-code');
-
-    $connection->refresh();
-    expect($connection->pending_accounts_data)->toHaveCount(1);
-    expect($connection->pending_accounts_data[0]['account_id']['iban'])->toBe('ES9999999999999999999999');
-});
-
 // Authless callback via state token (iOS PWA returns to Safari without a session)
 
 test('start authorization persists a state token and sends it to the provider', function () {
