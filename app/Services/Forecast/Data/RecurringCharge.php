@@ -34,7 +34,7 @@ final readonly class RecurringCharge
     ) {}
 
     /**
-     * @param  array{key: string, name: string, accountId: string, currencyCode: string, categoryId: ?string, frequency: string, amount: int, monthly: int, yearly: int, lastChargedOn: string, nextChargeOn: string, transactionIds: list<string>}  $charge
+     * @param  array{key: string, name: string, accountId: string, currencyCode: string, frequency: string, amount: int, monthly: int, yearly: int, lastChargedOn: string, nextChargeOn: string, transactionIds: list<string>}  $charge
      */
     public static function fromArray(array $charge): self
     {
@@ -42,7 +42,7 @@ final readonly class RecurringCharge
     }
 
     /**
-     * @return array{key: string, name: string, accountId: string, currencyCode: string, categoryId: ?string, frequency: string, amount: int, monthly: int, yearly: int, lastChargedOn: string, nextChargeOn: string, transactionIds: list<string>}
+     * @return array{key: string, name: string, accountId: string, currencyCode: string, frequency: string, amount: int, monthly: int, yearly: int, lastChargedOn: string, nextChargeOn: string, transactionIds: list<string>}
      */
     public function toArray(): array
     {
@@ -51,7 +51,6 @@ final readonly class RecurringCharge
             'name' => $this->name,
             'accountId' => $this->accountId,
             'currencyCode' => $this->currencyCode,
-            'categoryId' => $this->categoryId,
             'frequency' => $this->frequency->value,
             'amount' => $this->amount,
             'monthly' => $this->monthly,

@@ -20,12 +20,17 @@ use Illuminate\Support\Facades\Cache;
  * one costs the median of its last three charges; the most expensive a
  * month comes first. It never touches the projection.
  *
- * Working them out reads 25 months of history, and the Transactions page,
- * a charge's detail and the AI classifier all ask, so what was worked out
- * for today is kept per user and space for three days, as plain arrays:
- * the cache store refuses to unserialize objects. Charges that started or
- * stopped since, and `nextChargeOn`, may be up to three days old; what the
- * user decides on top of them (kinds, "seen") is read live by the callers.
+ * Working them out reads 25 months of history, and the Transactions page's
+ * panel, a charge's detail, moving a charge to a kind and marking charges
+ * seen all ask (sync adaptation: the fork has no AI classifier), so what
+ * was worked out for today is kept per user and space for three days, as
+ * plain arrays: the cache store refuses to unserialize objects. Charges
+ * that started or stopped since, and `nextChargeOn`, may be up to three
+ * days old; what the user decides on top of them (kinds, "seen") is read
+ * live by the callers. What is kept holds no ciphertext and no account
+ * name: a charge's `name` is a creditor name or a readable description,
+ * empty when the description was encrypted on the device (sync
+ * adaptation, see CandidateBuilder and DescriptionFingerprint).
  * Finding no charge is kept too. It is forgotten only when the history
  * itself changes in bulk or the user asks: a bank connection's first (or
  * full) sync, a file or full import, changing which accounts the forecast
