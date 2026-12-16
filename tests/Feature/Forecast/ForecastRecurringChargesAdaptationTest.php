@@ -188,11 +188,13 @@ it('sends no ciphertext for the payments a semiannual or a yearly charge made be
         forecastCharge($checking, $date, $amount, 'U2FsdGVkX1+cipherInsurance==', null, ['description_iv' => 'iv-insurance', 'creditor_name' => 'Linea Directa']);
     }
 
-    $charges = collect(app(RecurringCharges::class)->for($user, $user->activeSpace()->id))->keyBy(fn (RecurringCharge $charge): string => $charge->frequency->value);
+    $all = app(RecurringCharges::class)->for($user, $user->activeSpace()->id);
+    $charges = collect($all)->keyBy(fn (RecurringCharge $charge): string => $charge->frequency->value);
     $semiannual = recurringAdaptationDetail($user, '');
     $yearly = recurringAdaptationDetail($user, 'Linea Directa');
 
-    expect($charges->keys()->sort()->values()->all())->toBe(['semiannual', 'yearly'])
+    expect($all)->toHaveCount(2)
+        ->and($charges->keys()->sort()->values()->all())->toBe(['semiannual', 'yearly'])
         ->and(array_column($semiannual['transactions'], 'date'))->toBe(['2026-06-03', '2025-12-03', '2025-06-03'])
         ->and(array_column($yearly['transactions'], 'date'))->toBe(['2025-11-28', '2024-12-02']);
 
