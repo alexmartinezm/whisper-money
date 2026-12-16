@@ -357,7 +357,7 @@ class TransactionController extends Controller
             }
         }, attempts: 5);
 
-        $updated = $transaction->fresh()->load(['category', 'account.bank', 'labels', 'categorizedByRule:id,origin'])->append(['ai_categorized']);
+        $updated = $transaction->fresh()->load(['category', 'account.bank', 'labels', 'categorizedByRule:id,origin'])->append(['ai_categorized', 'effective_ownership_percentage']);
         Transaction::loadSplitSiblings(collect([$updated]));
 
         return response()->json([
@@ -611,7 +611,7 @@ class TransactionController extends Controller
             ->orderBy('id')
             ->get();
 
-        $updated->each->append(['ai_categorized']);
+        $updated->each->append(['ai_categorized', 'effective_ownership_percentage']);
         Transaction::loadSplitSiblings($updated);
 
         return $updated;

@@ -176,7 +176,7 @@ class Account extends Model
      * the row-by-row aggregates read it off the owning-account join rather than
      * loading an Account per transaction. One rounding rule, one place.
      */
-    public static function shareOf(int $amount, ?int $percentage): int
+    public static function shareOf(int $amount, int|float|null $percentage): int
     {
         // Defaults to full ownership so a model built without the column (a
         // partial select, a fresh factory instance) reads at face value

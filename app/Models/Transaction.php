@@ -35,7 +35,8 @@ use LogicException;
 
 /**
  * @property Carbon $transaction_date
- * @property-read ?int $ownership_percentage the owning account's share, selected by {@see self::scopeJoinOwningAccount()} and absent otherwise
+ * @property ?float $ownership_percentage the user's own share of this row, in percent with two decimals; null follows its account's share. A query that also selects `accounts.ownership_percentage` reads the account's share under this name instead
+ * @property-read float $effective_ownership_percentage
  * @property ?Carbon $source_date
  * @property ?string $split_parent_id
  * @property int|float $total_amount

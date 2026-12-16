@@ -76,7 +76,9 @@ class BulkUpdateTransactionsRequest extends FormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator): void {
-            if ($this->hasAny(self::WriteFields) && ! $this->hasAny(['transaction_ids', 'filters'])) {
+            $writes = $this->hasAny(self::WriteFields) || $this->setsTransactionShare();
+
+            if ($writes && ! $this->hasAny(['transaction_ids', 'filters'])) {
                 $validator->errors()->add('transaction_ids', 'A bulk edit must name its transactions or its filters.');
             }
         });
