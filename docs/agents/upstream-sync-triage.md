@@ -90,6 +90,11 @@ mark it superseded instead.
   upstream #1546: the `RecurringChargesInTransactions` flag is gone. The AI
   classification of #1453 stays out. Where upstream closes a write to its
   shared accounts with `block-shared`, the fork uses `block-demo`.
+- 2026-12-15 — Upstream's test prune (#1586–#1588, #1591–#1596) is taken with
+  a guard: a case goes only when upstream deleted it, the fork has it
+  unchanged, it does not exercise something the fork does differently, and
+  another test here still covers it; fork-only tests stay. A later prune from
+  upstream is `ask`.
 
 ## Corrections made in past syncs
 
