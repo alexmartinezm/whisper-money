@@ -3,7 +3,6 @@
 use App\Enums\AccountType;
 use App\Enums\ForecastSuggestionKind;
 use App\Features\Forecast;
-use App\Features\RecurringChargesInTransactions;
 use App\Models\Account;
 use App\Models\AccountBalance;
 use App\Models\Category;
@@ -530,7 +529,6 @@ function forecastAuthzCharge(array $rows): string
 }
 
 it('reads a charge on an account of the user\'s own that is archived or left out of the forecast as missing', function (string $state) {
-    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
     $key = forecastAuthzCharge($this->rows['mine']);
     forecastAuthzSetAside($this->rows['mine']['account'], $state);
     $before = forecastAuthzWrites();
@@ -555,11 +553,9 @@ it('reads a charge on an account of the user\'s own that is archived or left out
  * Fixed by its key in the body (upstream #1451). The key is looked up among
  * the charges the user pays in their active space (RecurringChargeRequest),
  * so one of someone else's, of another space, or one nobody pays reads as
- * missing, and nothing is stored under it (sync adaptation). The panel's own
- * flag is on, as its route needs.
+ * missing, and nothing is stored under it (sync adaptation).
  */
 it('refuses to move a charge of someone else, or of another space, between kinds, and writes nothing', function (string $whose) {
-    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
     $key = forecastAuthzCharge($this->rows[$whose]);
     $before = forecastAuthzWrites();
 
@@ -570,7 +566,6 @@ it('refuses to move a charge of someone else, or of another space, between kinds
 })->with('foreign rows');
 
 it('refuses to move a charge under a key nobody pays, and writes nothing', function () {
-    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
     forecastAuthzCharge($this->rows['mine']);
     $before = forecastAuthzWrites();
 
@@ -581,7 +576,6 @@ it('refuses to move a charge under a key nobody pays, and writes nothing', funct
 });
 
 it('moves a charge of the user\'s own between kinds with the same request', function () {
-    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
     $key = forecastAuthzCharge($this->rows['mine']);
 
     $this->actingAs($this->user)->put(route('forecast.recurring-charges.kinds.update'), ['key' => $key, 'kind' => 'fixed'])->assertRedirect()->assertSessionHasNoErrors();
@@ -617,7 +611,6 @@ function forecastAuthzMarkSeen(User $user, array $keys): array
 }
 
 it('answers a key of someone else\'s charge, or of another space\'s, as one of the user\'s own, and stores nothing', function (string $whose) {
-    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
     forecastAuthzCharge($this->rows['mine']);
     $key = forecastAuthzCharge($this->rows[$whose]);
     $before = forecastAuthzWrites();
@@ -628,7 +621,6 @@ it('answers a key of someone else\'s charge, or of another space\'s, as one of t
 })->with('foreign rows');
 
 it('answers a key nobody pays as one of the user\'s own, and stores nothing', function () {
-    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
     forecastAuthzCharge($this->rows['mine']);
     $before = forecastAuthzWrites();
 
@@ -638,7 +630,6 @@ it('answers a key nobody pays as one of the user\'s own, and stores nothing', fu
 });
 
 it('marks a charge of the user\'s own as seen with the same request, under the user and their active space', function () {
-    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
     $key = forecastAuthzCharge($this->rows['mine']);
 
     expect(forecastAuthzMarkSeen($this->user, [$key]))->toBe([302, route('transactions.index')])
@@ -649,7 +640,6 @@ it('marks a charge of the user\'s own as seen with the same request, under the u
 });
 
 it('stores only the user\'s own keys out of a mix, once each, keeping the day each was first seen', function () {
-    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
     $mine = forecastAuthzCharge($this->rows['mine']);
     $foreign = [forecastAuthzCharge($this->rows['stranger']), forecastAuthzCharge($this->rows['elsewhere']), forecastAuthzCharge($this->rows['member']), sha1('nobody pays this')];
 
@@ -673,7 +663,6 @@ it('stores only the user\'s own keys out of a mix, once each, keeping the day ea
  * has nothing to look up here.
  */
 it('refuses to open a charge of someone else, or of another space, and sends nothing of it', function (string $whose) {
-    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
     forecastAuthzCharge($this->rows['mine']);
     $key = forecastAuthzCharge($this->rows[$whose]);
 
@@ -684,7 +673,6 @@ it('refuses to open a charge of someone else, or of another space, and sends not
 })->with('foreign rows');
 
 it('refuses to open a charge under a key nobody pays', function () {
-    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
     forecastAuthzCharge($this->rows['mine']);
 
     $response = $this->actingAs($this->user)->getJson(route('forecast.recurring-charges.show', sha1('nobody pays this')))->assertNotFound();
@@ -693,7 +681,6 @@ it('refuses to open a charge under a key nobody pays', function () {
 });
 
 it('matches no route for a key that is not 40 lowercase hex characters', function (string $key) {
-    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
     forecastAuthzCharge($this->rows['mine']);
 
     expect(fn () => app('router')->getRoutes()->match(Request::create("/forecast/recurring-charges/{$key}")))
@@ -708,7 +695,6 @@ it('matches no route for a key that is not 40 lowercase hex characters', functio
 ]);
 
 it('opens a charge of the user\'s own with the same request', function () {
-    Feature::for($this->user)->activate(RecurringChargesInTransactions::class);
     $key = forecastAuthzCharge($this->rows['mine']);
 
     $this->actingAs($this->user)->getJson(route('forecast.recurring-charges.show', $key))

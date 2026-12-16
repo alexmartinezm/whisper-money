@@ -2,7 +2,6 @@
 
 use App\Enums\AccountType;
 use App\Features\Forecast;
-use App\Features\RecurringChargesInTransactions;
 use App\Jobs\MatchTransactionsToForecast;
 use App\Listeners\MatchTransactionToForecast;
 use App\Mcp\Servers\WhisperMoneyServer;
@@ -450,13 +449,12 @@ describe('every forecast route', function () {
     it('is behind the flag, so a new one without it fails here', function () {
         $forecast = EnsureFeaturesAreActive::using(Forecast::class);
         // Classifying a recurring charge, opening one and marking charges
-        // seen are the Transactions page panel's, behind its own flag alone
-        // (upstream #1458, #1459, #1460): the Forecast flag does not open
-        // them (RecurringChargesInTransactionsFlagOffTest).
-        $panel = EnsureFeaturesAreActive::using(RecurringChargesInTransactions::class);
+        // seen are the Transactions page panel's, which answers to no flag
+        // since upstream #1546: every signed-in user has it, and the Forecast
+        // flag neither opens nor closes them (RecurringChargesPanelAccessTest).
 
         expect(forecastFlagOffRoutes()->mapWithKeys(fn (Illuminate\Routing\Route $route): array => [
-            $route->getName() => collect([$forecast, $panel])->first(fn (string $gate): bool => in_array($gate, $route->gatherMiddleware(), true)),
+            $route->getName() => collect($route->gatherMiddleware())->first(fn (mixed $middleware): bool => is_string($middleware) && str_starts_with($middleware, EnsureFeaturesAreActive::class)),
         ])->sortKeys()->all())->toBe([
             'forecast.accounts.update' => $forecast,
             'forecast.alerts.snooze' => $forecast,
@@ -466,9 +464,9 @@ describe('every forecast route', function () {
             'forecast.items.drift' => $forecast,
             'forecast.items.store' => $forecast,
             'forecast.items.update' => $forecast,
-            'forecast.recurring-charges.kinds.update' => $panel,
-            'forecast.recurring-charges.show' => $panel,
-            'forecast.recurring-charges.views.store' => $panel,
+            'forecast.recurring-charges.kinds.update' => null,
+            'forecast.recurring-charges.show' => null,
+            'forecast.recurring-charges.views.store' => null,
             'forecast.review.store' => $forecast,
             'forecast.spikes.store' => $forecast,
             'forecast.start-over' => $forecast,
@@ -477,27 +475,19 @@ describe('every forecast route', function () {
         ]);
     });
 
-    it('opens classifying a recurring charge with the panel\'s flag, whatever the Forecast flag says', function (bool $forecast, bool $panel) {
+    it('opens classifying a recurring charge to every signed-in user, Forecast on or off', function (bool $forecast) {
         $user = User::factory()->onboarded()->create(['currency_code' => 'EUR', 'paywall_seen_at' => now()]);
         recurringChargesHistory($user);
         $key = app(RecurringCharges::class)->for($user, $user->activeSpace()->id)[0]->key;
         Feature::for($user)->{$forecast ? 'activate' : 'deactivate'}(Forecast::class);
-        Feature::for($user)->{$panel ? 'activate' : 'deactivate'}(RecurringChargesInTransactions::class);
-        $before = forecastFlagOffWrites();
 
         $status = $this->actingAs($user)->put(route('forecast.recurring-charges.kinds.update'), ['key' => $key, 'kind' => 'fixed'])->status();
 
-        expect($status)->toBe($panel ? 302 : 404);
-
-        if ($panel) {
-            expect(ForecastRecurringKind::query()->sole()->charge_key)->toBe($key);
-        } else {
-            expect(forecastFlagOffWrites())->toBe($before);
-        }
+        expect($status)->toBe(302)
+            ->and(ForecastRecurringKind::query()->sole()->charge_key)->toBe($key);
     })->with([
-        'Forecast on, the panel\'s flag off' => [true, false],
-        'Forecast off, the panel\'s flag on' => [false, true],
-        'both on' => [true, true],
+        'Forecast on' => true,
+        'Forecast off' => false,
     ]);
 
     it('answers 404 and writes nothing for a user with a line but no flag, with a body that would write', function () {
@@ -526,8 +516,8 @@ describe('every forecast route', function () {
                 in_array('DELETE', $route->methods(), true) => 1,
                 default => 0,
             };
-            // The Forecast flag's routes: the panel's three answer to its own
-            // flag (the case above and RecurringChargesInTransactionsFlagOffTest).
+            // The Forecast flag's routes: the panel's three answer to no flag
+            // (the case above and RecurringChargesPanelAccessTest).
             $routes = forecastFlagOffRoutes()->filter(fn (Illuminate\Routing\Route $route): bool => in_array(EnsureFeaturesAreActive::using(Forecast::class), $route->gatherMiddleware(), true));
 
             foreach ($routes->sortBy($last) as $route) {

@@ -2,7 +2,6 @@
 
 use App\Enums\AccountType;
 use App\Features\Forecast;
-use App\Features\RecurringChargesInTransactions;
 use App\Models\Account;
 use App\Models\AccountBalance;
 use App\Models\ForecastRecurringKind;
@@ -63,7 +62,7 @@ it('keys a charge whose descriptions and account name are encrypted without any 
 it('sends the Transactions page panel no ciphertext either', function () {
     $this->travelTo('2026-11-26 12:00:00');
     $user = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
-    Feature::for($user)->activate([Forecast::class, RecurringChargesInTransactions::class]);
+    Feature::for($user)->activate(Forecast::class);
     recurringAdaptationGym(
         $user,
         ['name' => 'U2FsdGVkX1+cipherAccount==', 'name_iv' => 'iv-account'],
@@ -82,7 +81,7 @@ it('sends the Transactions page panel no ciphertext either', function () {
 it('sends the panel the owner\'s today, which tells a late charge, at a moment when UTC is on another day', function (string $timezone, string $now, string $today) {
     $this->travelTo($now);
     $user = User::factory()->onboarded()->create(['currency_code' => 'EUR', 'timezone' => $timezone]);
-    Feature::for($user)->activate([Forecast::class, RecurringChargesInTransactions::class]);
+    Feature::for($user)->activate(Forecast::class);
     recurringAdaptationGym($user);
 
     $this->actingAs($user)->get(route('transactions.index'))->assertInertia(fn (AssertableInertia $page) => $page
@@ -109,7 +108,7 @@ it('classifies no charge on its own: the panel queues no job and sends no reques
     config(['ai_categorization.enabled' => true]);
     $user = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
     $user->recordAiConsent();
-    Feature::for($user)->activate([Forecast::class, RecurringChargesInTransactions::class]);
+    Feature::for($user)->activate(Forecast::class);
     recurringChargesHistory($user);
     // Only what opening the page does is watched, not booking the history.
     Bus::fake();
@@ -156,7 +155,6 @@ function recurringAdaptationDetail(User $user, ?string $name = null): array
 it('sends a charge\'s detail no ciphertext: an encrypted description goes out null and an encrypted account name empty', function () {
     $this->travelTo('2026-11-26 12:00:00');
     $user = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
-    Feature::for($user)->activate(RecurringChargesInTransactions::class);
     recurringAdaptationGym(
         $user,
         ['name' => 'U2FsdGVkX1+cipherAccount==', 'name_iv' => 'iv-account'],
@@ -180,7 +178,6 @@ it('sends a charge\'s detail no ciphertext: an encrypted description goes out nu
 it('sends no ciphertext for the payments a semiannual or a yearly charge made before the window', function () {
     $this->travelTo('2026-11-26 12:00:00');
     $user = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
-    Feature::for($user)->activate(RecurringChargesInTransactions::class);
     $checking = Account::factory()->create(['user_id' => $user->id, 'type' => AccountType::Checking, 'currency_code' => 'EUR', 'name' => 'U2FsdGVkX1+cipherAccount==', 'name_iv' => 'iv-account']);
     AccountBalance::factory()->create(['account_id' => $checking->id, 'balance_date' => '2026-11-01', 'balance' => 500000]);
     foreach (['2025-06-03', '2025-12-03', '2026-06-03'] as $date) {
@@ -208,7 +205,6 @@ it('sends no ciphertext for the payments a semiannual or a yearly charge made be
 it('sends a charge\'s detail its description and account name as they are when nothing is encrypted', function () {
     $this->travelTo('2026-11-26 12:00:00');
     $user = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
-    Feature::for($user)->activate(RecurringChargesInTransactions::class);
     recurringAdaptationGym($user);
 
     expect(recurringAdaptationDetail($user)['transactions'][0])->toMatchArray(['description' => 'GYM', 'accountName' => 'Checking']);
@@ -217,7 +213,6 @@ it('sends a charge\'s detail its description and account name as they are when n
 it('reads a charge\'s 12 months up to the owner\'s today, at a moment when UTC is on another day', function (string $timezone, string $now, string $first, string $last) {
     $this->travelTo($now);
     $user = User::factory()->onboarded()->create(['currency_code' => 'EUR', 'timezone' => $timezone]);
-    Feature::for($user)->activate(RecurringChargesInTransactions::class);
     recurringAdaptationGym($user);
 
     $months = array_column(recurringAdaptationDetail($user)['months'], 'month');
@@ -235,7 +230,6 @@ it('reads a charge\'s 12 months up to the owner\'s today, at a moment when UTC i
 it('never lists a transaction of the user\'s in another space, even on the charge\'s account', function () {
     $this->travelTo('2026-11-26 12:00:00');
     $user = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
-    Feature::for($user)->activate(RecurringChargesInTransactions::class);
     $checking = recurringAdaptationGym($user);
     $elsewhere = Space::factory()->create(['owner_id' => $user->id]);
     $stray = forecastCharge($checking, '2026-11-02', -4500, 'GYM', null, ['creditor_name' => 'Basic Fit', 'space_id' => $elsewhere->id]);
@@ -251,7 +245,6 @@ it('never lists a transaction of the user\'s in another space, even on the charg
 it('leaves out a transaction deleted since the panel loaded: the detail works the charge out again', function () {
     $this->travelTo('2026-11-26 12:00:00');
     $user = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
-    Feature::for($user)->activate(RecurringChargesInTransactions::class);
     $checking = recurringAdaptationGym($user);
     $key = collect(app(RecurringCharges::class)->for($user, $user->activeSpace()->id))->sole()->key;
     $deleted = Transaction::query()->where('account_id', $checking->id)->where('transaction_date', '2026-08-02')->sole();
@@ -273,7 +266,6 @@ it('leaves out a transaction deleted since the panel loaded: the detail works th
 it('lists a split charge by its parts, never the original in the trash', function () {
     $this->travelTo('2026-11-26 12:00:00');
     $user = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
-    Feature::for($user)->activate(RecurringChargesInTransactions::class);
     $checking = recurringAdaptationGym($user);
     $original = Transaction::query()->where('account_id', $checking->id)->where('transaction_date', '2026-11-02')->sole();
     $parts = app(TransactionSplitter::class)->split($original, [
