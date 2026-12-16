@@ -508,11 +508,8 @@ it('starts over only the user\'s own forecast in the active space, and keeps som
  * days per user and space (upstream #1551). One of someone else's or of
  * another space is never among them. One of an account set aside reads as
  * missing when the charges are worked out after it was set aside: while
- * none are kept, or once they are forgotten. Leaving an account out of the
- * forecast forgets them at once; archiving it does not, so until they are
- * forgotten or expire the charge still opens, moves and is marked seen,
- * every row of it the user's own in their active space. Keeping and
- * dropping a charge, and undoing either, went with upstream #1458.
+ * none are kept, or once they are forgotten. Keeping and dropping a charge,
+ * and undoing either, went with upstream #1458.
  */
 
 /**
@@ -557,16 +554,46 @@ it('reads a charge on an account of the user\'s own that is archived or left out
         ->and(ForecastRecurringView::query()->count())->toBe(0);
 })->with('set-aside accounts');
 
-it('still opens, moves and marks seen a charge of an account archived after the panel loaded, all as the user\'s own rows, while its charges are kept', function () {
+/**
+ * @return array{opened: array{0: int, 1: mixed}, moved: int, marked: array{0: int, 1: ?string}}
+ */
+function forecastAuthzPanelAnswers(User $user, string $key): array
+{
+    $opened = test()->actingAs($user)->getJson(route('forecast.recurring-charges.show', $key));
+    $moved = test()->actingAs($user)->put(route('forecast.recurring-charges.kinds.update'), ['key' => $key, 'kind' => 'fixed']);
+
+    return ['opened' => [$opened->status(), $opened->json()], 'moved' => $moved->status(), 'marked' => forecastAuthzMarkSeen($user, [$key])];
+}
+
+it('answers a charge of an account archived after the panel loaded as a key nobody pays, at once: archiving forgets the kept charges', function () {
     $key = forecastAuthzCharge($this->rows['mine']);
-    $spaceId = $this->user->activeSpace()->id;
-    $kept = app(RecurringCharges::class)->for($this->user, $spaceId);
+    $kept = app(RecurringCharges::class)->for($this->user, $this->user->activeSpace()->id);
 
     expect(collect($kept)->pluck('key')->all())->toContain($key);
 
-    $this->actingAs($this->user)->patch(route('accounts.archived', $this->rows['mine']['account']), ['archived' => true])->assertRedirect();
+    $this->actingAs($this->user)->patch(route('accounts.archived', $this->rows['mine']['account']), ['archived' => true])->assertRedirect()->assertSessionHasNoErrors();
+    $before = forecastAuthzWrites();
 
-    expect($this->rows['mine']['account']->fresh()->archived_at)->not->toBeNull();
+    expect($this->rows['mine']['account']->fresh()->archived_at)->not->toBeNull()
+        ->and(forecastAuthzPanelAnswers($this->user, $key))->toBe(forecastAuthzPanelAnswers($this->user, sha1('nobody pays this')))
+        ->and(forecastAuthzPanelAnswers($this->user, $key)['opened'][0])->toBe(404)
+        ->and(forecastAuthzWrites())->toBe($before)
+        ->and(ForecastRecurringKind::query()->count())->toBe(0)
+        ->and(ForecastRecurringView::query()->count())->toBe(0);
+});
+
+it('opens, moves and marks seen the charge again, all as the user\'s own rows, once its account is unarchived', function () {
+    $key = forecastAuthzCharge($this->rows['mine']);
+    $spaceId = $this->user->activeSpace()->id;
+    $account = $this->rows['mine']['account'];
+    app(RecurringCharges::class)->for($this->user, $spaceId);
+    $this->actingAs($this->user)->patch(route('accounts.archived', $account), ['archived' => true])->assertRedirect();
+
+    expect(collect(app(RecurringCharges::class)->for($this->user, $spaceId))->pluck('key')->all())->not->toContain($key);
+
+    $this->actingAs($this->user)->patch(route('accounts.archived', $account), ['archived' => false])->assertRedirect()->assertSessionHasNoErrors();
+
+    expect($account->fresh()->archived_at)->toBeNull();
 
     $this->actingAs($this->user)->getJson(route('forecast.recurring-charges.show', $key))
         ->assertOk()
@@ -578,23 +605,6 @@ it('still opens, moves and marks seen a charge of an account archived after the 
     expect(forecastAuthzMarkSeen($this->user, [$key]))->toBe([302, route('transactions.index')])
         ->and(ForecastRecurringKind::query()->sole()->only(['user_id', 'space_id', 'charge_key']))->toBe(['user_id' => $this->user->id, 'space_id' => $spaceId, 'charge_key' => $key])
         ->and(ForecastRecurringView::query()->sole()->only(['user_id', 'space_id', 'charge_key']))->toBe(['user_id' => $this->user->id, 'space_id' => $spaceId, 'charge_key' => $key]);
-});
-
-it('reads a charge of an account archived after the panel loaded as missing once the kept charges are forgotten', function () {
-    $key = forecastAuthzCharge($this->rows['mine']);
-    app(RecurringCharges::class)->for($this->user, $this->user->activeSpace()->id);
-    $this->actingAs($this->user)->patch(route('accounts.archived', $this->rows['mine']['account']), ['archived' => true])->assertRedirect();
-    app(RecurringCharges::class)->forget($this->user, $this->user->activeSpace()->id);
-    $before = forecastAuthzWrites();
-
-    $opened = $this->actingAs($this->user)->getJson(route('forecast.recurring-charges.show', $key))->assertNotFound();
-    $this->actingAs($this->user)->put(route('forecast.recurring-charges.kinds.update'), ['key' => $key, 'kind' => 'fixed'])->assertNotFound();
-
-    expect(forecastAuthzMarkSeen($this->user, [$key]))->toBe([302, route('transactions.index')])
-        ->and($opened->json())->not->toHaveKeys(['months', 'transactions'])
-        ->and(forecastAuthzWrites())->toBe($before)
-        ->and(ForecastRecurringKind::query()->count())->toBe(0)
-        ->and(ForecastRecurringView::query()->count())->toBe(0);
 });
 
 it('reads a charge as missing at once when its account is left out of the forecast after the panel loaded: leaving it out forgets the kept charges', function () {

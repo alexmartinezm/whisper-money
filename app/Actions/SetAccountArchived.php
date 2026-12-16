@@ -5,6 +5,7 @@ namespace App\Actions;
 use App\Actions\OpenBanking\DisconnectBankingConnection;
 use App\Models\Account;
 use App\Models\BankingConnection;
+use App\Services\Forecast\RecurringCharges;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -16,10 +17,18 @@ use Illuminate\Support\Facades\DB;
  * accounts, so detaching it is what ends the new transactions and balances
  * the dialog warns about. Reconnecting means going through the bank again,
  * which is why unarchiving cannot undo this half.
+ *
+ * Only the owner's kept recurring charges in the account's space can hold
+ * the account, so theirs are the ones forgotten. A caller may hold a
+ * transaction around this one, so they are forgotten only once the
+ * outermost commits.
  */
 class SetAccountArchived
 {
-    public function __construct(private DisconnectBankingConnection $disconnectBankingConnection) {}
+    public function __construct(
+        private DisconnectBankingConnection $disconnectBankingConnection,
+        private RecurringCharges $recurringCharges,
+    ) {}
 
     public function handle(Account $account, bool $archived): void
     {
@@ -33,8 +42,12 @@ class SetAccountArchived
 
         // Revoking talks to the provider, so it stays outside the transaction:
         // a slow bank would otherwise hold the connection row locked.
-        if ($orphanedConnection) {
-            $this->disconnectBankingConnection->handle($orphanedConnection);
+        try {
+            if ($orphanedConnection) {
+                $this->disconnectBankingConnection->handle($orphanedConnection);
+            }
+        } finally {
+            DB::afterCommit(fn () => $this->recurringCharges->forget($account->user, $account->space_id));
         }
     }
 
