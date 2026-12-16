@@ -19,11 +19,13 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Services\Ai\CategoryOverrideHandler;
 use App\Services\Banking\BalanceSyncService;
+use App\Services\BudgetTransactionService;
 use App\Services\Forecast\RecurringCharges;
 use App\Services\Forecast\RecurringChargesPresenter;
 use App\Services\ManualBalanceAdjuster;
 use App\Services\TransactionDayTotals;
 use App\Services\TransactionFilterSummary;
+use App\Support\OwnershipShare;
 use Closure;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -59,7 +61,7 @@ class TransactionController extends Controller
             ->cursorPaginate($perPage, cursor: $request->listCursor())
             ->withQueryString();
 
-        $transactions->getCollection()->each->append(['ai_categorized']);
+        $transactions->getCollection()->each->append(['ai_categorized', 'effective_ownership_percentage']);
 
         Transaction::loadSplitSiblings($transactions->getCollection());
 
@@ -359,7 +361,7 @@ class TransactionController extends Controller
             }
         }, attempts: 5);
 
-        $updated = $transaction->fresh()->load(['category', 'account.bank', 'labels', 'categorizedByRule:id,origin'])->append(['ai_categorized']);
+        $updated = $transaction->fresh()->load(['category', 'account.bank', 'labels', 'categorizedByRule:id,origin'])->append(['ai_categorized', 'effective_ownership_percentage']);
         Transaction::loadSplitSiblings(collect([$updated]));
 
         return response()->json([
@@ -395,7 +397,7 @@ class TransactionController extends Controller
         ]);
     }
 
-    public function bulkUpdate(BulkUpdateTransactionsRequest $request): JsonResponse
+    public function bulkUpdate(BulkUpdateTransactionsRequest $request, BudgetTransactionService $budgetTransactions): JsonResponse
     {
         $user = $request->user();
         $transactionIds = $request->input('transaction_ids');
@@ -409,12 +411,15 @@ class TransactionController extends Controller
             ], 400);
         }
 
+        $shareChangedIds = [];
+
         $result = DB::transaction(function () use (
             $user,
             $transactionIds,
             $request,
             $updateData,
             $labelChange,
+            &$shareChangedIds,
         ): array {
             $lockedTransactions = $this->lockBulkTargets($request);
 
@@ -437,6 +442,7 @@ class TransactionController extends Controller
             if ($generalData !== []) {
                 $candidates = $this->rowsNeedingUpdate($lockedTransactions, $generalData);
                 $changedIds = $changedIds->merge($this->massUpdate($candidates, $generalData));
+                $shareChangedIds = $this->shareChangedIds($candidates, $generalData);
             }
 
             if ($labelChange !== null) {
@@ -453,10 +459,15 @@ class TransactionController extends Controller
             ];
         }, attempts: 5);
 
-        // Neither branch above fires a model event — the category goes through a
-        // query-builder mass update and the labels through the pivot — so nothing
-        // else would re-derive which budgets now track these transactions.
-        // Silently: editing existing rows is not new spending.
+        // Past the commit, so no period is locked while the transactions' rows
+        // are; before the dispatch, so a worker that drops a row cut to 0 cannot
+        // hide its period from the clearing. Rescued: a committed edit keeps its
+        // recompute whatever the clearing does.
+        rescue(fn (): int => $budgetTransactions->forgetLimitAlertsOfTransactions($shareChangedIds), report: true);
+
+        // The mass update and the label pivot fire no model event, so nothing
+        // else re-derives these transactions' budget rows. Silently: editing
+        // existing rows is not new spending.
         if ($result['updated_ids'] !== []) {
             ReassignTransactionsToBudgets::dispatch($result['updated_ids'], notify: false);
         }
@@ -491,6 +502,10 @@ class TransactionController extends Controller
             }
         }
 
+        if ($request->setsTransactionShare()) {
+            $updateData['ownership_percentage'] = $request->validated('ownership_percentage');
+        }
+
         return $updateData;
     }
 
@@ -510,7 +525,8 @@ class TransactionController extends Controller
 
     /**
      * The rows whose stored value actually differs from what is being written.
-     * Comparing raw originals keeps a no-op edit out of the updated set.
+     * Comparing raw originals keeps a no-op edit out of the updated set. A
+     * share is compared as a share: the decimal column reads back as "30.00".
      *
      * @param  EloquentCollection<int, Transaction>  $transactions
      * @param  array<string, mixed>  $data
@@ -520,9 +536,27 @@ class TransactionController extends Controller
     {
         return $transactions->filter(
             fn (Transaction $candidate): bool => collect($data)->contains(
-                fn (mixed $value, string $field): bool => $candidate->getRawOriginal($field) !== $value,
+                fn (mixed $value, string $field): bool => $field === 'ownership_percentage'
+                    ? ! OwnershipShare::same($candidate->getRawOriginal($field), $value)
+                    : $candidate->getRawOriginal($field) !== $value,
             ),
         );
+    }
+
+    /**
+     * The ids among $candidates whose own share this edit changes.
+     *
+     * @param  EloquentCollection<int, Transaction>  $candidates
+     * @param  array<string, mixed>  $data
+     * @return array<int, string>
+     */
+    private function shareChangedIds(EloquentCollection $candidates, array $data): array
+    {
+        if (! array_key_exists('ownership_percentage', $data)) {
+            return [];
+        }
+
+        return $this->rowsNeedingUpdate($candidates, ['ownership_percentage' => $data['ownership_percentage']])->modelKeys();
     }
 
     /**
@@ -609,7 +643,7 @@ class TransactionController extends Controller
             ->orderBy('id')
             ->get();
 
-        $updated->each->append(['ai_categorized']);
+        $updated->each->append(['ai_categorized', 'effective_ownership_percentage']);
         Transaction::loadSplitSiblings($updated);
 
         return $updated;

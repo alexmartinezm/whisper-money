@@ -1,5 +1,6 @@
 import { single as reEvaluateSingle } from '@/actions/App/Http/Controllers/ReEvaluateTransactionRulesController';
 import { type AutomateCategorizationCandidate } from '@/components/automation-rules/automate-categorization-dialog';
+import { useTransactionShareFlag } from '@/hooks/use-transaction-share-flag';
 import {
     type AutomatizeSource,
     showAutomatizeToast,
@@ -70,6 +71,7 @@ export function useTransactionRowEditing({
     onRowUpdated,
     resolveRow,
     canStartSplits = false,
+    hideShare = false,
 }: {
     initialLabels: Label[];
     setRows: Dispatch<SetStateAction<DecryptedTransaction[]>>;
@@ -87,6 +89,11 @@ export function useTransactionRowEditing({
      * back is always offered.
      */
     canStartSplits?: boolean;
+    /**
+     * Offer no "My share…" whatever the TransactionShare flag says, for rows
+     * that cannot tell their own share (a dashboard widget's API rows).
+     */
+    hideShare?: boolean;
 }) {
     const [labels, setLabels] = useState<Label[]>(() => initialLabels);
 
@@ -107,6 +114,8 @@ export function useTransactionRowEditing({
     const [splitTransaction, setSplitTransaction] =
         useState<DecryptedTransaction | null>(null);
     const [unsplitTransaction, setUnsplitTransaction] =
+        useState<DecryptedTransaction | null>(null);
+    const [shareTransaction, setShareTransaction] =
         useState<DecryptedTransaction | null>(null);
     const [isReEvaluating, setIsReEvaluating] = useState(false);
     const [automateDialogOpen, setAutomateDialogOpen] = useState(false);
@@ -188,6 +197,8 @@ export function useTransactionRowEditing({
         [],
     );
 
+    const canShare = useTransactionShareFlag() && !hideShare;
+
     const rowActions = useMemo<TransactionRowActionHandlers>(() => {
         const opening = (
             open: (transaction: DecryptedTransaction) => void,
@@ -210,8 +221,15 @@ export function useTransactionRowEditing({
                 ? { onSplit: opening(setSplitTransaction) }
                 : {}),
             onUnsplit: opening(setUnsplitTransaction),
+            ...(canShare ? { onShare: opening(setShareTransaction) } : {}),
         };
-    }, [handleReEvaluateRules, openAutomateDialog, resolveRow, canStartSplits]);
+    }, [
+        handleReEvaluateRules,
+        openAutomateDialog,
+        resolveRow,
+        canStartSplits,
+        canShare,
+    ]);
 
     /** The same actions, offered from the edit dialog's own menu. */
     const dialogRowActions = useMemo<TransactionRowActionHandlers>(
@@ -241,6 +259,9 @@ export function useTransactionRowEditing({
         setSplitTransaction,
         unsplitTransaction,
         setUnsplitTransaction,
+        shareTransaction,
+        setShareTransaction,
+        canShare,
         isReEvaluating,
         automateDialogOpen,
         setAutomateDialogOpen,

@@ -5,6 +5,10 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TransactionTable } from './transaction-table';
 
+const shareFlag = vi.hoisted(() => ({ on: false }));
+vi.mock('@/hooks/use-transaction-share-flag', () => ({
+    useTransactionShareFlag: () => shareFlag.on,
+}));
 vi.mock('@/hooks/use-locale', () => ({ useLocale: () => 'en-US' }));
 
 vi.mock('@inertiajs/react', async (importOriginal) => ({
@@ -17,15 +21,30 @@ vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => viewport.isMobile }));
 
 // The heavy pieces have tests of their own; here they only show what the
 // shell hands them.
+const handedDown = vi.hoisted(() => ({
+    listRow: null as { showShare?: boolean } | null,
+    rowActions: null as { onShare?: unknown } | null,
+    onShareChange: undefined as unknown,
+}));
 vi.mock('@/components/transactions/responsive-transaction-table', () => ({
     ResponsiveTransactionTable: ({
         table,
         topRow,
+        listRow,
+        rowActions,
     }: {
         table: AppTable<DecryptedTransaction>;
         topRow?: React.ReactNode;
+        listRow: { showShare?: boolean };
+        rowActions: { onShare?: unknown };
     }) => (
-        <div data-testid="table">
+        <div
+            data-testid="table"
+            ref={() => {
+                handedDown.listRow = listRow;
+                handedDown.rowActions = rowActions;
+            }}
+        >
             {topRow}
             {table.getRowModel().rows.map((row) => (
                 <button key={row.id} onClick={() => row.toggleSelected()}>
@@ -40,12 +59,18 @@ vi.mock('@/components/transactions/bulk-actions-bar', () => ({
         selectedCount,
         onRemoveAllLabels,
         onSelectAll,
+        onShareChange,
     }: {
         selectedCount: number;
         onRemoveAllLabels: () => void;
         onSelectAll?: () => void;
+        onShareChange?: unknown;
     }) => (
-        <div>
+        <div
+            ref={() => {
+                handedDown.onShareChange = onShareChange;
+            }}
+        >
             <div data-testid="bulk-bar">{selectedCount} selected</div>
             <button onClick={onSelectAll}>select all matching</button>
             <button onClick={onRemoveAllLabels}>ask to remove labels</button>
@@ -69,14 +94,14 @@ vi.mock('@/components/transactions/transaction-filters', () => ({
 const rowDialogs = vi.hoisted(() => ({
     latest: null as {
         onSplitChanged: () => void;
-        editing: { canStartSplits: boolean };
+        editing: { canStartSplits: boolean; canShare: boolean };
     } | null,
 }));
 vi.mock('@/components/transactions/transaction-row-dialogs', () => ({
     TransactionRowDialogs: (props: {
         onSplitChanged: () => void;
         onRuleApplied: () => void;
-        editing: { canStartSplits: boolean };
+        editing: { canStartSplits: boolean; canShare: boolean };
     }) => {
         rowDialogs.latest = props;
 
@@ -124,10 +149,14 @@ function source(
     };
 }
 
-function renderTable(tableSource: TransactionTableSource) {
+function renderTable(
+    tableSource: TransactionTableSource,
+    { hideShare = false } = {},
+) {
     return render(
         <TransactionTable
             source={tableSource}
+            hideShare={hideShare}
             categories={[]}
             accounts={[]}
             banks={[]}
@@ -161,6 +190,7 @@ describe('TransactionTable', () => {
     afterEach(() => {
         vi.unstubAllGlobals();
         viewport.isMobile = false;
+        shareFlag.on = false;
     });
 
     it('draws the source rows, the page toolbar, banner and footer', () => {
@@ -402,5 +432,25 @@ describe('TransactionTable', () => {
         fireEvent.click(screen.getByText('rule applied'));
 
         expect(reload).toHaveBeenCalledOnce();
+    });
+
+    it('offers the share everywhere a row is edited while the flag is on', () => {
+        shareFlag.on = true;
+        renderTable(source());
+
+        expect(rowDialogs.latest?.editing.canShare).toBe(true);
+        expect(handedDown.rowActions?.onShare).toBeInstanceOf(Function);
+        expect(handedDown.listRow?.showShare).toBe(true);
+        expect(handedDown.onShareChange).toBeInstanceOf(Function);
+    });
+
+    it("hides the share on a widget's table, whatever the flag says", () => {
+        shareFlag.on = true;
+        renderTable(source(), { hideShare: true });
+
+        expect(rowDialogs.latest?.editing.canShare).toBe(false);
+        expect(handedDown.rowActions).not.toHaveProperty('onShare');
+        expect(handedDown.listRow?.showShare).toBe(false);
+        expect(handedDown.onShareChange).toBeUndefined();
     });
 });

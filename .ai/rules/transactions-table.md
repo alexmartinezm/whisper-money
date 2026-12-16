@@ -27,6 +27,12 @@ paths:
   - resources/js/lib/transaction-splits.ts
   - app/Services/TransactionDayTotals.php
   - app/Services/TransactionFilterSummary.php
+  - resources/js/lib/transaction-share.ts
+  - 'resources/js/components/transactions/transaction-share-*.tsx'
+  - resources/js/components/transactions/bulk-share-select.tsx
+  - 'resources/js/hooks/use-transaction-share-*.ts'
+  - resources/js/hooks/use-format-share-percentage.ts
+  - resources/js/components/dashboard/custom-dashboards/widget-transaction-table.tsx
 ---
 
 # Transactions table
@@ -53,3 +59,6 @@ Desktop is the chips toolbar, applied at once; a phone is the search, Filters an
 
 ## Compact list and React Compiler
 Below md the list is design D's frame, 16px from the screen's edges (PHONE_FRAME and PHONE_INSET in lib/compact-list-style.ts). They pull it into a p-6 page, so a table in a card or a dialog passes framedOnPhone. There the list never scrolls inside its own maxHeight box. Colours and sizes come from that file: check a change at 390px, light and dark. DataTable and the compact list in ResponsiveTransactionTable opt out of the compiler ('use no memo') because they read stable objects that change underneath; hand them state as React state. TransactionTable is compiled, so it never hands the TanStack table to a page: give the page what it needs ready-made, as columnPicker. With react-table 9, `useTable` hands back a new table object whenever its options or state change. The compiler runs only in the Vite build (`reactCompilerPreset` in vite.config.ts); vitest runs plain `react()`, so no test sees compiled behaviour: check a change to these components in the built app.
+
+## The share UI is offered through editing.canShare, never by reading the flag where a table renders
+`useTransactionRowEditing` reads `useTransactionShareFlag()` once and hands `canShare` (flag on and no `hideShare`) to everything that shows or edits a share: the column and compact row (`showShare`), the row menu's "My share...", the edit dialog's share row and both bulk bars. Nothing under a table reads the flag itself; a page reads it only for its own copy (the budget page's note), never to offer the share. Widget tables (`widget-transaction-table.tsx`) pass `hideShare`: their rows come from API v1, which carries no own share, so they would show the account's share for a row that overrides it. A saved share keeps the row the server answers (`mergeAuthoritativeTransactions`), never one patched on the client. `shareOfAmount()` in `lib/transaction-share.ts` rounds as `OwnershipShare::of()` does. Privacy mode masks the share's amount and percentage (`useFormatAmount`, `useFormatSharePercentage`); the dialog's inputs and presets stay plain. Pinned by `transaction-table.test.tsx` and `transaction-share.test.ts`.

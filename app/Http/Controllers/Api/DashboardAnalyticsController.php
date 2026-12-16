@@ -159,23 +159,24 @@ class DashboardAnalyticsController extends Controller
     /**
      * Signed sum of the user's transactions in the range whose category is of the
      * given type: income comes out positive, expenses negative. Each amount is
-     * weighed by the owner's share of the account it sits on.
+     * weighed by the owner's share of it: the row's own, else its account's.
      */
     private function sumByCategoryType(CategoryType $type, Carbon $from, Carbon $to): int
     {
         return (int) Transaction::query()
             ->where('transactions.user_id', request()->user()->id)
             ->whereBetween('transactions.transaction_date', [$from, $to])
-            // The join carries the ownership percentage without a second query,
-            // and ignores the account's soft-delete scope, as the aggregate it
+            // The join weighs each row in SQL without a second query, and
+            // ignores the account's soft-delete scope, as the aggregate it
             // replaced did.
             ->joinOwningAccount()
             ->withoutArchivedAccountActivity()
-            ->select('transactions.*', 'accounts.ownership_percentage')
+            ->select('transactions.*')
+            ->selectRaw(Transaction::OWNED_AMOUNT_SQL.' as owned_amount')
             ->with(['category'])
             ->get()
             ->filter(fn (Transaction $transaction): bool => $transaction->category?->type === $type)
-            ->sum(fn (Transaction $transaction): int => Account::shareOf($transaction->amount, $transaction->ownership_percentage));
+            ->sum(fn (Transaction $transaction): int => (int) $transaction->getAttribute('owned_amount'));
     }
 
     /**
