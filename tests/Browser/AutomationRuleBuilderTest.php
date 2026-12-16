@@ -10,6 +10,72 @@ beforeEach(function () {
     Notification::fake();
 });
 
+it('can create an automation rule with visual builder', function () {
+    $user = User::factory()->onboarded()->create();
+
+    actingAs($user);
+
+    $page = visit('/settings/categories');
+
+    // Create category via UI to ensure it syncs to IndexedDB
+    createCategoryViaUI($page, 'Groceries');
+
+    // Now visit automation rules page
+    $page->navigate('/settings/automation-rules');
+
+    $page->assertSee('Categories, labels & rules')
+        ->click('button:has-text("Create Rule")')
+        ->fill('title', 'Test Rule')
+        ->assertSee('Conditions')
+        ->assertSee('Description')
+        ->fill('input[placeholder="Value"]', 'grocery')
+        ->click('[data-testid="action-category-select"]')
+        ->click('Groceries')
+        ->click('[data-testid="submit-automation-rule"]')
+        ->assertDontSee('Create Automation Rule')
+        ->assertSee('Test Rule')
+        ->assertNoJavascriptErrors();
+
+    $this->assertDatabaseHas('automation_rules', [
+        'user_id' => $user->id,
+        'title' => 'Test Rule',
+        'priority' => 0,
+    ]);
+});
+
+it('can add multiple groups', function () {
+    $user = User::factory()->onboarded()->create();
+
+    actingAs($user);
+
+    $page = visit('/settings/categories');
+
+    createCategoryViaUI($page, 'Food');
+
+    $page->navigate('/settings/automation-rules');
+
+    $page->assertSee('Categories, labels & rules')
+        ->click('button:has-text("Create Rule")')
+        ->fill('title', 'Multi-Group Rule')
+        ->fill('input[placeholder="Value"]', 'grocery')
+        ->click('Add Group')
+        ->assertSee('Groups joined by')
+        ->click('[data-testid="action-category-select"]')
+        ->click('Food')
+        ->click('[data-testid="submit-automation-rule"]')
+        ->assertDontSee('Create Automation Rule');
+
+    $page->navigate('/settings/automation-rules');
+
+    $page->assertSee('Multi-Group Rule')
+        ->assertNoJavascriptErrors();
+
+    $this->assertDatabaseHas('automation_rules', [
+        'user_id' => $user->id,
+        'title' => 'Multi-Group Rule',
+    ]);
+});
+
 it('can select different field types and operators', function () {
     $user = User::factory()->onboarded()->create();
 
