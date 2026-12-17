@@ -30,7 +30,8 @@ use function Pest\Laravel\withHeaders;
  * One month of a user with a fully owned account and a 50 % one, where some
  * rows carry their own share. Every screen that weighs by ownership must give
  * the same figure to the cent, worked out here row by row; the transactions
- * list keeps adding full amounts, as upstream does.
+ * list shows each row's full amount beside its share, and its day headers and
+ * filter summary add up the shares, as upstream does since #1670.
  */
 
 beforeEach(function () {
@@ -420,17 +421,21 @@ function coherenceAssertScreens(array $screens, array $expected): void
     expect($screens)->toBe(array_map(fn (array $shown): array => array_replace($shown, array_intersect_key($expected, $shown)), $screens));
 }
 
-it('lists full amounts with each row\'s share, and its day headers and filter summary add the full amounts up', function () {
+it('lists full amounts with each row\'s share, and its day headers and filter summary add the shares up', function () {
     $book = coherenceSetShares(coherenceBook());
     $rows = coherenceRows();
     $accountShares = ['full' => 100, 'half' => 50];
+    $expected = coherenceExpected(ownShares: true);
 
     $listed = [];
     $days = [];
+    $fullAmounts = 0;
     foreach ($book['transactions'] as $name => $transaction) {
         $row = $rows[$name] ?? $rows['split dinner at 25'];
-        $listed[$transaction->id] = [$transaction->amount, coherenceShare($row['share']), coherenceShare($row['share'] ?? $accountShares[$row['account']])];
-        $days[$row['date']] = ($days[$row['date']] ?? 0) + $transaction->amount;
+        $share = $row['share'] ?? $accountShares[$row['account']];
+        $listed[$transaction->id] = [$transaction->amount, coherenceShare($row['share']), coherenceShare($share)];
+        $days[$row['date']] = ($days[$row['date']] ?? 0) + coherenceWeigh($transaction->amount, (int) round($share * 100));
+        $fullAmounts += $transaction->amount;
     }
     ksort($days);
 
@@ -441,7 +446,9 @@ it('lists full amounts with each row\'s share, and its day headers and filter su
         ->and(collect($page['days'])->map(fn (array $day): ?int => $day['total'])->sortKeys()->all())->toBe($days)
         ->and($page['summary']['count'])->toBe(count($listed))
         ->and($page['summary']['total'])->toBe(array_sum($days))
-        ->and(array_sum(array_column($page['rows'], 'amount')))->toBe(array_sum($days));
+        ->and($page['summary']['total'])->toBe($expected['income'] - $expected['expense'])
+        ->and(array_sum(array_column($page['rows'], 'amount')))->toBe($fullAmounts)
+        ->and($fullAmounts)->not->toBe(array_sum($days));
 });
 
 it('gives the same weighed figures on the cashflow page and the dashboard', function () {

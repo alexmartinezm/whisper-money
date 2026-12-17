@@ -103,6 +103,8 @@ describe('share maths', () => {
     it('rounds a half cent away from zero, as the server weighs a share', () => {
         expect(shareOfAmount(-1005, 50)).toBe(-503);
         expect(shareOfAmount(1005, 50)).toBe(503);
+        expect(shareOfAmount(-2537, 50)).toBe(-1269);
+        expect(shareOfAmount(2537, 50)).toBe(1269);
         expect(shareOfAmount(-50, 33)).toBe(-17);
         expect(shareOfAmount(-8400, 35.71)).toBe(-3000);
         expect(shareOfAmount(-8400, 100)).toBe(-8400);

@@ -107,8 +107,9 @@ export function rowShare(
 
 /**
  * The part of `amount` (minor units, sign kept) that `percentage` makes yours.
- * Rounds as the server weighs a share: in hundredths of a percent, half away
- * from zero, so a refund and a charge of the same size round to the same cent.
+ * Rounds as the server weighs a share (`OwnershipShare::of`): in hundredths of
+ * a percent, half away from zero, so a refund and a charge of the same size
+ * round to the same cent, and a row and its day's total never part by one.
  */
 export function shareOfAmount(amount: number, percentage: number): number {
     const hundredths = Math.round(percentage * 100);
