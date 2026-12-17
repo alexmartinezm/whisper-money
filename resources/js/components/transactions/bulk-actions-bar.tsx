@@ -54,7 +54,7 @@ export interface BulkActionsBarProps {
     onLabelCreated?: (label: Label) => void;
     /**
      * Sets the user's share of the selected rows, null for each account's.
-     * Only behind the `TransactionShare` flag.
+     * Left out for rows that cannot carry a share of their own (a widget's).
      */
     onShareChange?: (percentage: number | null) => void;
     onDelete: () => void;

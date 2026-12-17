@@ -16,6 +16,7 @@ const handlers = {
     onAutomate: vi.fn(),
     onDelete: vi.fn(),
     onUnsplit: vi.fn(),
+    onShare: vi.fn(),
 };
 
 /** The handlers with splitting on (the TransactionSplitting feature). */
@@ -31,6 +32,7 @@ describe('getTransactionRowActions', () => {
         expect(ids).toEqual([
             'edit',
             'duplicate',
+            'share',
             're-evaluate-rules',
             'automate',
             'delete',
@@ -72,6 +74,7 @@ describe('getTransactionRowActions', () => {
 
             expect(ids).toEqual([
                 'edit',
+                'share',
                 're-evaluate-rules',
                 'automate',
                 'delete',
@@ -98,6 +101,7 @@ describe('getTransactionRowActions', () => {
             'edit',
             'duplicate',
             'split',
+            'share',
             're-evaluate-rules',
             'automate',
             'delete',
@@ -125,6 +129,7 @@ describe('getTransactionRowActions', () => {
 
         expect(ids).toEqual([
             'edit',
+            'share',
             're-evaluate-rules',
             'automate',
             'unsplit',
@@ -172,10 +177,11 @@ describe('getTransactionRowActions', () => {
         expect(shared).toEqual([source]);
     });
 
-    it('offers no "My share…" without its handler (the flag off)', () => {
+    it('offers no "My share…" without its handler (a widget\'s rows)', () => {
         const ids = getTransactionRowActions({
             transaction,
             ...splittingHandlers,
+            onShare: undefined,
         }).map((action) => action.id);
 
         expect(ids).not.toContain('share');

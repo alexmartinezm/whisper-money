@@ -355,7 +355,7 @@ describe('TransactionListRow', () => {
             ownership_percentage: 50,
         };
 
-        it('reads as the full amount, without a chip, while the flag is off', () => {
+        it("reads as the full amount, without a chip, without showShare (a widget's rows)", () => {
             renderRow({
                 transaction: buildTransaction({
                     account: halfAccount,
@@ -409,7 +409,7 @@ describe('TransactionListRow', () => {
             ).toHaveTextContent('of €42.50');
         });
 
-        it('keeps the category whole while the flag is off', () => {
+        it('keeps the category whole without showShare', () => {
             renderRow({
                 transaction: buildTransaction({
                     account: halfAccount,

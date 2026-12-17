@@ -21,9 +21,7 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useTransactionShareFlag } from '@/hooks/use-transaction-share-flag';
 import AppSidebarLayout from '@/layouts/app/app-sidebar-layout';
-import { effectiveSharePercentage } from '@/lib/transaction-share';
 import { BreadcrumbItem } from '@/types';
 import { Account, Bank } from '@/types/account';
 import { Budget, BudgetPeriod } from '@/types/budget';
@@ -100,20 +98,6 @@ export default function BudgetShow({
                 .filter((t) => t !== undefined && t !== null) || []
         );
     }, [currentPeriod]);
-
-    // Without the flag the rows below show what the bank charged while the
-    // totals above count only the user's share, so say so when the two can
-    // differ: a row's own share decides it before its account's. With it the
-    // list's table shows each row's share itself.
-    const rowsShowShare = useTransactionShareFlag();
-    const hasSharedTransactions = useMemo(
-        () =>
-            periodTransactions.some(
-                (transaction) =>
-                    effectiveSharePercentage(transaction, accounts) < 100,
-            ),
-        [periodTransactions, accounts],
-    );
 
     return (
         <AppSidebarLayout
@@ -256,25 +240,16 @@ export default function BudgetShow({
                                 </CardContent>
                             </Card>
                         ) : (
-                            <>
-                                {hasSharedTransactions && !rowsShowShare && (
-                                    <p className="text-xs text-muted-foreground">
-                                        {__(
-                                            'Each row shows the full amount charged by the bank. The totals above only count your share of the accounts you share with someone else.',
-                                        )}
-                                    </p>
-                                )}
-                                <TransactionList
-                                    categories={categories}
-                                    accounts={accounts}
-                                    banks={banks}
-                                    labels={labels}
-                                    transactions={periodTransactions}
-                                    pageSize={10}
-                                    showActionsMenu={false}
-                                    maxHeight={600}
-                                />
-                            </>
+                            <TransactionList
+                                categories={categories}
+                                accounts={accounts}
+                                banks={banks}
+                                labels={labels}
+                                transactions={periodTransactions}
+                                pageSize={10}
+                                showActionsMenu={false}
+                                maxHeight={600}
+                            />
                         )}
                     </>
                 )}

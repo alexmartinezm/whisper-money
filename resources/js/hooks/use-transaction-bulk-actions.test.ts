@@ -80,7 +80,7 @@ interface Options {
 function renderBulk(
     initialRows: DecryptedTransaction[],
     selected: string[],
-    { canShare = false, ...options }: Options = {},
+    { canShare = true, ...options }: Options = {},
 ) {
     return renderHook(() => {
         const [rows, setRows] = useState(initialRows);
@@ -587,11 +587,11 @@ describe('useTransactionBulkActions', () => {
     });
 
     describe('my share', () => {
-        it('is offered only behind the TransactionShare flag', () => {
-            const off = renderBulk([transaction('a')], ['a']);
-            const on = renderBulk([transaction('a')], ['a'], {
-                canShare: true,
+        it("is not offered on rows that cannot tell their share (a widget's)", () => {
+            const off = renderBulk([transaction('a')], ['a'], {
+                canShare: false,
             });
+            const on = renderBulk([transaction('a')], ['a']);
 
             expect(off.result.current.bulk.barProps.onShareChange).toBe(
                 undefined,
@@ -618,7 +618,7 @@ describe('useTransactionBulkActions', () => {
             const { result } = renderBulk(
                 [transaction('a'), transaction('b'), transaction('c')],
                 ['a', 'b'],
-                { canShare: true, onTransactionsChanged },
+                { onTransactionsChanged },
             );
 
             await act(() => result.current.bulk.barProps.onShareChange!(50));
@@ -659,7 +659,6 @@ describe('useTransactionBulkActions', () => {
                     }),
                 ],
                 ['a', 'b'],
-                { canShare: true },
             );
 
             await act(() => result.current.bulk.barProps.onShareChange!(null));
@@ -676,7 +675,6 @@ describe('useTransactionBulkActions', () => {
         it('reaches every row matching the filters through the server', async () => {
             const onServerChanged = vi.fn();
             const { result } = renderBulk([transaction('a')], ['a'], {
-                canShare: true,
                 matchingFilters: { search: 'x' },
                 onServerChanged,
             });
@@ -695,7 +693,6 @@ describe('useTransactionBulkActions', () => {
             const onTransactionsChanged = vi.fn();
             const rows = [transaction('a', { ownership_percentage: 50 })];
             const { result } = renderBulk(rows, ['a'], {
-                canShare: true,
                 onTransactionsChanged,
             });
 
@@ -710,7 +707,6 @@ describe('useTransactionBulkActions', () => {
             vi.spyOn(console, 'error').mockImplementation(() => {});
             const onTransactionsChanged = vi.fn();
             const { result } = renderBulk([transaction('a')], ['a'], {
-                canShare: true,
                 announceOutcome: true,
                 onTransactionsChanged,
             });

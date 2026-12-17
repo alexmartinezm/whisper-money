@@ -6,7 +6,6 @@ use App\Enums\AccountType;
 use App\Enums\BankingProvider;
 use App\Features\CustomDashboards;
 use App\Features\Forecast;
-use App\Features\TransactionShare;
 use App\Features\TransactionSplitting;
 use App\Jobs\PurgeResidualEncryptionArtifactsJob;
 use App\Models\BankingConnection;
@@ -347,7 +346,6 @@ class HandleInertiaRequests extends Middleware
                 'fullImport' => false,
                 'fullImportSettings' => false,
                 'customDashboards' => false,
-                'transactionShare' => false,
                 'forecast' => false,
             ];
         }
@@ -356,7 +354,6 @@ class HandleInertiaRequests extends Middleware
         $features = Feature::for($user)->values([
             TransactionSplitting::class,
             CustomDashboards::class,
-            TransactionShare::class,
             Forecast::class,
         ]);
         $forecast = $features[Forecast::class] !== false;
@@ -374,7 +371,6 @@ class HandleInertiaRequests extends Middleware
             'fullImportSettings' => (request()->is('settings', 'settings/*') || $forecast)
                 && $user->canSeeFullImportSettings(),
             'customDashboards' => $features[CustomDashboards::class] !== false,
-            'transactionShare' => $features[TransactionShare::class] !== false,
             'forecast' => $forecast,
         ];
     }

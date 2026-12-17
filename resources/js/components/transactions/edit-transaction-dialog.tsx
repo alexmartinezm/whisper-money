@@ -132,7 +132,7 @@ interface EditTransactionDialogProps {
     rowActions?: TransactionRowActionHandlers;
     /**
      * Edit mode: offers the "My share" row, as the table's `canShare` says
-     * (the `TransactionShare` flag, never on a widget's rows).
+     * (never on a widget's rows).
      */
     canShare?: boolean;
     mode: 'create' | 'edit';

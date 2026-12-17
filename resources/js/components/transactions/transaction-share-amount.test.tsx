@@ -76,7 +76,7 @@ describe('TransactionAmount', () => {
         ).not.toBeNull();
     });
 
-    it('is unchanged with the flag off', () => {
+    it("is unchanged without showShare (a widget's rows)", () => {
         renderAmount(
             transaction({ ownership_percentage: 25, account: sharedAccount }),
             false,

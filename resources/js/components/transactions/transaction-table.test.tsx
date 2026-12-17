@@ -5,10 +5,6 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TransactionTable } from './transaction-table';
 
-const shareFlag = vi.hoisted(() => ({ on: false }));
-vi.mock('@/hooks/use-transaction-share-flag', () => ({
-    useTransactionShareFlag: () => shareFlag.on,
-}));
 vi.mock('@/hooks/use-locale', () => ({ useLocale: () => 'en-US' }));
 
 vi.mock('@inertiajs/react', async (importOriginal) => ({
@@ -190,7 +186,6 @@ describe('TransactionTable', () => {
     afterEach(() => {
         vi.unstubAllGlobals();
         viewport.isMobile = false;
-        shareFlag.on = false;
     });
 
     it('draws the source rows, the page toolbar, banner and footer', () => {
@@ -434,8 +429,7 @@ describe('TransactionTable', () => {
         expect(reload).toHaveBeenCalledOnce();
     });
 
-    it('offers the share everywhere a row is edited while the flag is on', () => {
-        shareFlag.on = true;
+    it('offers the share everywhere a row is edited', () => {
         renderTable(source());
 
         expect(rowDialogs.latest?.editing.canShare).toBe(true);
@@ -444,8 +438,7 @@ describe('TransactionTable', () => {
         expect(handedDown.onShareChange).toBeInstanceOf(Function);
     });
 
-    it("hides the share on a widget's table, whatever the flag says", () => {
-        shareFlag.on = true;
+    it("hides the share on a widget's table", () => {
         renderTable(source(), { hideShare: true });
 
         expect(rowDialogs.latest?.editing.canShare).toBe(false);

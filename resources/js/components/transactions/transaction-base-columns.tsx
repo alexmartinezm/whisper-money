@@ -216,7 +216,7 @@ export function descriptionColumn({
 }
 
 /**
- * The Amount column. With `showShare` (the `TransactionShare` flag), a row
+ * The Amount column. With `showShare` (off on a widget's rows), a row
  * that counts only partly shows the user's part, its share and the total.
  */
 export function amountColumn({

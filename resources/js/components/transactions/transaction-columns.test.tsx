@@ -157,7 +157,7 @@ describe('createTransactionColumns amount', () => {
         effective_ownership_percentage: 25,
     } as DecryptedTransaction;
 
-    it('shows the whole amount and no share while the TransactionShare flag is off', () => {
+    it("shows the whole amount and no share without showShare (a widget's rows)", () => {
         renderAmount(sharedRow);
 
         expect(screen.getByText('-€62.40')).toBeTruthy();
@@ -165,7 +165,7 @@ describe('createTransactionColumns amount', () => {
         expect(screen.queryByText(/^of /)).toBeNull();
     });
 
-    it('shows the part that is yours, its share and the total with the flag on', () => {
+    it('shows the part that is yours, its share and the total with showShare', () => {
         renderAmount(sharedRow, { showShare: true });
 
         expect(screen.getByText('-€15.60')).toBeTruthy();

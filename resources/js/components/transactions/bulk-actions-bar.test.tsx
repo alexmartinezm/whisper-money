@@ -480,7 +480,7 @@ describe('BulkActionsBar: my share', () => {
         vi.unstubAllGlobals();
     });
 
-    it('is not offered without a share handler (the flag is off)', () => {
+    it("is not offered without a share handler (a widget's rows)", () => {
         renderBar();
 
         expect(screen.queryByTestId('bulk-share-trigger')).toBeNull();

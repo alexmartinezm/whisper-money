@@ -62,7 +62,7 @@ interface TransactionListRowProps extends Omit<
     /** The statement this credit card repayment pays, if it is one. */
     statementPayment?: CreditCardPayment;
     /**
-     * Show the user's share (the `TransactionShare` flag): a row that counts
+     * Show the user's share (off on a widget's rows): a row that counts
      * only partly reads as their part, with its chip and the total.
      */
     showShare?: boolean;

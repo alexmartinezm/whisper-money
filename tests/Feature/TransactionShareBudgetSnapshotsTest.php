@@ -4,7 +4,6 @@ use App\Enums\AccountType;
 use App\Enums\BudgetNotificationType;
 use App\Enums\CategoryType;
 use App\Events\TransactionUpdated;
-use App\Features\TransactionShare;
 use App\Jobs\ReassignTransactionsToBudgets;
 use App\Listeners\AssignTransactionToBudget;
 use App\Mail\BudgetNotificationEmail;
@@ -24,7 +23,6 @@ use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
-use Laravel\Pennant\Feature;
 
 /*
  * The fork's budget snapshots are recomputed by the assignment, under the row
@@ -195,7 +193,6 @@ describe('the share the assignment reads', function () {
 
 describe('a single edit', function () {
     test('runs no budget query inside the edit and leaves the rewrite to the assignment it queues', function () {
-        Feature::for($this->user)->activate(TransactionShare::class);
         $period = snapshotSharePeriod($this->user, $this->expense);
         $transaction = snapshotShareRow(snapshotShareAccount($this->user, 100), $this->expense, -80000, null);
         markLimitAlertsSent($period);
@@ -215,7 +212,6 @@ describe('a single edit', function () {
     });
 
     test('cutting the share of an expense whose period stays over its limit sends no second alert', function () {
-        Feature::for($this->user)->activate(TransactionShare::class);
         $period = snapshotSharePeriod($this->user, $this->expense, snapshotShareLimitAlertsOn());
         $transaction = snapshotShareRow(snapshotShareAccount($this->user, 100), $this->expense, -240000, null);
         expect(limitAlertsSent($period))->toBeTrue();
@@ -232,7 +228,6 @@ describe('a single edit', function () {
     });
 
     test('cutting the share below both thresholds lets the next crossing alert, once', function () {
-        Feature::for($this->user)->activate(TransactionShare::class);
         $period = snapshotSharePeriod($this->user, $this->expense, snapshotShareLimitAlertsOn());
         $account = snapshotShareAccount($this->user, 100);
         $transaction = snapshotShareRow($account, $this->expense, -120000, null);
@@ -256,7 +251,6 @@ describe('a single edit', function () {
     });
 
     test('raising the share over the limit sends one over-limit alert', function () {
-        Feature::for($this->user)->activate(TransactionShare::class);
         $period = snapshotSharePeriod($this->user, $this->expense, snapshotShareLimitAlertsOn());
         $transaction = snapshotShareRow(snapshotShareAccount($this->user, 100), $this->expense, -150000, 50);
         expect(snapshotsOf($transaction))->toBe([$period->id => 75000])
@@ -290,7 +284,6 @@ describe('a single edit', function () {
 
 describe('a bulk edit', function () {
     test('clears the alerts of the rows whose share changed only once it has committed, and queues one reassignment for them', function () {
-        Feature::for($this->user)->activate(TransactionShare::class);
         $groceries = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Expense]);
         $account = snapshotShareAccount($this->user, 100);
         $changingPeriod = snapshotSharePeriod($this->user, $this->expense);
@@ -319,7 +312,6 @@ describe('a bulk edit', function () {
     });
 
     test('a share sent again as it is stored clears nothing and queues nothing', function () {
-        Feature::for($this->user)->activate(TransactionShare::class);
         $account = snapshotShareAccount($this->user, 100);
         $period = snapshotSharePeriod($this->user, $this->expense);
         $first = snapshotShareRow($account, $this->expense, -10000, 30);
@@ -338,7 +330,6 @@ describe('a bulk edit', function () {
     });
 
     test('one that fails inside its transaction clears nothing and queues nothing', function () {
-        Feature::for($this->user)->activate(TransactionShare::class);
         $period = snapshotSharePeriod($this->user, $this->expense);
         $transaction = snapshotShareRow(snapshotShareAccount($this->user, 100), $this->expense, -20000, null);
         markLimitAlertsSent($period);
@@ -366,7 +357,6 @@ describe('a bulk edit', function () {
     });
 
     test('a share cut to 0 clears its period\'s alerts even when a worker reassigns the row the moment it is queued', function () {
-        Feature::for($this->user)->activate(TransactionShare::class);
         $period = snapshotSharePeriod($this->user, $this->expense);
         $transaction = snapshotShareRow(snapshotShareAccount($this->user, 100), $this->expense, -20000, null);
         markLimitAlertsSent($period);
@@ -389,7 +379,6 @@ describe('a bulk edit', function () {
     });
 
     test('a share cut to 0 clears its period\'s alerts when a worker reassigns the row after the request', function () {
-        Feature::for($this->user)->activate(TransactionShare::class);
         $period = snapshotSharePeriod($this->user, $this->expense);
         $transaction = snapshotShareRow(snapshotShareAccount($this->user, 100), $this->expense, -20000, null);
         markLimitAlertsSent($period);
@@ -410,7 +399,6 @@ describe('a bulk edit', function () {
     });
 
     test('a clearing that fails is reported, and the edit still answers and queues its reassignment', function () {
-        Feature::for($this->user)->activate(TransactionShare::class);
         $period = snapshotSharePeriod($this->user, $this->expense);
         $transaction = snapshotShareRow(snapshotShareAccount($this->user, 100), $this->expense, -20000, null);
         markLimitAlertsSent($period);
@@ -463,7 +451,6 @@ describe('an account share change', function () {
 
 describe('a share of 0', function () {
     test('takes a tracked expense out of its budget, keeps the catch-all from claiming it and sends nothing', function () {
-        Feature::for($this->user)->activate(TransactionShare::class);
         $untrackedCategory = Category::factory()->create(['user_id' => $this->user->id, 'type' => CategoryType::Expense]);
         $notifying = ['notify_on_new_transaction' => true, ...snapshotShareLimitAlertsOn()];
         $tracked = snapshotSharePeriod($this->user, $this->expense, $notifying);

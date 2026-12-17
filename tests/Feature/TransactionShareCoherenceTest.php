@@ -3,7 +3,6 @@
 use App\Enums\AccountType;
 use App\Enums\BudgetPeriodType;
 use App\Enums\CategoryType;
-use App\Features\TransactionShare;
 use App\Mcp\Servers\WhisperMoneyServer;
 use App\Mcp\Tools\AggregateTransactions;
 use App\Mcp\Tools\GetCashflow;
@@ -24,7 +23,6 @@ use App\Services\Transactions\TransactionAggregator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
-use Laravel\Pennant\Feature;
 
 use function Pest\Laravel\withHeaders;
 
@@ -137,7 +135,7 @@ function coherenceBudget(Budget $budget): BudgetPeriod
 }
 
 /**
- * The user, with the flag on and signed in, and the month of
+ * The user, signed in, and the month of
  * {@see coherenceRows()} booked and assigned to its budgets, no share set yet.
  *
  * @return array{user: User, categories: array<string, Category>, trip: Label, periods: array<string, BudgetPeriod>, transactions: array<string, Transaction>}
@@ -145,7 +143,6 @@ function coherenceBudget(Budget $budget): BudgetPeriod
 function coherenceBook(): array
 {
     $user = User::factory()->onboarded()->create(['currency_code' => 'EUR']);
-    Feature::for($user)->activate(TransactionShare::class);
     test()->actingAs($user);
 
     $accounts = array_map(fn (int $share): Account => Account::factory()->create([

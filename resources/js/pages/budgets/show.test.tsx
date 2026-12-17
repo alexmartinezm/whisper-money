@@ -2,17 +2,15 @@ import { type Account } from '@/types/account';
 import { type Budget, type BudgetPeriod } from '@/types/budget';
 import { type Transaction } from '@/types/transaction';
 import { render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import BudgetShow from './show';
-
-const page = vi.hoisted(() => ({ transactionShare: false }));
 
 vi.mock('@inertiajs/react', () => ({
     Head: () => null,
     router: { reload: vi.fn() },
     usePage: () => ({
         url: '/budgets/budget-1',
-        props: { features: { transactionShare: page.transactionShare } },
+        props: {},
     }),
 }));
 
@@ -100,69 +98,25 @@ function renderWith(transaction: Partial<Transaction>, accounts: Account[]) {
     );
 }
 
-describe('BudgetShow: the note on shared transactions', () => {
-    afterEach(() => {
-        page.transactionShare = false;
-    });
-
-    it("says the rows show the full charge when the row's account is shared", () => {
-        renderWith({ account: account('account-1', 50) } as never, []);
-
-        expect(screen.getByText(NOTE)).toBeTruthy();
-    });
-
-    it('says so for a share set on the row of an account all yours', () => {
-        renderWith(
+describe('BudgetShow: shared transactions', () => {
+    it.each([
+        ['a shared account', { account: account('account-1', 50) }, []],
+        [
+            'a share set on the row',
             {
                 ownership_percentage: 50,
                 account: account('account-1', 100),
-            } as never,
+            },
             [account('account-1', 100)],
-        );
+        ],
+        ['an account share read from the page', {}, [account('account-1', 50)]],
+    ])(
+        'lists the rows with no note on full amounts for %s, since each row shows its share',
+        (_case, transaction, accounts) => {
+            renderWith(transaction as never, accounts);
 
-        expect(screen.getByText(NOTE)).toBeTruthy();
-    });
-
-    it('says nothing for a row set to all yours on a shared account', () => {
-        renderWith(
-            {
-                ownership_percentage: 100,
-                account: account('account-1', 50),
-            } as never,
-            [account('account-1', 50)],
-        );
-
-        expect(screen.queryByText(NOTE)).toBeNull();
-        expect(screen.getByTestId('transaction-list')).toBeTruthy();
-    });
-
-    it("reads the account's share from the page when the row comes without it", () => {
-        renderWith({}, [account('account-1', 50)]);
-
-        expect(screen.getByText(NOTE)).toBeTruthy();
-    });
-
-    it('says nothing when neither the row nor its account is shared', () => {
-        renderWith({ account: account('account-1', 100) } as never, [
-            account('account-1', 100),
-        ]);
-
-        expect(screen.queryByText(NOTE)).toBeNull();
-        expect(screen.getByTestId('transaction-list')).toBeTruthy();
-    });
-
-    it('says nothing with the share flag on, since the rows show each share themselves', () => {
-        page.transactionShare = true;
-
-        renderWith(
-            {
-                ownership_percentage: 50,
-                account: account('account-1', 50),
-            } as never,
-            [account('account-1', 50)],
-        );
-
-        expect(screen.queryByText(NOTE)).toBeNull();
-        expect(screen.getByTestId('transaction-list')).toBeTruthy();
-    });
+            expect(screen.queryByText(NOTE)).toBeNull();
+            expect(screen.getByTestId('transaction-list')).toBeTruthy();
+        },
+    );
 });

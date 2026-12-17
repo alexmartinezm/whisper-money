@@ -34,8 +34,8 @@ export function useTransactionShareDraft({
     accounts: Account[];
     open: boolean;
     /**
-     * The table's `canShare`: the `TransactionShare` flag, and false for rows
-     * that cannot carry a share of their own (a widget's).
+     * The table's `canShare`: false for rows that cannot carry a share of
+     * their own (a widget's).
      */
     canShare: boolean;
 }): TransactionShareDraft {

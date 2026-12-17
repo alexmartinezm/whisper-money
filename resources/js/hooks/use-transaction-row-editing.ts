@@ -1,6 +1,5 @@
 import { single as reEvaluateSingle } from '@/actions/App/Http/Controllers/ReEvaluateTransactionRulesController';
 import { type AutomateCategorizationCandidate } from '@/components/automation-rules/automate-categorization-dialog';
-import { useTransactionShareFlag } from '@/hooks/use-transaction-share-flag';
 import {
     type AutomatizeSource,
     showAutomatizeToast,
@@ -90,8 +89,8 @@ export function useTransactionRowEditing({
      */
     canStartSplits?: boolean;
     /**
-     * Offer no "My share…" whatever the TransactionShare flag says, for rows
-     * that cannot tell their own share (a dashboard widget's API rows).
+     * Offer no "My share…", for rows that cannot tell their own share (a
+     * dashboard widget's API rows).
      */
     hideShare?: boolean;
 }) {
@@ -197,7 +196,7 @@ export function useTransactionRowEditing({
         [],
     );
 
-    const canShare = useTransactionShareFlag() && !hideShare;
+    const canShare = !hideShare;
 
     const rowActions = useMemo<TransactionRowActionHandlers>(() => {
         const opening = (
