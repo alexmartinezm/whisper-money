@@ -3465,5 +3465,7 @@
     "My share of every matching transaction": "Ma part de toutes les transactions correspondantes",
     "My share of 1 transaction": "Ma part d'1 transaction",
     "My share of :count transactions": "Ma part de :count transactions",
-    "Set my share": "Modifier ma part"
+    "Set my share": "Modifier ma part",
+    "Learned: similar transactions will be categorized automatically.": "Appris : les transactions similaires seront catégorisées automatiquement.",
+    "Update this transaction.": "Modifiez cette transaction."
 }
