@@ -30,7 +30,10 @@ export interface TransactionRowActionHandlers {
      */
     onSplit?: (transaction: DecryptedTransaction) => void;
     onUnsplit: (transaction: DecryptedTransaction) => void;
-    /** Set only behind the `TransactionShare` flag: without it, no "My share…". */
+    /**
+     * Left out for rows that cannot carry a share of their own (a dashboard
+     * widget's API rows), which takes "My share…" out of their menus.
+     */
     onShare?: (transaction: DecryptedTransaction) => void;
 }
 

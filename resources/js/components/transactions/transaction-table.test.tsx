@@ -5,10 +5,6 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TransactionTable } from './transaction-table';
 
-const shareFlag = vi.hoisted(() => ({ on: false }));
-vi.mock('@/hooks/use-transaction-share-flag', () => ({
-    useTransactionShareFlag: () => shareFlag.on,
-}));
 vi.mock('@/hooks/use-locale', () => ({ useLocale: () => 'en-US' }));
 
 vi.mock('@inertiajs/react', async (importOriginal) => ({
@@ -101,11 +97,18 @@ vi.mock('@/components/transactions/transaction-row-dialogs', () => ({
     TransactionRowDialogs: (props: {
         onSplitChanged: () => void;
         onRuleApplied: () => void;
+        onDuplicated: () => void;
         editing: { canStartSplits: boolean; canShare: boolean };
     }) => {
         rowDialogs.latest = props;
 
-        return <button onClick={props.onRuleApplied}>rule applied</button>;
+        return (
+            <>
+                <button onClick={props.onRuleApplied}>rule applied</button>
+                <button onClick={props.onDuplicated}>duplicated</button>
+                <button onClick={props.onSplitChanged}>split changed</button>
+            </>
+        );
     },
 }));
 vi.mock('@/components/transactions/transaction-delete-dialogs', () => ({
@@ -190,7 +193,6 @@ describe('TransactionTable', () => {
     afterEach(() => {
         vi.unstubAllGlobals();
         viewport.isMobile = false;
-        shareFlag.on = false;
     });
 
     it('draws the source rows, the page toolbar, banner and footer', () => {
@@ -231,20 +233,16 @@ describe('TransactionTable', () => {
         expect(screen.getByTestId('filters-trailing').textContent).toBe('');
     });
 
-    it("brings a split's parts in with the source's own reload, and offers splitting while the feature is on", () => {
-        const tableSource = source();
-        renderTable(tableSource);
+    it('offers splitting while the feature is on', () => {
+        renderTable(source());
 
-        act(() => rowDialogs.latest?.onSplitChanged());
-
-        expect(tableSource.reload).toHaveBeenCalledOnce();
         expect(rowDialogs.latest?.editing.canStartSplits).toBe(true);
     });
 
     // Merging two ticked parts takes both rows away: the bar must not go on
     // counting ids that no longer exist.
     it('drops the ticked rows when a split or a merge replaces them', () => {
-        const tableSource = source();
+        const tableSource = source({ refreshRows: vi.fn() });
         renderTable(tableSource);
 
         fireEvent.click(screen.getByText('tick a'));
@@ -254,28 +252,7 @@ describe('TransactionTable', () => {
         act(() => rowDialogs.latest?.onSplitChanged());
 
         expect(screen.getByTestId('bulk-bar').textContent).toBe('0 selected');
-        expect(tableSource.reload).toHaveBeenCalledOnce();
-    });
-
-    it('lets the page say how a split brings its parts in', () => {
-        const onSplitChanged = vi.fn();
-        const tableSource = source();
-
-        render(
-            <TransactionTable
-                source={tableSource}
-                categories={[]}
-                accounts={[]}
-                banks={[]}
-                labels={[]}
-                automationRules={[]}
-                onSplitChanged={onSplitChanged}
-            />,
-        );
-
-        act(() => rowDialogs.latest?.onSplitChanged());
-
-        expect(onSplitChanged).toHaveBeenCalledOnce();
+        expect(tableSource.refreshRows).toHaveBeenCalledOnce();
         expect(tableSource.reload).not.toHaveBeenCalled();
     });
 
@@ -425,6 +402,39 @@ describe('TransactionTable', () => {
         expect(reload).not.toHaveBeenCalled();
     });
 
+    it('fetches the source rows again once a row is duplicated, never the whole page', () => {
+        const reload = vi.fn();
+        const pageReload = vi.fn();
+        vi.stubGlobal('location', { ...window.location, reload: pageReload });
+        renderTable(source({ reload }));
+
+        fireEvent.click(screen.getByText('duplicated'));
+
+        expect(reload).toHaveBeenCalledOnce();
+        expect(pageReload).not.toHaveBeenCalled();
+    });
+
+    it('asks the server for the rows again after a split only when the source pages from it', () => {
+        const refreshRows = vi.fn();
+        const reload = vi.fn();
+        const pageReload = vi.fn();
+        vi.stubGlobal('location', { ...window.location, reload: pageReload });
+        const { unmount } = renderTable(source({ refreshRows, reload }));
+
+        fireEvent.click(screen.getByText('split changed'));
+
+        expect(refreshRows).toHaveBeenCalledOnce();
+        unmount();
+
+        // Rows held in memory were already swapped in place; a budget's
+        // would only come back once a queued job has linked the parts.
+        renderTable(source({ reload }));
+        fireEvent.click(screen.getByText('split changed'));
+
+        expect(reload).not.toHaveBeenCalled();
+        expect(pageReload).not.toHaveBeenCalled();
+    });
+
     it('reloads the rows a source holds in memory once a rule is applied', () => {
         const reload = vi.fn();
         renderTable(source({ reload }));
@@ -434,8 +444,7 @@ describe('TransactionTable', () => {
         expect(reload).toHaveBeenCalledOnce();
     });
 
-    it('offers the share everywhere a row is edited while the flag is on', () => {
-        shareFlag.on = true;
+    it('offers the share everywhere a row is edited', () => {
         renderTable(source());
 
         expect(rowDialogs.latest?.editing.canShare).toBe(true);
@@ -444,8 +453,7 @@ describe('TransactionTable', () => {
         expect(handedDown.onShareChange).toBeInstanceOf(Function);
     });
 
-    it("hides the share on a widget's table, whatever the flag says", () => {
-        shareFlag.on = true;
+    it("hides the share on a widget's table", () => {
         renderTable(source(), { hideShare: true });
 
         expect(rowDialogs.latest?.editing.canShare).toBe(false);

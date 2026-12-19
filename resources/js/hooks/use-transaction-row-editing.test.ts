@@ -1,17 +1,18 @@
 import { type Label } from '@/types/label';
-import { type DecryptedTransaction } from '@/types/transaction';
+import {
+    type DecryptedTransaction,
+    type Transaction,
+} from '@/types/transaction';
 import { act, renderHook } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import {
     mergeUpdatedTransaction,
+    replaceWithOriginal,
+    replaceWithParts,
     useTransactionRowEditing,
 } from './use-transaction-row-editing';
 
-const shareFlag = vi.hoisted(() => ({ on: false }));
-vi.mock('@/hooks/use-transaction-share-flag', () => ({
-    useTransactionShareFlag: () => shareFlag.on,
-}));
 vi.mock('@/lib/posthog', () => ({ captureEvent: vi.fn() }));
 
 function transaction(
@@ -66,6 +67,118 @@ describe('mergeUpdatedTransaction', () => {
         } as unknown as DecryptedTransaction);
 
         expect(merged[0].category).toBeNull();
+    });
+});
+
+const ACCOUNT = {
+    id: 'account-1',
+    name: 'Main',
+} as DecryptedTransaction['account'];
+
+/** A part as the split endpoint answers: no account, bank or category. */
+function part(id: string, amount: number, categoryId: string | null = null) {
+    return {
+        id,
+        description: 'Coffee',
+        amount,
+        currency_code: 'EUR',
+        transaction_date: '2026-10-01',
+        account_id: 'account-1',
+        category_id: categoryId,
+        split_parent_id: 'tx-1',
+        label_ids: [],
+    } as unknown as Transaction;
+}
+
+describe('replaceWithParts', () => {
+    it('puts the parts where the original was, each knowing the others', () => {
+        const rows = [
+            transaction({ id: 'before' }),
+            transaction({
+                account: ACCOUNT,
+                category: { id: 'food', name: 'Food' } as never,
+                category_id: 'food',
+            }),
+            transaction({ id: 'after' }),
+        ];
+
+        const replaced = replaceWithParts(rows, 'tx-1', [
+            part('p1', -200, 'food'),
+            part('p2', -150),
+        ]);
+
+        expect(replaced.map((row) => row.id)).toEqual([
+            'before',
+            'p1',
+            'p2',
+            'after',
+        ]);
+        expect(replaced[1].account).toBe(ACCOUNT);
+        expect(replaced[2].category_id).toBeNull();
+        // The original's category object would be wrong for a part that took another.
+        expect(replaced[2].category).toBeUndefined();
+        expect(
+            replaced[1].split_siblings?.map((sibling) => sibling.id),
+        ).toEqual(['p1', 'p2']);
+    });
+
+    it("reads each part's text as a page's row reads it, keeping its labels", () => {
+        const replaced = replaceWithParts(
+            [transaction({ decryptedDescription: 'Coffee' })],
+            'tx-1',
+            [
+                {
+                    ...part('p1', -200),
+                    description: 'Coffee beans',
+                    notes: 'For the office',
+                    label_ids: ['label-1'],
+                } as Transaction,
+                {
+                    ...part('p2', -150),
+                    description: 'ciphertext',
+                    description_iv: 'iv',
+                    notes: 'ciphertext',
+                    notes_iv: 'iv',
+                } as Transaction,
+            ],
+        );
+
+        expect(replaced[0].decryptedDescription).toBe('Coffee beans');
+        expect(replaced[0].decryptedNotes).toBe('For the office');
+        expect(replaced[0].label_ids).toEqual(['label-1']);
+        expect(replaced[1].decryptedDescription).toBe('');
+        expect(replaced[1].decryptedNotes).toBeNull();
+    });
+
+    it('leaves rows that never held the original alone', () => {
+        const rows = [transaction({ id: 'other' })];
+
+        expect(replaceWithParts(rows, 'tx-1', [part('p1', -350)])).toBe(rows);
+    });
+});
+
+describe('replaceWithOriginal', () => {
+    it('puts the original back where its first part was, the other parts gone', () => {
+        const rows = [
+            transaction({ id: 'before' }),
+            { ...part('p1', -200), account: ACCOUNT } as DecryptedTransaction,
+            transaction({ id: 'between' }),
+            part('p2', -150) as DecryptedTransaction,
+        ];
+
+        const replaced = replaceWithOriginal(
+            rows,
+            transaction({ amount: -350 as never, account: undefined }),
+        );
+
+        expect(replaced.map((row) => row.id)).toEqual([
+            'before',
+            'tx-1',
+            'between',
+        ]);
+        expect(replaced[1].account).toBe(ACCOUNT);
+        expect(replaced[1].split_parent_id).toBeNull();
+        expect(replaced[1].split_siblings).toBeUndefined();
     });
 });
 
@@ -139,6 +252,25 @@ describe('useTransactionRowEditing', () => {
         expect(onRowUpdated).toHaveBeenCalledOnce();
     });
 
+    it('shows a split and its merge back in place, and tells the page', () => {
+        const onRowUpdated = vi.fn();
+        const { result } = renderEditing(onRowUpdated);
+
+        act(() =>
+            result.current.editing.showSplit('tx-1', [
+                part('p1', -200),
+                part('p2', -150),
+            ]),
+        );
+
+        expect(result.current.rows.map((row) => row.id)).toEqual(['p1', 'p2']);
+
+        act(() => result.current.editing.showMergedBack(transaction()));
+
+        expect(result.current.rows.map((row) => row.id)).toEqual(['tx-1']);
+        expect(onRowUpdated).toHaveBeenCalledTimes(2);
+    });
+
     it('keeps a created label, sorted by name', () => {
         const { result } = renderEditing();
 
@@ -160,25 +292,18 @@ describe('useTransactionRowEditing', () => {
         ).toEqual(['Home', 'Trips']);
     });
 
-    it('offers "My share…" only behind the TransactionShare flag', () => {
-        expect(renderEditing().result.current.editing.rowActions.onShare).toBe(
-            undefined,
-        );
-
-        shareFlag.on = true;
+    it('opens "My share…" on the row', () => {
         const { result } = renderEditing();
         const row = result.current.rows[0];
 
         act(() => result.current.editing.rowActions.onShare?.(row));
 
         expect(result.current.editing.shareTransaction).toBe(row);
-        shareFlag.on = false;
+        expect(result.current.editing.canShare).toBe(true);
     });
 
-    it('offers no "My share…" on rows that cannot tell their share, flag or not', () => {
-        shareFlag.on = true;
+    it('offers no "My share…" on rows that cannot tell their share', () => {
         const { result } = renderEditing(undefined, true, true);
-        shareFlag.on = false;
 
         expect(result.current.editing.rowActions.onShare).toBe(undefined);
         expect(result.current.editing.canShare).toBe(false);

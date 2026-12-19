@@ -66,7 +66,7 @@ export interface TransactionListRowOptions {
      * or nothing.
      */
     markOf?: (transaction: DecryptedTransaction) => React.ReactNode;
-    /** Show each row's share (the `TransactionShare` flag). */
+    /** Show each row's share (never on a widget's rows). */
     showShare?: boolean;
 }
 

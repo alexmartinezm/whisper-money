@@ -48,9 +48,9 @@ interface CreateColumnsOptions {
     /** Left out while splitting is off: the row menu then offers no Split. */
     onSplit?: (transaction: DecryptedTransaction) => void;
     onUnsplit: (transaction: DecryptedTransaction) => void;
-    /** Only behind the `TransactionShare` flag. */
+    /** Left out for rows that cannot carry a share of their own (a widget's). */
     onShare?: (transaction: DecryptedTransaction) => void;
-    /** Show each row's share in the Amount column (the `TransactionShare` flag). */
+    /** Show each row's share in the Amount column (never on a widget's rows). */
     showShare?: boolean;
     /** Ids of transactions AI is categorizing in the background right now. */
     categorizingIds?: Set<string>;

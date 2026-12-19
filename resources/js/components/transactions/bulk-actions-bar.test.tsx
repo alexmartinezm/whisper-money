@@ -42,6 +42,7 @@ function renderBar(props: Partial<ComponentProps<typeof BulkActionsBar>> = {}) {
         onCategoryChange: vi.fn(),
         onLabelsChange: vi.fn(),
         onRemoveAllLabels: vi.fn(),
+        onNotesChange: vi.fn(),
         onDelete: vi.fn(),
         onReEvaluateRules: vi.fn(),
         onSelectAll: vi.fn(),
@@ -480,7 +481,7 @@ describe('BulkActionsBar: my share', () => {
         vi.unstubAllGlobals();
     });
 
-    it('is not offered without a share handler (the flag is off)', () => {
+    it("is not offered without a share handler (a widget's rows)", () => {
         renderBar();
 
         expect(screen.queryByTestId('bulk-share-trigger')).toBeNull();
@@ -538,5 +539,94 @@ describe('BulkActionsBar: my share', () => {
         fireEvent.click(screen.getByRole('button', { name: /^33\s?%$/ }));
 
         expect(onShareChange).toHaveBeenCalledWith(33);
+    });
+});
+
+describe('BulkActionsBar: note', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it('opens the note on N and applies it to every selected row', async () => {
+        const onNotesChange = vi.fn();
+        renderBar({ onNotesChange });
+
+        press('n');
+        const form = await screen.findByTestId('bulk-note-form');
+        expect(form.textContent).toContain('Note for 3 transactions');
+        fireEvent.change(screen.getByLabelText('Note'), {
+            target: { value: '  Shared dinner  ' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+        expect(onNotesChange).toHaveBeenCalledWith('Shared dinner');
+        await waitFor(() =>
+            expect(screen.queryByTestId('bulk-note-form')).toBeNull(),
+        );
+    });
+
+    it('applies the note on ⌘⏎, since Enter writes a new line', async () => {
+        const onNotesChange = vi.fn();
+        renderBar({ onNotesChange });
+
+        fireEvent.click(screen.getByTestId('bulk-note-trigger'));
+        const field = await screen.findByLabelText('Note');
+        fireEvent.change(field, { target: { value: 'Trip' } });
+        fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
+
+        expect(onNotesChange).toHaveBeenCalledWith('Trip');
+    });
+
+    it('removes the notes when it is applied empty', async () => {
+        const onNotesChange = vi.fn();
+        renderBar({ onNotesChange, isSelectingAll: true });
+
+        fireEvent.click(screen.getByTestId('bulk-note-trigger'));
+        expect(
+            (await screen.findByTestId('bulk-note-form')).textContent,
+        ).toContain('Note for every matching transaction');
+        fireEvent.click(
+            screen.getByRole('button', {
+                name: 'Remove the notes of every matching transaction',
+            }),
+        );
+
+        expect(onNotesChange).toHaveBeenCalledWith(null);
+    });
+
+    it('never removes the notes on ⌘⏎, only on a click', async () => {
+        const onNotesChange = vi.fn();
+        renderBar({ onNotesChange });
+
+        fireEvent.click(screen.getByTestId('bulk-note-trigger'));
+        const field = await screen.findByLabelText('Note');
+        fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
+
+        expect(onNotesChange).not.toHaveBeenCalled();
+        expect(
+            screen.getByRole('button', {
+                name: 'Remove the notes of 3 transactions',
+            }),
+        ).toBeTruthy();
+    });
+
+    it('opens as a drawer from the phone bar’s ⋯ menu', async () => {
+        vi.stubGlobal('matchMedia', () => ({ matches: false }));
+        const onNotesChange = vi.fn();
+        renderBar({ onNotesChange, selectionMode: mobileSelection() });
+
+        await openMoreActions();
+        fireEvent.click(await screen.findByText('Note'));
+
+        await screen.findByRole('dialog', {
+            name: 'Note',
+            description: '3 transactions selected',
+        });
+        fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), {
+            target: { value: 'Trip' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+        expect(onNotesChange).toHaveBeenCalledWith('Trip');
     });
 });

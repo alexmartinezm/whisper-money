@@ -4,10 +4,13 @@ import {
 } from '@/hooks/use-transaction-row-editing';
 import { captureEvent } from '@/lib/posthog';
 import { type Label } from '@/types/label';
-import { type DecryptedTransaction } from '@/types/transaction';
+import {
+    type DecryptedTransaction,
+    type Transaction,
+} from '@/types/transaction';
 import { act, render } from '@testing-library/react';
 import { type ComponentProps, useState } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { EditTransactionDialog } from './edit-transaction-dialog';
 import { TransactionRowDialogs } from './transaction-row-dialogs';
 
@@ -38,29 +41,27 @@ vi.mock('@/components/automation-rules/automate-categorization-dialog', () => ({
 const splitDialogs = vi.hoisted(() => ({
     split: null as {
         transaction: DecryptedTransaction | null;
-        onSuccess: () => void;
+        onSuccess: (parts: Transaction[]) => void;
     } | null,
     unsplit: null as {
         transaction: DecryptedTransaction | null;
-        onSuccess: () => void;
+        onSuccess: (original: Transaction) => void;
     } | null,
 }));
 
 vi.mock('./split-transaction-dialog', () => ({
-    SplitTransactionDialog: (props: {
-        transaction: DecryptedTransaction | null;
-        onSuccess: () => void;
-    }) => {
+    SplitTransactionDialog: (
+        props: NonNullable<(typeof splitDialogs)['split']>,
+    ) => {
         splitDialogs.split = props;
 
         return null;
     },
 }));
 vi.mock('./unsplit-transaction-dialog', () => ({
-    UnsplitTransactionDialog: (props: {
-        transaction: DecryptedTransaction | null;
-        onSuccess: () => void;
-    }) => {
+    UnsplitTransactionDialog: (
+        props: NonNullable<(typeof splitDialogs)['unsplit']>,
+    ) => {
         splitDialogs.unsplit = props;
 
         return null;
@@ -71,10 +72,6 @@ vi.mock('@/components/automation-rules/post-save-apply-rule-prompt', () => ({
 }));
 vi.mock('@/lib/posthog', () => ({ captureEvent: vi.fn() }));
 
-const shareFlag = vi.hoisted(() => ({ on: false }));
-vi.mock('@/hooks/use-transaction-share-flag', () => ({
-    useTransactionShareFlag: () => shareFlag.on,
-}));
 const shareDialog = vi.hoisted(() => ({
     latest: null as {
         transaction: DecryptedTransaction | null;
@@ -97,6 +94,9 @@ function renderDialogs() {
         editTransaction: null,
         duplicateTransaction: { id: 'a' } as DecryptedTransaction,
         setDuplicateTransaction: vi.fn(),
+        splitTransaction: { id: 'a' } as DecryptedTransaction,
+        showSplit: vi.fn(),
+        showMergedBack: vi.fn(),
     } as unknown as TransactionRowEditing;
 
     dialogs.length = 0;
@@ -123,15 +123,18 @@ const NO_LABELS: Label[] = [];
 function RowOpenForEditing({
     row,
     canStartSplits = false,
+    hideShare = false,
 }: {
     row: DecryptedTransaction;
     canStartSplits?: boolean;
+    hideShare?: boolean;
 }) {
     const [, setRows] = useState([row]);
     const editing = useTransactionRowEditing({
         initialLabels: NO_LABELS,
         setRows,
         canStartSplits,
+        hideShare,
     });
 
     return (
@@ -235,32 +238,29 @@ describe('the row actions from the edit dialog, as a phone reaches them', () => 
     });
 });
 
-describe('"My share…" behind the TransactionShare flag', () => {
+describe('"My share…" on the row', () => {
     const row = { id: 'tx-1' } as DecryptedTransaction;
 
-    afterEach(() => {
-        shareFlag.on = false;
-    });
-
-    function openRow() {
+    function openRow(hideShare = false) {
         dialogs.length = 0;
         shareDialog.latest = null;
-        const { getByText } = render(<RowOpenForEditing row={row} />);
+        const { getByText } = render(
+            <RowOpenForEditing row={row} hideShare={hideShare} />,
+        );
 
         act(() => getByText('edit').click());
 
         return dialogs.findLast((props) => props.mode === 'edit')!;
     }
 
-    it('mounts no share dialog and offers no "My share…" with the flag off', () => {
-        const edit = openRow();
+    it('mounts no share dialog and offers no "My share…" on rows that cannot tell their share', () => {
+        const edit = openRow(true);
 
         expect(edit.rowActions?.onShare).toBeUndefined();
         expect(shareDialog.latest).toBeNull();
     });
 
-    it('opens the share dialog on the row with the flag on', () => {
-        shareFlag.on = true;
+    it('opens the share dialog on the row', () => {
         const edit = openRow();
 
         act(() => {
@@ -292,12 +292,16 @@ describe('TransactionRowDialogs', () => {
         expect(onDuplicated).not.toHaveBeenCalled();
     });
 
-    it('brings the parts in once a split is made or merged back', () => {
-        const { onSplitChanged } = renderDialogs();
+    it('swaps the rows in place, then tells the table, once a split is made or merged back', () => {
+        const { editing, onSplitChanged } = renderDialogs();
+        const parts = [{ id: 'part-1' }, { id: 'part-2' }] as Transaction[];
+        const original = { id: 'a' } as Transaction;
 
-        act(() => splitDialogs.split?.onSuccess());
-        act(() => splitDialogs.unsplit?.onSuccess());
+        act(() => splitDialogs.split?.onSuccess(parts));
+        act(() => splitDialogs.unsplit?.onSuccess(original));
 
+        expect(editing.showSplit).toHaveBeenCalledWith('a', parts);
+        expect(editing.showMergedBack).toHaveBeenCalledWith(original);
         expect(onSplitChanged).toHaveBeenCalledTimes(2);
     });
 });

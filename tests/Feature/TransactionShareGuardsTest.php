@@ -1,6 +1,5 @@
 <?php
 
-use App\Features\TransactionShare;
 use App\Mcp\Servers\WhisperMoneyServer;
 use App\Mcp\Tools\CreateTransaction;
 use App\Mcp\Tools\SearchTransactions;
@@ -13,7 +12,6 @@ use App\Models\Category;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\TransactionSplitter;
-use Laravel\Pennant\Feature;
 
 use function Pest\Laravel\actingAs;
 use function Pest\Laravel\withHeaders;
@@ -36,7 +34,7 @@ beforeEach(function () {
     ]);
 });
 
-describe('with the flag off', function () {
+describe('an edit that leaves the share out', function () {
     beforeEach(function () {
         $category = Category::factory()->create(['user_id' => $this->user->id]);
         $budget = Budget::factory()->forCategories($category)->create(['user_id' => $this->user->id]);
@@ -45,9 +43,9 @@ describe('with the flag off', function () {
             'start_date' => now()->subDays(30),
             'end_date' => now()->addDays(30),
         ]);
-        // A share stored before the flag went off: an edit that wrote null
-        // (or anything else) would move the snapshot off 30.00, the 35.71 %
-        // of 84.00, since the assignment after every edit rewrites it.
+        // An edit that wrote null (or anything else) would move the snapshot
+        // off 30.00, the 35.71 % of 84.00, since the assignment after every
+        // edit rewrites it.
         $this->transaction->update(['category_id' => $category->id, 'transaction_date' => now()->subDays(2), 'ownership_percentage' => 35.71]);
 
         expect(BudgetTransaction::query()->where('transaction_id', $this->transaction->id)->pluck('amount')->all())
@@ -56,7 +54,6 @@ describe('with the flag off', function () {
 
     it('writes neither the row\'s share nor its budget snapshot on a single edit', function () {
         actingAs($this->user)->patchJson(route('transactions.update', $this->transaction), [
-            'ownership_percentage' => 30,
             'notes' => 'Split with Ana',
         ])->assertOk()->assertJsonPath('data.ownership_percentage', 35.71);
 
@@ -70,7 +67,6 @@ describe('with the flag off', function () {
     it('writes neither the row\'s share nor its budget snapshot on a bulk edit that writes something else', function () {
         actingAs($this->user)->patchJson(route('transactions.bulk-update'), [
             'transaction_ids' => [$this->transaction->id],
-            'ownership_percentage' => null,
             'notes' => 'Split with Ana',
         ])->assertOk()->assertJsonPath('updated_ids', [$this->transaction->id]);
 
@@ -84,7 +80,6 @@ describe('with the flag off', function () {
 
 describe('the bulk edit\'s target', function () {
     it('refuses a share with neither ids nor filters instead of writing every row', function () {
-        Feature::for($this->user)->activate(TransactionShare::class);
         $other = Transaction::factory()->create(['user_id' => $this->user->id, 'account_id' => $this->account->id]);
 
         actingAs($this->user)->patchJson(route('transactions.bulk-update'), [
@@ -98,8 +93,6 @@ describe('the bulk edit\'s target', function () {
 
 describe('rows the table re-renders', function () {
     it('carry the share that applies after a single edit', function () {
-        Feature::for($this->user)->activate(TransactionShare::class);
-
         actingAs($this->user)->patchJson(route('transactions.update', $this->transaction), ['notes' => 'Dinner'])
             ->assertOk()
             ->assertJsonPath('data.effective_ownership_percentage', 50);
@@ -121,9 +114,8 @@ describe('rows the table re-renders', function () {
     });
 });
 
-describe('the public API and MCP, with the flag on', function () {
+describe('the public API and MCP', function () {
     beforeEach(function () {
-        Feature::for($this->user)->activate(TransactionShare::class);
         $this->apiWriter = apiV1Bearer($this->user, ['api:read', 'api:write']);
     });
 
@@ -207,7 +199,6 @@ describe('the public API and MCP, with the flag on', function () {
 
 describe('a split', function () {
     beforeEach(function () {
-        Feature::for($this->user)->activate(TransactionShare::class);
         $this->transaction->update(['ownership_percentage' => 35.71]);
         $this->parts = app(TransactionSplitter::class)->split($this->transaction, [['amount' => -5_000], ['amount' => -3_400]]);
     });

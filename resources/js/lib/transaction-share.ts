@@ -1,12 +1,6 @@
 import { type Account } from '@/types/account';
 import { type ServerTransaction } from '@/types/transaction';
 
-/**
- * The user's share of one transaction (the `TransactionShare` flag): an
- * override on the row, or else its account's share. Shares are percentages
- * (0–100, two decimals), as the server stores and validates them.
- */
-
 /** The shares the share dialog offers in one click. */
 export const SHARE_PRESETS = [100, 50, 33, 25] as const;
 
@@ -83,11 +77,6 @@ export interface RowShare {
     amount: number;
 }
 
-/**
- * How a row reads in a list: its full amount, or, when `showShare` is on (the
- * `TransactionShare` flag) and the row counts only partly or carries a share
- * of its own, the user's part.
- */
 export function rowShare(
     transaction: ServerTransaction,
     showShare: boolean,
@@ -107,8 +96,9 @@ export function rowShare(
 
 /**
  * The part of `amount` (minor units, sign kept) that `percentage` makes yours.
- * Rounds as the server weighs a share: in hundredths of a percent, half away
- * from zero, so a refund and a charge of the same size round to the same cent.
+ * Rounds as the server weighs a share (`OwnershipShare::of`): in hundredths of
+ * a percent, half away from zero, so a refund and a charge of the same size
+ * round to the same cent, and a row and its day's total never part by one.
  */
 export function shareOfAmount(amount: number, percentage: number): number {
     const hundredths = Math.round(percentage * 100);

@@ -80,7 +80,7 @@ interface Options {
 function renderBulk(
     initialRows: DecryptedTransaction[],
     selected: string[],
-    { canShare = false, ...options }: Options = {},
+    { canShare = true, ...options }: Options = {},
 ) {
     return renderHook(() => {
         const [rows, setRows] = useState(initialRows);
@@ -587,11 +587,11 @@ describe('useTransactionBulkActions', () => {
     });
 
     describe('my share', () => {
-        it('is offered only behind the TransactionShare flag', () => {
-            const off = renderBulk([transaction('a')], ['a']);
-            const on = renderBulk([transaction('a')], ['a'], {
-                canShare: true,
+        it("is not offered on rows that cannot tell their share (a widget's)", () => {
+            const off = renderBulk([transaction('a')], ['a'], {
+                canShare: false,
             });
+            const on = renderBulk([transaction('a')], ['a']);
 
             expect(off.result.current.bulk.barProps.onShareChange).toBe(
                 undefined,
@@ -618,7 +618,7 @@ describe('useTransactionBulkActions', () => {
             const { result } = renderBulk(
                 [transaction('a'), transaction('b'), transaction('c')],
                 ['a', 'b'],
-                { canShare: true, onTransactionsChanged },
+                { onTransactionsChanged },
             );
 
             await act(() => result.current.bulk.barProps.onShareChange!(50));
@@ -659,7 +659,6 @@ describe('useTransactionBulkActions', () => {
                     }),
                 ],
                 ['a', 'b'],
-                { canShare: true },
             );
 
             await act(() => result.current.bulk.barProps.onShareChange!(null));
@@ -676,7 +675,6 @@ describe('useTransactionBulkActions', () => {
         it('reaches every row matching the filters through the server', async () => {
             const onServerChanged = vi.fn();
             const { result } = renderBulk([transaction('a')], ['a'], {
-                canShare: true,
                 matchingFilters: { search: 'x' },
                 onServerChanged,
             });
@@ -695,7 +693,6 @@ describe('useTransactionBulkActions', () => {
             const onTransactionsChanged = vi.fn();
             const rows = [transaction('a', { ownership_percentage: 50 })];
             const { result } = renderBulk(rows, ['a'], {
-                canShare: true,
                 onTransactionsChanged,
             });
 
@@ -710,7 +707,6 @@ describe('useTransactionBulkActions', () => {
             vi.spyOn(console, 'error').mockImplementation(() => {});
             const onTransactionsChanged = vi.fn();
             const { result } = renderBulk([transaction('a')], ['a'], {
-                canShare: true,
                 announceOutcome: true,
                 onTransactionsChanged,
             });
@@ -722,6 +718,107 @@ describe('useTransactionBulkActions', () => {
             );
             expect(result.current.rowSelection).toEqual({ a: true });
             expect(onTransactionsChanged).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('note', () => {
+        it('replaces the note of the ticked rows and shows it on them', async () => {
+            sync.updateMany.mockResolvedValue(
+                updateResult([
+                    transaction('a', {
+                        notes: 'Shared dinner',
+                        notes_iv: null,
+                    }),
+                    transaction('b', {
+                        notes: 'Shared dinner',
+                        notes_iv: null,
+                    }),
+                ]),
+            );
+            const { result } = renderBulk(
+                [
+                    transaction('a', {
+                        notes: 'Old note',
+                        notes_iv: null,
+                        decryptedNotes: 'Old note',
+                    }),
+                    transaction('b', {
+                        notes: null,
+                        notes_iv: null,
+                        decryptedNotes: null,
+                    }),
+                    transaction('c', {
+                        notes: 'Keep me',
+                        notes_iv: null,
+                        decryptedNotes: 'Keep me',
+                    }),
+                ],
+                ['a', 'b'],
+            );
+
+            await act(() =>
+                result.current.bulk.barProps.onNotesChange('Shared dinner'),
+            );
+
+            // A legacy note still encrypted on the device loses its IV with it.
+            expect(sync.updateMany).toHaveBeenCalledWith(['a', 'b'], {
+                notes: 'Shared dinner',
+                notes_iv: null,
+            });
+            expect(result.current.rows.map((row) => row.notes)).toEqual([
+                'Shared dinner',
+                'Shared dinner',
+                'Keep me',
+            ]);
+            expect(
+                result.current.rows.map((row) => row.decryptedNotes),
+            ).toEqual(['Shared dinner', 'Shared dinner', 'Keep me']);
+            expect(result.current.rowSelection).toEqual({});
+        });
+
+        it('removes the note of the ticked rows', async () => {
+            sync.updateMany.mockResolvedValue(
+                updateResult([
+                    transaction('a', { notes: null, notes_iv: null }),
+                ]),
+            );
+            const { result } = renderBulk(
+                [
+                    transaction('a', {
+                        notes: 'Old note',
+                        notes_iv: null,
+                        decryptedNotes: 'Old note',
+                    }),
+                ],
+                ['a'],
+            );
+
+            await act(() => result.current.bulk.barProps.onNotesChange(null));
+
+            expect(sync.updateMany).toHaveBeenCalledWith(['a'], {
+                notes: null,
+                notes_iv: null,
+            });
+            expect(result.current.rows[0].notes).toBeNull();
+            expect(result.current.rows[0].decryptedNotes).toBeNull();
+        });
+
+        it('reaches every row matching the filters through the server', async () => {
+            const onServerChanged = vi.fn();
+            const { result } = renderBulk([transaction('a')], ['a'], {
+                matchingFilters: { search: 'x' },
+                onServerChanged,
+            });
+
+            act(() => result.current.bulk.barProps.onSelectAll!());
+            await act(() => result.current.bulk.barProps.onNotesChange('Trip'));
+
+            expect(sync.updateByFilters).toHaveBeenCalledWith(FILTERS, {
+                notes: 'Trip',
+                notes_iv: null,
+            });
+            expect(sync.updateMany).not.toHaveBeenCalled();
+            expect(onServerChanged).toHaveBeenCalled();
         });
     });
 });

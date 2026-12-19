@@ -1,7 +1,21 @@
 import {
     type DecryptedTransaction,
     type ServerTransaction,
+    type Transaction,
 } from '@/types/transaction';
+
+/** The text a row can show: none for a legacy row still encrypted on the device. */
+export function decryptedTextOf(
+    tx: Pick<
+        Transaction,
+        'description' | 'description_iv' | 'notes' | 'notes_iv'
+    >,
+): Pick<DecryptedTransaction, 'decryptedDescription' | 'decryptedNotes'> {
+    return {
+        decryptedDescription: tx.description_iv ? '' : tx.description,
+        decryptedNotes: tx.notes_iv ? null : tx.notes || null,
+    };
+}
 
 /**
  * Everything the table reads that the payload does not carry ready to use: a
@@ -15,8 +29,7 @@ export function normalizeTransaction(
     return {
         ...tx,
         transaction_date: String(tx.transaction_date).slice(0, 10),
-        decryptedDescription: tx.description_iv ? '' : tx.description,
-        decryptedNotes: tx.notes_iv ? null : tx.notes || null,
+        ...decryptedTextOf(tx),
         bank: tx.account?.bank || undefined,
         labels: tx.labels || [],
         label_ids: tx.labels?.map((l) => l.id) || [],

@@ -215,10 +215,6 @@ export function descriptionColumn({
     };
 }
 
-/**
- * The Amount column. With `showShare` (the `TransactionShare` flag), a row
- * that counts only partly shows the user's part, its share and the total.
- */
 export function amountColumn({
     showShare = false,
 }: { showShare?: boolean } = {}): TransactionColumn {

@@ -9,6 +9,20 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 
 class UnassignTransactionFromBudget implements ShouldQueue
 {
+    /**
+     * The delete can lose a MySQL deadlock to a concurrent budget assignment
+     * (or a bulk delete) holding locks on the budget_transactions index. A
+     * deadlock is transient and the delete is idempotent, so retrying is safe;
+     * failing for good would leave the soft-deleted transaction counted in the
+     * budget's spent amount.
+     */
+    public int $tries = 3;
+
+    /**
+     * @var list<int>
+     */
+    public array $backoff = [1, 5];
+
     public function __construct(protected BudgetTransactionService $budgetTransactionService) {}
 
     /**

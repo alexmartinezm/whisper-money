@@ -15,6 +15,7 @@ use App\Models\BudgetTransaction;
 use App\Models\Category;
 use App\Models\Import;
 use App\Models\Label;
+use App\Models\SavingsGoal;
 use App\Models\Space;
 use App\Models\Transaction;
 use App\Models\User;
@@ -303,6 +304,30 @@ it('lists the parts and not the original, with the other parts loaded', function
 
             expect($ids)->not->toContain($original->id)
                 ->and($ids)->toHaveCount(2)
+                ->and($rows->first()['split_parent_id'])->toBe($original->id)
+                ->and($rows->first()['split_siblings'])->toHaveCount(2);
+        });
+});
+
+it('lists a savings goal\'s split parts with the other parts loaded, so they can be merged back there', function () {
+    fakeCurrencyApi();
+    $goal = SavingsGoal::factory()->create(['user_id' => $this->user->id]);
+    $original = splittableTransaction();
+    $original->labels()->attach($goal->label_id);
+
+    $this->actingAs($this->user)->postJson("/transactions/{$original->id}/split", [
+        'splits' => [
+            ['amount' => -3490, 'label_ids' => [$goal->label_id]],
+            ['amount' => -1850, 'label_ids' => [$goal->label_id]],
+        ],
+    ])->assertCreated();
+
+    $this->actingAs($this->user)
+        ->get("/savings-goals/{$goal->id}")
+        ->assertInertia(function ($page) use ($original) {
+            $rows = collect($page->toArray()['props']['transactions']);
+
+            expect($rows)->toHaveCount(2)
                 ->and($rows->first()['split_parent_id'])->toBe($original->id)
                 ->and($rows->first()['split_siblings'])->toHaveCount(2);
         });

@@ -95,6 +95,9 @@ mark it superseded instead.
   unchanged, it does not exercise something the fork does differently, and
   another test here still covers it; fork-only tests stay. A later prune from
   upstream is `ask`.
+- 2026-12-19 — "My share" ships to everyone, as upstream #1669: the
+  `TransactionShare` flag is gone, and so is the budget page's note about
+  full-amount rows.
 
 ## Corrections made in past syncs
 
