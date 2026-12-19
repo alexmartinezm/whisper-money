@@ -553,7 +553,7 @@ describe('BulkActionsBar: note', () => {
 
         press('n');
         const form = await screen.findByTestId('bulk-note-form');
-        expect(form).toHaveTextContent('Note for 3 transactions');
+        expect(form.textContent).toContain('Note for 3 transactions');
         fireEvent.change(screen.getByLabelText('Note'), {
             target: { value: '  Shared dinner  ' },
         });
@@ -582,9 +582,9 @@ describe('BulkActionsBar: note', () => {
         renderBar({ onNotesChange, isSelectingAll: true });
 
         fireEvent.click(screen.getByTestId('bulk-note-trigger'));
-        expect(await screen.findByTestId('bulk-note-form')).toHaveTextContent(
-            'Note for every matching transaction',
-        );
+        expect(
+            (await screen.findByTestId('bulk-note-form')).textContent,
+        ).toContain('Note for every matching transaction');
         fireEvent.click(
             screen.getByRole('button', {
                 name: 'Remove the notes of every matching transaction',
@@ -607,7 +607,7 @@ describe('BulkActionsBar: note', () => {
             screen.getByRole('button', {
                 name: 'Remove the notes of 3 transactions',
             }),
-        ).toBeInTheDocument();
+        ).toBeTruthy();
     });
 
     it('opens as a drawer from the phone bar’s ⋯ menu', async () => {
@@ -618,8 +618,10 @@ describe('BulkActionsBar: note', () => {
         await openMoreActions();
         fireEvent.click(await screen.findByText('Note'));
 
-        const drawer = await screen.findByRole('dialog', { name: 'Note' });
-        expect(drawer).toHaveAccessibleDescription('3 transactions selected');
+        await screen.findByRole('dialog', {
+            name: 'Note',
+            description: '3 transactions selected',
+        });
         fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), {
             target: { value: 'Trip' },
         });

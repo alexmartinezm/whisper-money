@@ -200,7 +200,7 @@ describe('TransactionRowDialogs', () => {
             expect.any(Array),
         );
         expect(onSplitChanged).toHaveBeenCalledOnce();
-        expect(screen.queryByText('Split transaction')).not.toBeInTheDocument();
+        expect(screen.queryByText('Split transaction')).toBeNull();
         expect(pageReload).not.toHaveBeenCalled();
     });
 
@@ -239,6 +239,6 @@ describe('TransactionRowDialogs', () => {
         );
         expect(drawnRows()).toEqual(['original -4000']);
         expect(onSplitChanged).not.toHaveBeenCalled();
-        expect(screen.getByText('Split transaction')).toBeInTheDocument();
+        expect(screen.getByText('Split transaction')).toBeTruthy();
     });
 });
