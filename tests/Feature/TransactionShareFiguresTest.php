@@ -221,8 +221,10 @@ describe('budgets', function () {
 
         (new ReassignTransactionsToBudgets([$transaction->id]))->handle(app(BudgetTransactionService::class));
 
-        // sole(): the job wrote the snapshot back, even when the share is none of it.
-        expect(BudgetTransaction::query()->where('budget_period_id', $period->id)->sole()->amount)->toBe($expected);
+        // Unlike upstream, the fork keeps no snapshot of a row that is none of the user's
+        // (see 'a share cut to 0…' in TransactionShareBudgetSnapshotsTest).
+        expect(BudgetTransaction::query()->where('budget_period_id', $period->id)->pluck('amount')->all())
+            ->toBe($expected === 0 ? [] : [$expected]);
     })->with('transaction shares');
 
     test('a share edit lets a budget notify again on the next crossing', function () {
