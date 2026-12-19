@@ -11,7 +11,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | {app/Http/Controllers/CashflowController.php,resources/js/**/cashflow/**} | .ai/rules/cashflow.md |
 | resources/js/**/*.tsx, resources/css/** | .ai/rules/design-system.md |
 | {app/Console/Commands/SendBankReconnect*.php,app/Jobs/Drip/SendBankReconnectEmailJob.php} | .ai/rules/drip.md |
-| {app/Http/Controllers/TransactionController.php,app/Http/Requests/UpdateTransactionRequest.php,app/Http/Requests/BulkUpdateTransactionsRequest.php,app/Http/Requests/Concerns/ValidatesTransactionShare.php,app/Features/TransactionShare.php}, app/Http/Middleware/HandleInertiaRequests.php, app/Models/Transaction.php | .ai/rules/features.md |
+| {app/Http/Controllers/TransactionController.php,app/Http/Requests/UpdateTransactionRequest.php,app/Http/Requests/BulkUpdateTransactionsRequest.php,app/Http/Requests/Concerns/ValidatesTransactionShare.php}, app/Http/Middleware/HandleInertiaRequests.php, app/Models/Transaction.php | .ai/rules/features.md |
 | {app/**/Forecast/**,app/**/*Forecast*.php,tests/**/Forecast/**} | .ai/rules/forecast.md |
 | ** | .ai/rules/general.md |
 | app/Jobs/** | .ai/rules/jobs.md |
