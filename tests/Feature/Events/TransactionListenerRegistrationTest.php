@@ -60,6 +60,8 @@ it('removes the deleted transaction from its budgets when the unassignment runs'
     $transaction = Transaction::factory()->create(['user_id' => $user->id]);
     $budgetTransaction = BudgetTransaction::factory()->create(['transaction_id' => $transaction->id]);
     $otherBudgetTransaction = BudgetTransaction::factory()->create();
+    // The fork's listener leaves a row that is live again alone, so the row must be in the trash.
+    $transaction->deleteQuietly();
 
     app(UnassignTransactionFromBudget::class)->handle(new TransactionDeleted($transaction));
 
