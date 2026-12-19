@@ -5,6 +5,7 @@ import {
     showAutomatizeToast,
 } from '@/lib/automatize-toast';
 import { consoleDebug } from '@/lib/debug';
+import { decryptedTextOf } from '@/lib/normalize-transaction';
 import { captureEvent } from '@/lib/posthog';
 import { mergeReEvaluatedTransaction } from '@/lib/transaction-re-evaluation';
 import { type TransactionRowActionHandlers } from '@/lib/transaction-row-actions';
@@ -58,8 +59,7 @@ export function mergeUpdatedTransaction(
  * A row the split endpoints answered with, laid over the row it takes the
  * place of: the account and bank stay, while the category and labels are read
  * from their ids (the response carries neither object, and the replaced
- * row's may not apply). Its text is read as `normalizeTransaction()` reads a
- * page's row.
+ * row's may not apply); its text is read as `normalizeTransaction()` reads it.
  */
 function inPlaceOf(
     replaced: DecryptedTransaction,
@@ -71,10 +71,7 @@ function inPlaceOf(
     return {
         ...kept,
         ...answered,
-        decryptedDescription: answered.description_iv
-            ? ''
-            : answered.description,
-        decryptedNotes: answered.notes_iv ? null : answered.notes || null,
+        ...decryptedTextOf(answered),
         account: replaced.account,
         bank: replaced.bank,
         notes: answered.notes || null,

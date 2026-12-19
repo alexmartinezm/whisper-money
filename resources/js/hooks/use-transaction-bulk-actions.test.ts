@@ -720,4 +720,105 @@ describe('useTransactionBulkActions', () => {
             expect(onTransactionsChanged).not.toHaveBeenCalled();
         });
     });
+
+    describe('note', () => {
+        it('replaces the note of the ticked rows and shows it on them', async () => {
+            sync.updateMany.mockResolvedValue(
+                updateResult([
+                    transaction('a', {
+                        notes: 'Shared dinner',
+                        notes_iv: null,
+                    }),
+                    transaction('b', {
+                        notes: 'Shared dinner',
+                        notes_iv: null,
+                    }),
+                ]),
+            );
+            const { result } = renderBulk(
+                [
+                    transaction('a', {
+                        notes: 'Old note',
+                        notes_iv: null,
+                        decryptedNotes: 'Old note',
+                    }),
+                    transaction('b', {
+                        notes: null,
+                        notes_iv: null,
+                        decryptedNotes: null,
+                    }),
+                    transaction('c', {
+                        notes: 'Keep me',
+                        notes_iv: null,
+                        decryptedNotes: 'Keep me',
+                    }),
+                ],
+                ['a', 'b'],
+            );
+
+            await act(() =>
+                result.current.bulk.barProps.onNotesChange('Shared dinner'),
+            );
+
+            // A legacy note still encrypted on the device loses its IV with it.
+            expect(sync.updateMany).toHaveBeenCalledWith(['a', 'b'], {
+                notes: 'Shared dinner',
+                notes_iv: null,
+            });
+            expect(result.current.rows.map((row) => row.notes)).toEqual([
+                'Shared dinner',
+                'Shared dinner',
+                'Keep me',
+            ]);
+            expect(
+                result.current.rows.map((row) => row.decryptedNotes),
+            ).toEqual(['Shared dinner', 'Shared dinner', 'Keep me']);
+            expect(result.current.rowSelection).toEqual({});
+        });
+
+        it('removes the note of the ticked rows', async () => {
+            sync.updateMany.mockResolvedValue(
+                updateResult([
+                    transaction('a', { notes: null, notes_iv: null }),
+                ]),
+            );
+            const { result } = renderBulk(
+                [
+                    transaction('a', {
+                        notes: 'Old note',
+                        notes_iv: null,
+                        decryptedNotes: 'Old note',
+                    }),
+                ],
+                ['a'],
+            );
+
+            await act(() => result.current.bulk.barProps.onNotesChange(null));
+
+            expect(sync.updateMany).toHaveBeenCalledWith(['a'], {
+                notes: null,
+                notes_iv: null,
+            });
+            expect(result.current.rows[0].notes).toBeNull();
+            expect(result.current.rows[0].decryptedNotes).toBeNull();
+        });
+
+        it('reaches every row matching the filters through the server', async () => {
+            const onServerChanged = vi.fn();
+            const { result } = renderBulk([transaction('a')], ['a'], {
+                matchingFilters: { search: 'x' },
+                onServerChanged,
+            });
+
+            act(() => result.current.bulk.barProps.onSelectAll!());
+            await act(() => result.current.bulk.barProps.onNotesChange('Trip'));
+
+            expect(sync.updateByFilters).toHaveBeenCalledWith(FILTERS, {
+                notes: 'Trip',
+                notes_iv: null,
+            });
+            expect(sync.updateMany).not.toHaveBeenCalled();
+            expect(onServerChanged).toHaveBeenCalled();
+        });
+    });
 });

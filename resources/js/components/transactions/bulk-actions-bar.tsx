@@ -2,6 +2,7 @@ import { Shortcut } from '@/components/shortcuts/shortcut';
 import { ShortcutKbd } from '@/components/shortcuts/shortcut-kbd';
 import { BulkCategorySelect } from '@/components/transactions/bulk-category-select';
 import { BulkLabelSelect } from '@/components/transactions/bulk-label-select';
+import { BulkNoteSelect } from '@/components/transactions/bulk-note-select';
 import { BulkShareSelect } from '@/components/transactions/bulk-share-select';
 import {
     BAR_DESTRUCTIVE_CLASS,
@@ -25,6 +26,7 @@ import {
     LayoutGrid,
     ListChecks,
     type LucideIcon,
+    StickyNote,
     Tag,
     Trash2,
     Users,
@@ -57,6 +59,8 @@ export interface BulkActionsBarProps {
      * Left out for rows that cannot carry a share of their own (a widget's).
      */
     onShareChange?: (percentage: number | null) => void;
+    /** Writes one note on the selected rows, replacing theirs; null removes them. */
+    onNotesChange: (notes: string | null) => void;
     onDelete: () => void;
     onReEvaluateRules: () => void;
     onSelectAll?: () => void;
@@ -289,6 +293,7 @@ function DesktopBulkActionsBar({
     onRemoveAllLabels,
     onLabelCreated,
     onShareChange,
+    onNotesChange,
     onDelete,
     onReEvaluateRules,
     onSelectAll,
@@ -438,6 +443,23 @@ function DesktopBulkActionsBar({
                         }
                     />
                 )}
+
+                <BulkNoteSelect
+                    onNotesChange={onNotesChange}
+                    selectedCount={selectedCount}
+                    isSelectingAll={isSelectingAll}
+                    isUpdating={isUpdating}
+                    trigger={
+                        <BulkActionButton
+                            shortcut="transaction-selection.note"
+                            icon={StickyNote}
+                            label={__('Note')}
+                            compact={isCompact}
+                            disabled={isUpdating}
+                            data-testid="bulk-note-trigger"
+                        />
+                    }
+                />
 
                 <BulkActionButton
                     shortcut="transaction-selection.re-evaluate-rules"

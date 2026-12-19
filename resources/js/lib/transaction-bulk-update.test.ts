@@ -85,4 +85,27 @@ describe('mergeAuthoritativeTransactions', () => {
         expect(merged[0].label_ids).toEqual([]);
         expect(merged[0].labels).toEqual([]);
     });
+
+    it('shows the note a bulk edit wrote, and keeps a note it left as it was read', () => {
+        const previous = [
+            transaction('tx-1', {
+                notes: 'Old note',
+                decryptedNotes: 'Old note',
+            }),
+            transaction('tx-2', {
+                notes: 'ciphertext',
+                notes_iv: 'iv',
+                decryptedNotes: 'Read on the device',
+            }),
+        ];
+        const authoritative = [
+            { ...previous[0], notes: 'Trip' },
+            { ...previous[1], category_id: 'category-1' },
+        ] as unknown as ServerTransaction[];
+
+        const merged = mergeAuthoritativeTransactions(previous, authoritative);
+
+        expect(merged[0].decryptedNotes).toBe('Trip');
+        expect(merged[1].decryptedNotes).toBe('Read on the device');
+    });
 });

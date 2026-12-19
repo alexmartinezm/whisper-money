@@ -65,9 +65,9 @@ function bulkEditOutcome(result: BulkUpdateResult): string {
 
 /**
  * The bulk actions of a transactions table, and the delete confirmation they
- * share with the row menu: change category or labels, re-evaluate rules and
- * delete, on the ticked rows or, where the table pages from the server, on
- * every row matching its filters.
+ * share with the row menu: change the category, labels, share or note,
+ * re-evaluate rules and delete, on the ticked rows or, where the table pages
+ * from the server, on every row matching its filters.
  */
 export function useTransactionBulkActions({
     rows,
@@ -264,7 +264,8 @@ export function useTransactionBulkActions({
             | { category_id: string | null }
             | { label_ids: string[] }
             | { remove_all_labels: true }
-            | { ownership_percentage: number | null },
+            | { ownership_percentage: number | null }
+            | { notes: string | null; notes_iv: null },
         outcome: {
             describe: (result: BulkUpdateResult) => string;
             /** Toast it on every table, not only those announcing outcomes. */
@@ -428,6 +429,18 @@ export function useTransactionBulkActions({
         }
     }
 
+    /** Writes one note on every row, replacing theirs; null removes them. */
+    async function handleBulkNotesChange(notes: string | null) {
+        await applyBulkEdit(
+            { notes, notes_iv: null },
+            { describe: bulkEditOutcome },
+            {
+                log: 'Failed to update the notes of transactions:',
+                toast: __('The note could not be saved.'),
+            },
+        );
+    }
+
     async function handleBulkReEvaluateRules() {
         consoleDebug('=== Re-evaluating rules for bulk transactions ===');
 
@@ -472,6 +485,7 @@ export function useTransactionBulkActions({
             onLabelsChange: handleBulkLabelsChange,
             onRemoveAllLabels: handleRemoveAllLabelsClick,
             onShareChange: canShare ? handleBulkShareChange : undefined,
+            onNotesChange: handleBulkNotesChange,
             onDelete: handleBulkDeleteClick,
             onReEvaluateRules: handleBulkReEvaluateRules,
             isUpdating:
