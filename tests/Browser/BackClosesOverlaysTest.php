@@ -44,6 +44,21 @@ function goBack(mixed $page): mixed
     return $page->wait(1);
 }
 
+function historyEntryIndex(mixed $page): int
+{
+    return (int) $page->script('navigation.currentEntry.index');
+}
+
+/**
+ * A modal closed from the page pops its own entry with a `history.go(-1)` that
+ * lands later on a busy page (see useBackCloses), and a back made before it
+ * lands is taken for that pop: it stays on the page instead of leaving it.
+ */
+function assertBackOnHistoryEntry(mixed $page, int $index): mixed
+{
+    return $page->assertScript('navigation.currentEntry.index', $index);
+}
+
 /**
  * Tags the page's header actions, which every user has, so a back that
  * remounted the page (Inertia restoring it from history) shows as the tag
@@ -214,8 +229,13 @@ it('closes the account edit drawer before leaving the page', function () {
     // On a phone the account's edit dialog is a drawer, and back closes it
     // like any other modal, discarding what was typed as Escape does.
     $account = "/accounts/{$this->checking->id}";
+    // Once the account's list has loaded, as transactionsFromDashboard()
+    // waits: a click on a page still rendering can run out of time after its
+    // pointerdown opened the menu, and the retried click then finds the
+    // trigger behind the open menu.
     $page = visit('/accounts')->resize(390, 844)
         ->navigate($account)
+        ->assertSee('32 transactions total')
         ->click('[aria-label="More options"]')
         ->click('[role="menuitem"]:has-text("Edit…")')
         ->assertVisible('[data-vaul-drawer]');
@@ -233,13 +253,16 @@ it('closes the integration requests onto the dashboard, and back then leaves it'
     // /integration-requests is the dashboard with the drawer open on top.
     // Closing it visits the dashboard in that URL's place, so the next back
     // leaves for the page before instead of opening the drawer again.
-    $page = visit('/accounts')->resize(390, 844)
-        ->navigate('/integration-requests')
+    $page = visit('/accounts')->resize(390, 844);
+    $integrationRequestsEntry = historyEntryIndex($page) + 1;
+
+    $page->navigate('/integration-requests')
         ->assertVisible('[data-vaul-drawer]')
         ->keys('[data-vaul-drawer]', 'Escape')
         ->wait(2)
         ->assertPathIs('/dashboard')
         ->assertMissing('[data-vaul-drawer]');
+    assertBackOnHistoryEntry($page, $integrationRequestsEntry);
 
     goBack($page)
         ->assertPathIs('/accounts')
