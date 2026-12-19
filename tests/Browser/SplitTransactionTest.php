@@ -68,7 +68,6 @@ it('splits a transaction into two parts from the edit dialog', function () {
         ->waitForText('All shared out', 5)
         ->click('[data-testid="submit-split"]')
         ->assertDontSee('All shared out')
-        // The table shows the parts as soon as the dialog closes.
         ->waitForText('$30.00', 5)
         ->assertSee('$20.00')
         ->assertNoJavascriptErrors();

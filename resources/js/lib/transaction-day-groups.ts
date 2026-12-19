@@ -87,11 +87,6 @@ export type AmountInUserCurrency = (
     amount: DatedAmount,
 ) => number | null | undefined;
 
-/**
- * What a row adds to its day: the user's share of it, as the server's
- * `TransactionDayTotals` weighs it. A widget's API rows carry no share, so
- * they add all of it, as they show it.
- */
 function ownedAmount(transaction: Transaction): number {
     return shareOfAmount(
         transaction.amount,

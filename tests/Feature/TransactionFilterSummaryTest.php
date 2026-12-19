@@ -567,10 +567,6 @@ test('the transactions page sends the previous period with a date range', functi
 });
 
 describe('the user share', function () {
-    /**
-     * The analysis drawer's spending total for the same filters, as the
-     * summary card's total reads it (expenses are negative there).
-     */
     function analysisSpendingFor(array $query): int
     {
         return -actingAs(test()->user)

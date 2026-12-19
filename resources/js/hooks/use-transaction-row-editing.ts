@@ -114,7 +114,6 @@ export function replaceWithParts(
     );
 }
 
-/** Puts a merged-back original where the first of its parts was, the others gone. */
 export function replaceWithOriginal(
     rows: DecryptedTransaction[],
     original: Transaction,

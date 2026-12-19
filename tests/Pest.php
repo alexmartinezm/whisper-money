@@ -99,9 +99,6 @@ function shareAccount(User $user, int $percentage, array $attributes = []): Acco
 }
 
 /**
- * A row booked today on $account, with its own share (null inherits the
- * account's).
- *
  * @param  array<string, mixed>  $attributes
  */
 function shareRow(Account $account, ?Category $category, int $amount, int|float|null $share, array $attributes = []): Transaction
@@ -118,10 +115,6 @@ function shareRow(Account $account, ?Category $category, int $amount, int|float|
     ]);
 }
 
-/*
- * The account's share, the row's own share, the row's amount and the user's
- * part of it, as a positive spend.
- */
 dataset('transaction shares', [
     'a share on a fully owned account' => [100, 50, -80000, 40000],
     'a share above its account\'s' => [50, 100, -80000, 80000],

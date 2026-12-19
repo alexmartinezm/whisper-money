@@ -140,10 +140,6 @@ type PopoverOrDrawerProps = PopoverOrDrawerCommonProps &
         | { asDrawer: true; trigger?: undefined }
     );
 
-/**
- * A picker's panel, with the caller deciding which one: a popover, or a bottom
- * drawer for the callers that want one (the phone's bulk-actions bar).
- */
 export function PopoverOrDrawer({
     asDrawer,
     open,

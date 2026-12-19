@@ -1,12 +1,6 @@
 import { type Account } from '@/types/account';
 import { type ServerTransaction } from '@/types/transaction';
 
-/**
- * The user's share of one transaction: an override on the row, or else its
- * account's share. Shares are percentages (0–100, two decimals), as the server
- * stores and validates them.
- */
-
 /** The shares the share dialog offers in one click. */
 export const SHARE_PRESETS = [100, 50, 33, 25] as const;
 
@@ -83,11 +77,6 @@ export interface RowShare {
     amount: number;
 }
 
-/**
- * How a row reads in a list: its full amount, or, when `showShare` is on (off
- * on a widget's rows, which cannot tell their own share) and the row counts
- * only partly or carries a share of its own, the user's part.
- */
 export function rowShare(
     transaction: ServerTransaction,
     showShare: boolean,

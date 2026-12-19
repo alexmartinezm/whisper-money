@@ -15,14 +15,6 @@ use Illuminate\Support\Facades\Http;
 
 use function Pest\Laravel\withHeaders;
 
-/*
- * The spending figures beyond the cashflow and budget ones
- * (TransactionShareFiguresTest): by label, by category, the aggregates behind
- * the API, the MCP tool and custom widgets, the monthly summary and the
- * transactions page's analysis drawer. Each weighs a transaction by its own
- * share before its account's.
- */
-
 beforeEach(function () {
     Http::fake();
 
@@ -33,8 +25,6 @@ beforeEach(function () {
 });
 
 /**
- * One `GET /api/v1` read, with a real token.
- *
  * @param  array<string, mixed>  $query
  * @return array<mixed>
  */
@@ -44,8 +34,6 @@ function shareApiRead(User $user, string $path, array $query): array
 }
 
 /**
- * The same read answered by the custom-widget data gateway, over this month.
- *
  * @param  array<string, mixed>  $params
  * @return array<mixed>
  */
@@ -60,7 +48,6 @@ function shareWidgetRead(User $user, string $endpoint, array $params): array
 }
 
 test('spending by label weighs a transaction by its own share first', function (int $accountShare, int|float|null $share, int $amount, int $expected) {
-    // Each label counts the row's share once, so the total holds it twice.
     $labels = Label::factory()->count(2)->create(['user_id' => $this->user->id]);
     shareRow(shareAccount($this->user, $accountShare), $this->expense, $amount, $share)->labels()->attach($labels);
 
@@ -135,13 +122,10 @@ test('the transactions analysis drawer weighs a transaction by its own share fir
 test('a foreign-currency transaction is converted, then weighed by its own share, the same in SQL and PHP', function () {
     ExchangeRate::factory()->create(['base_currency' => 'eur', 'date' => today()->toDateString(), 'rates' => ['usd' => 1.25]]);
     $dollars = shareAccount($this->user, 50, ['currency_code' => 'USD']);
-    // 33.33 USD is 26.664 EUR, rounded to 26.66 before 35.71 % of it, 9.52
-    // per row. Two identical rows fold into one SQL group counted twice.
+    // Two identical rows fold into one SQL group counted twice.
     shareRow($dollars, $this->expense, -3333, 35.71, ['currency_code' => 'USD']);
     shareRow($dollars, $this->expense, -3333, 35.71, ['currency_code' => 'USD']);
-    // 100 USD is 80 EUR, half of it the account's share.
     shareRow($dollars, $this->expense, -10000, null, ['currency_code' => 'USD']);
-    // 50 USD is 40 EUR, none of it the user's.
     shareRow($dollars, $this->expense, -5000, 0, ['currency_code' => 'USD']);
     $expected = 952 + 952 + 4000;
 

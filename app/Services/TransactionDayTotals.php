@@ -9,13 +9,6 @@ use Illuminate\Support\Facades\DB;
 use stdClass;
 
 /**
- * How many transactions each day holds and what the user's share of them adds
- * up to, for the day headers of the transactions list.
- *
- * Each amount is weighed by the user's share of it, the transaction's own
- * share, else its account's, else all of it ({@see Transaction::OWNED_AMOUNT_SQL}),
- * as cash flow and the analysis drawer read it. The count stays one per row.
- *
  * Counted over every row the list's filters match, not over the page that was
  * served, so a day cut in two by the pagination shows its whole figure from
  * the first page on.

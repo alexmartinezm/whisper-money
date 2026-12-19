@@ -14,12 +14,6 @@ use App\Services\BudgetTransactionService;
 
 use function Pest\Laravel\actingAs;
 
-/**
- * "My share" end to end: one expense set to 25 % from the transactions table
- * moves every figure that counts it, the dashboard's monthly spending, the
- * cashflow expenses and the budget's spent amount, to a quarter of what they
- * read before.
- */
 beforeEach(function (): void {
     config(['subscriptions.enabled' => false]);
 
@@ -104,7 +98,6 @@ it('counts a quarter of an expense everywhere once its share is set to 25 %', fu
         ->assertSee('$490')
         ->assertDontSee('$1,960')
         ->assertNoJavascriptErrors();
-    // The row itself shows the user's share, as the budget's totals count it.
     visit("/budgets/{$budget->id}")
         ->assertSee('Weekly shop')
         ->assertSee('$490')

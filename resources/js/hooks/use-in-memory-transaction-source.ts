@@ -239,10 +239,6 @@ export function useInMemoryTransactionSource({
     /** Keeps the list to one account, the filter for it hidden. */
     accountId?: UUID;
     pageSize?: number;
-    /**
-     * Brings in what a duplicate or an applied rule changed; by default the
-     * page's props are asked for again.
-     */
     reload?: () => void;
 }): TransactionTableSource {
     const [transactions, setTransactions] = useState<DecryptedTransaction[]>(

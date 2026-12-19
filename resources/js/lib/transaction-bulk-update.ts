@@ -4,7 +4,6 @@ import type {
     ServerTransaction,
 } from '@/types/transaction';
 
-/** A note a bulk edit rewrote; a row whose note it left keeps the one on screen. */
 function notesChanged(
     previous: DecryptedTransaction,
     replacement: ServerTransaction,

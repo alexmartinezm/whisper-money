@@ -48,10 +48,6 @@ type BulkNoteSelectProps = BulkNoteSelectCommonProps &
           }
     );
 
-/**
- * Writes one note on every selected row at once. It replaces the note each
- * row had; an empty note removes them.
- */
 export function BulkNoteSelect({
     onNotesChange,
     selectedCount,
@@ -105,7 +101,6 @@ export function BulkNoteSelect({
             className="w-[340px]"
             initialFocus={textareaRef}
         >
-            {/* Remounted on every opening, so the field starts empty. */}
             {open && (
                 <BulkNoteForm
                     // The drawer's header already says what is selected.

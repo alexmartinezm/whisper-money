@@ -16,12 +16,6 @@ use App\Services\Forecast\ForecastUncategorizedShare;
 use App\Services\Forecast\RecurringCharges;
 use App\Services\Forecast\SpikeDetector;
 
-/**
- * The forecast services that weigh rows in PHP read a transaction's own
- * share over its account's: effective share = override ?? account share ??
- * 100. Each case books one 8,000 charge and expects the owner's slice of it.
- * Today is 26 Nov 2026.
- */
 dataset('transaction shares', [
     'override on a 100 % account' => [100, 25, 200000],
     'override on a 50 % account' => [50, 80, 640000],
@@ -77,7 +71,6 @@ it('weighs the uncategorized money by each transaction\'s share', function (int 
 
     $share = app(ForecastUncategorizedShare::class)->for($this->user, $this->spaceId, [$account->id], '2026-11-26');
 
-    // A 0 % row moved nothing of the user's, so nothing is left to warn about.
     expect($share)->toBe($ownerSlice === 0 ? null : [
         'count' => 1,
         'monthlyAmount' => intdiv($ownerSlice, 3),
@@ -112,7 +105,6 @@ it('measures the backtest against the owner\'s share of what really moved', func
     $observations = app(ForecastBacktester::class)->observe($this->user, $this->spaceId, ['2026-10-01' => [1]], '2026-10-31');
     $spend = collect($observations)->first(fn (BacktestObservation $observation): bool => $observation->series === BacktestSeries::EXPENSE_MONTH);
 
-    // Nothing forecast and nothing of the user's spent leaves no observation.
     expect($spend?->actual)->toBe($ownerSlice === 0 ? null : $ownerSlice);
 })->with('transaction shares');
 

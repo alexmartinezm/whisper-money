@@ -63,12 +63,6 @@ function bulkEditOutcome(result: BulkUpdateResult): string {
     return __('Updated :count transactions', { count: result.updated_count });
 }
 
-/**
- * The bulk actions of a transactions table, and the delete confirmation they
- * share with the row menu: change the category, labels, share or note,
- * re-evaluate rules and delete, on the ticked rows or, where the table pages
- * from the server, on every row matching its filters.
- */
 export function useTransactionBulkActions({
     rows,
     setRows,
@@ -429,7 +423,6 @@ export function useTransactionBulkActions({
         }
     }
 
-    /** Writes one note on every row, replacing theirs; null removes them. */
     async function handleBulkNotesChange(notes: string | null) {
         await applyBulkEdit(
             { notes, notes_iv: null },

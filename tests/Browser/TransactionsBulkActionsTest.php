@@ -132,7 +132,6 @@ it('writes one note on the selection, replacing theirs, and removes it again wit
         ->click('[data-testid="bulk-note-form"] button[type="submit"]')
         ->assertSee('Updated 2 transactions');
 
-    // The note replaces the old one on screen, without reloading the list.
     $page->assertSeeIn('tr:has-text("Weekly groceries market")', 'Shared with Ana')
         ->assertDontSee('Old note')
         ->assertSeeIn('tr:has-text("Coffee subscription")', 'Shared with Ana');
@@ -141,7 +140,6 @@ it('writes one note on the selection, replacing theirs, and removes it again wit
         ->and($this->fixture->movementNamed('Coffee subscription')->notes)->toBe('Shared with Ana')
         ->and($this->fixture->movementNamed('Monthly train pass')->notes)->toBeNull();
 
-    // Applied empty, it removes the notes.
     $page->click('tr:has-text("Weekly groceries market") [aria-label="Select row"]')
         ->click('tr:has-text("Coffee subscription") [aria-label="Select row"]')
         ->click('[data-testid="bulk-note-trigger"]')

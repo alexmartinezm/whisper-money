@@ -77,10 +77,6 @@ const PART = {
 // Stable across renders, as a table's are: the hook syncs its labels to them.
 const NO_LABELS: Label[] = [];
 
-/**
- * The dialogs as a table mounts them, over rows it holds and draws: the
- * button stands in for the row menu that opens one.
- */
 function Harness({
     initialRows,
     open,

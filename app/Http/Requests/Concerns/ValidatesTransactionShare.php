@@ -25,9 +25,6 @@ trait ValidatesTransactionShare
         ];
     }
 
-    /**
-     * Whether the request sets the share (null included, which resets it).
-     */
     public function setsTransactionShare(): bool
     {
         return $this->has('ownership_percentage');

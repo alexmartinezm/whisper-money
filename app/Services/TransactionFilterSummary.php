@@ -7,17 +7,8 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * What every transaction a filter set matches adds up to: how many there are,
- * the total and average of the user's share of them in the reader's
- * currency, whether they are all expenses, all income or both, the same
- * filters month by month over the six months the filter ends in and, for a
- * date range, the same figures over the period of the same length just
- * before it.
- *
  * Every figure stands on {@see TransactionDayTotals}, so it agrees with the
- * day headers: `count` is the rows the list shows, `total` what they add up
- * to, `average` the total divided by the rows, and `kind` reads the sign of
- * each row.
+ * day headers.
  *
  * Built from SQL aggregates, so it is cheap enough for every load of the
  * transactions page.
