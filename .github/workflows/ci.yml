@@ -221,6 +221,18 @@ jobs:
           DB_USERNAME: root
           DB_PASSWORD: password
 
+      # Pest saves the page of every failed browser assertion here; an
+      # intermittent failure is otherwise gone by the re-run. The attempt in
+      # the name keeps a re-run from colliding with the first attempt's upload.
+      - name: Upload Failure Screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-screenshots-shard-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
+          path: tests/Browser/Screenshots
+          if-no-files-found: ignore
+          retention-days: 7
+
   update-browser-shards:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
