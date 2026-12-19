@@ -102,12 +102,6 @@ interface TransactionTableProps {
     resolveRow?: (
         transaction: DecryptedTransaction,
     ) => Promise<DecryptedTransaction>;
-    /**
-     * Brings the parts in once a split is made or merged back. The source's
-     * own reload by default: a partial reload of the rows on /transactions,
-     * the page's reload (or a widget's data) elsewhere.
-     */
-    onSplitChanged?: () => void;
     /** Told how many rows are ticked whenever they are (not when a new query drops them). */
     onSelectionChange?: (selectedCount: number) => void;
     /**
@@ -183,7 +177,6 @@ export function TransactionTable({
     showDayTotals = true,
     hideShare = false,
     resolveRow,
-    onSplitChanged,
     onSelectionChange,
     portalBulkActionsBar = false,
     frameless = false,
@@ -371,7 +364,7 @@ export function TransactionTable({
     // bar's own Clear does, "all matching filters" included.
     const handleSplitChanged = () => {
         selectionMode.clear();
-        (onSplitChanged ?? source.reload)();
+        source.refreshRows?.();
     };
 
     const bulkActionsBar = (

@@ -4,7 +4,10 @@ import {
 } from '@/hooks/use-transaction-row-editing';
 import { captureEvent } from '@/lib/posthog';
 import { type Label } from '@/types/label';
-import { type DecryptedTransaction } from '@/types/transaction';
+import {
+    type DecryptedTransaction,
+    type Transaction,
+} from '@/types/transaction';
 import { act, render } from '@testing-library/react';
 import { type ComponentProps, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -38,29 +41,27 @@ vi.mock('@/components/automation-rules/automate-categorization-dialog', () => ({
 const splitDialogs = vi.hoisted(() => ({
     split: null as {
         transaction: DecryptedTransaction | null;
-        onSuccess: () => void;
+        onSuccess: (parts: Transaction[]) => void;
     } | null,
     unsplit: null as {
         transaction: DecryptedTransaction | null;
-        onSuccess: () => void;
+        onSuccess: (original: Transaction) => void;
     } | null,
 }));
 
 vi.mock('./split-transaction-dialog', () => ({
-    SplitTransactionDialog: (props: {
-        transaction: DecryptedTransaction | null;
-        onSuccess: () => void;
-    }) => {
+    SplitTransactionDialog: (
+        props: NonNullable<(typeof splitDialogs)['split']>,
+    ) => {
         splitDialogs.split = props;
 
         return null;
     },
 }));
 vi.mock('./unsplit-transaction-dialog', () => ({
-    UnsplitTransactionDialog: (props: {
-        transaction: DecryptedTransaction | null;
-        onSuccess: () => void;
-    }) => {
+    UnsplitTransactionDialog: (
+        props: NonNullable<(typeof splitDialogs)['unsplit']>,
+    ) => {
         splitDialogs.unsplit = props;
 
         return null;
@@ -93,6 +94,9 @@ function renderDialogs() {
         editTransaction: null,
         duplicateTransaction: { id: 'a' } as DecryptedTransaction,
         setDuplicateTransaction: vi.fn(),
+        splitTransaction: { id: 'a' } as DecryptedTransaction,
+        showSplit: vi.fn(),
+        showMergedBack: vi.fn(),
     } as unknown as TransactionRowEditing;
 
     dialogs.length = 0;
@@ -288,12 +292,16 @@ describe('TransactionRowDialogs', () => {
         expect(onDuplicated).not.toHaveBeenCalled();
     });
 
-    it('brings the parts in once a split is made or merged back', () => {
-        const { onSplitChanged } = renderDialogs();
+    it('swaps the rows in place, then tells the table, once a split is made or merged back', () => {
+        const { editing, onSplitChanged } = renderDialogs();
+        const parts = [{ id: 'part-1' }, { id: 'part-2' }] as Transaction[];
+        const original = { id: 'a' } as Transaction;
 
-        act(() => splitDialogs.split?.onSuccess());
-        act(() => splitDialogs.unsplit?.onSuccess());
+        act(() => splitDialogs.split?.onSuccess(parts));
+        act(() => splitDialogs.unsplit?.onSuccess(original));
 
+        expect(editing.showSplit).toHaveBeenCalledWith('a', parts);
+        expect(editing.showMergedBack).toHaveBeenCalledWith(original);
         expect(onSplitChanged).toHaveBeenCalledTimes(2);
     });
 });

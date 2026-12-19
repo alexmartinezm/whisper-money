@@ -2,6 +2,7 @@
 
 use App\Models\Account;
 use App\Models\Category;
+use App\Models\SavingsGoal;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\TransactionSplitter;
@@ -67,6 +68,9 @@ it('splits a transaction into two parts from the edit dialog', function () {
         ->waitForText('All shared out', 5)
         ->click('[data-testid="submit-split"]')
         ->assertDontSee('All shared out')
+        // The table shows the parts as soon as the dialog closes.
+        ->waitForText('$30.00', 5)
+        ->assertSee('$20.00')
         ->assertNoJavascriptErrors();
 
     expect(Transaction::query()->where('split_parent_id', $original->id)->pluck('amount')->sort()->values()->all())
@@ -89,6 +93,8 @@ it('splits from the row menu, the entry point people actually use', function () 
         ->waitForText('All shared out', 5)
         ->click('[data-testid="submit-split"]')
         ->assertDontSee('All shared out')
+        ->waitForText('$25.00', 5)
+        ->assertSee('$15.00')
         ->assertNoJavascriptErrors();
 
     expect(Transaction::query()->where('split_parent_id', $original->id)->pluck('amount')->sort()->values()->all())
@@ -118,4 +124,36 @@ it('marks the parts of a split and merges them back from the row menu', function
 
     expect(Transaction::query()->where('split_parent_id', $original->id)->count())->toBe(0)
         ->and(Transaction::query()->find($original->id))->not->toBeNull();
+});
+
+it('shows the parts on a savings goal page, and the original again once merged back', function () {
+    [$user, $original] = userWithBankTransaction('TRAVEL AGENCY', -4000);
+    $goal = SavingsGoal::factory()->create(['user_id' => $user->id, 'name' => 'Trip']);
+    $original->labels()->attach($goal->label_id);
+
+    actingAs($user);
+
+    // Its rows are held in the page, so they come in again with its props.
+    visit("/savings-goals/{$goal->id}")
+        ->resize(1440, 900)
+        ->waitForText('TRAVEL AGENCY', 10)
+        ->click('tr:has-text("TRAVEL AGENCY") button:has-text("Open menu")')
+        ->click('[role="menuitem"]:has-text("Split")')
+        ->waitForText('Split transaction', 5)
+        ->fill('#split-amount-0', '25')
+        ->fill('#split-amount-1', '15')
+        ->waitForText('All shared out', 5)
+        ->click('[data-testid="submit-split"]')
+        ->waitForText('$25.00', 5)
+        ->assertSee('$15.00')
+        ->click('tr:has-text("TRAVEL AGENCY") button:has-text("Open menu") >> nth=0')
+        ->click('[role="menuitem"]:has-text("Merge the split back")')
+        ->waitForText('Merge the 2 splits back?', 5)
+        ->click('[data-testid="confirm-unsplit"]')
+        ->waitForText('The split was merged back.', 5)
+        ->assertDontSee('$25.00')
+        ->assertDontSee('$15.00')
+        ->assertNoJavascriptErrors();
+
+    expect(Transaction::query()->find($original->id))->not->toBeNull();
 });

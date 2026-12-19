@@ -129,7 +129,6 @@ export default function WidgetTransactionTable({
             showDayTotals={showDayTotals}
             hideShare
             resolveRow={loadTransaction}
-            onSplitChanged={onChanged}
             framedOnPhone
             frameless
             portalBulkActionsBar

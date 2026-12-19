@@ -97,11 +97,18 @@ vi.mock('@/components/transactions/transaction-row-dialogs', () => ({
     TransactionRowDialogs: (props: {
         onSplitChanged: () => void;
         onRuleApplied: () => void;
+        onDuplicated: () => void;
         editing: { canStartSplits: boolean; canShare: boolean };
     }) => {
         rowDialogs.latest = props;
 
-        return <button onClick={props.onRuleApplied}>rule applied</button>;
+        return (
+            <>
+                <button onClick={props.onRuleApplied}>rule applied</button>
+                <button onClick={props.onDuplicated}>duplicated</button>
+                <button onClick={props.onSplitChanged}>split changed</button>
+            </>
+        );
     },
 }));
 vi.mock('@/components/transactions/transaction-delete-dialogs', () => ({
@@ -226,20 +233,16 @@ describe('TransactionTable', () => {
         expect(screen.getByTestId('filters-trailing').textContent).toBe('');
     });
 
-    it("brings a split's parts in with the source's own reload, and offers splitting while the feature is on", () => {
-        const tableSource = source();
-        renderTable(tableSource);
+    it('offers splitting while the feature is on', () => {
+        renderTable(source());
 
-        act(() => rowDialogs.latest?.onSplitChanged());
-
-        expect(tableSource.reload).toHaveBeenCalledOnce();
         expect(rowDialogs.latest?.editing.canStartSplits).toBe(true);
     });
 
     // Merging two ticked parts takes both rows away: the bar must not go on
     // counting ids that no longer exist.
     it('drops the ticked rows when a split or a merge replaces them', () => {
-        const tableSource = source();
+        const tableSource = source({ refreshRows: vi.fn() });
         renderTable(tableSource);
 
         fireEvent.click(screen.getByText('tick a'));
@@ -249,28 +252,7 @@ describe('TransactionTable', () => {
         act(() => rowDialogs.latest?.onSplitChanged());
 
         expect(screen.getByTestId('bulk-bar').textContent).toBe('0 selected');
-        expect(tableSource.reload).toHaveBeenCalledOnce();
-    });
-
-    it('lets the page say how a split brings its parts in', () => {
-        const onSplitChanged = vi.fn();
-        const tableSource = source();
-
-        render(
-            <TransactionTable
-                source={tableSource}
-                categories={[]}
-                accounts={[]}
-                banks={[]}
-                labels={[]}
-                automationRules={[]}
-                onSplitChanged={onSplitChanged}
-            />,
-        );
-
-        act(() => rowDialogs.latest?.onSplitChanged());
-
-        expect(onSplitChanged).toHaveBeenCalledOnce();
+        expect(tableSource.refreshRows).toHaveBeenCalledOnce();
         expect(tableSource.reload).not.toHaveBeenCalled();
     });
 
@@ -418,6 +400,39 @@ describe('TransactionTable', () => {
 
         expect(refreshRows).toHaveBeenCalledOnce();
         expect(reload).not.toHaveBeenCalled();
+    });
+
+    it('fetches the source rows again once a row is duplicated, never the whole page', () => {
+        const reload = vi.fn();
+        const pageReload = vi.fn();
+        vi.stubGlobal('location', { ...window.location, reload: pageReload });
+        renderTable(source({ reload }));
+
+        fireEvent.click(screen.getByText('duplicated'));
+
+        expect(reload).toHaveBeenCalledOnce();
+        expect(pageReload).not.toHaveBeenCalled();
+    });
+
+    it('asks the server for the rows again after a split only when the source pages from it', () => {
+        const refreshRows = vi.fn();
+        const reload = vi.fn();
+        const pageReload = vi.fn();
+        vi.stubGlobal('location', { ...window.location, reload: pageReload });
+        const { unmount } = renderTable(source({ refreshRows, reload }));
+
+        fireEvent.click(screen.getByText('split changed'));
+
+        expect(refreshRows).toHaveBeenCalledOnce();
+        unmount();
+
+        // Rows held in memory were already swapped in place; a budget's
+        // would only come back once a queued job has linked the parts.
+        renderTable(source({ reload }));
+        fireEvent.click(screen.getByText('split changed'));
+
+        expect(reload).not.toHaveBeenCalled();
+        expect(pageReload).not.toHaveBeenCalled();
     });
 
     it('reloads the rows a source holds in memory once a rule is applied', () => {

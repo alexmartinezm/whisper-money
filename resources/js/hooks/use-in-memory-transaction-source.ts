@@ -1,6 +1,5 @@
 import { useInMemoryDaySummaries } from '@/hooks/use-day-summaries';
 import { withoutDatelessCashflowBlock } from '@/lib/cashflow-block';
-import { reloadPage } from '@/lib/leave-page';
 import {
     createTransactionCategoryFilter,
     createTransactionCategoryTypeFilter,
@@ -15,6 +14,7 @@ import {
 import { type TransactionTableSource } from '@/types/transaction-table-source';
 import { type UUID } from '@/types/uuid';
 import { __ } from '@/utils/i18n';
+import { router } from '@inertiajs/react';
 import { isWithinInterval, parseISO } from 'date-fns';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -212,6 +212,15 @@ export function compareNewestFirst(
 }
 
 /**
+ * Asks the server for the page's props again, the rows among them, keeping
+ * the page's state and scroll. Not a full page load: see "A dialog's action
+ * never reloads the page" in `.ai/rules/transactions-table.md`.
+ */
+function reloadPageProps(): void {
+    router.reload();
+}
+
+/**
  * A transactions table over rows the page already holds: it filters them in
  * the browser, orders them newest first, draws them a page at a time, and
  * counts each day over every row the filters keep.
@@ -221,7 +230,7 @@ export function useInMemoryTransactionSource({
     categories,
     accountId,
     pageSize = 25,
-    reload = reloadPage,
+    reload = reloadPageProps,
 }: {
     /** The rows, as the page received them; undefined while they load. */
     transactions?: Transaction[];
@@ -230,7 +239,10 @@ export function useInMemoryTransactionSource({
     /** Keeps the list to one account, the filter for it hidden. */
     accountId?: UUID;
     pageSize?: number;
-    /** Brings in what a duplicate or an applied rule changed; the page reloads by default. */
+    /**
+     * Brings in what a duplicate or an applied rule changed; by default the
+     * page's props are asked for again.
+     */
     reload?: () => void;
 }): TransactionTableSource {
     const [transactions, setTransactions] = useState<DecryptedTransaction[]>(
