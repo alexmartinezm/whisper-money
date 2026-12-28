@@ -12,6 +12,7 @@ use App\Exceptions\Banking\TransientBankingProviderException;
 use App\Exceptions\Banking\WrongTransactionsPeriodException;
 use App\Services\Banking\Concerns\TranslatesTransportFailures;
 use Firebase\JWT\JWT;
+use GuzzleHttp\Psr7\Response as PsrResponse;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\RequestException;
@@ -20,6 +21,8 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Psr\Http\Message\ResponseInterface;
+use SensitiveParameter;
 
 class EnableBankingProvider implements BankingProviderInterface
 {
@@ -232,13 +235,9 @@ class EnableBankingProvider implements BankingProviderInterface
         return $response->json();
     }
 
-    public function getSession(string $sessionId): array
+    public function getSession(#[SensitiveParameter] string $sessionId): array
     {
-        $response = $this->client()->get("/sessions/{$sessionId}");
-
-        $response->throw();
-
-        return $response->json();
+        return $this->requestSession('GET', $sessionId)->json();
     }
 
     public function getAccount(string $accountId): array
@@ -250,11 +249,72 @@ class EnableBankingProvider implements BankingProviderInterface
         return $response->json();
     }
 
-    public function revokeSession(string $sessionId): void
+    public function revokeSession(#[SensitiveParameter] string $sessionId): void
     {
-        $response = $this->client()->delete("/sessions/{$sessionId}");
+        $this->requestSession('DELETE', $sessionId);
+    }
 
-        $response->throw();
+    /**
+     * The session id is a credential, and Sentry sends previous exceptions and
+     * frame arguments, the expanded URL among them.
+     */
+    private function requestSession(string $method, #[SensitiveParameter] string $sessionId): Response
+    {
+        try {
+            return $this->client()
+                ->withResponseMiddleware(fn (ResponseInterface $response): ResponseInterface => $response->getStatusCode() < 400
+                    ? $response
+                    : $this->redactedResponse($response, $sessionId))
+                ->withUrlParameters(['session' => $sessionId])
+                ->send($method, '/sessions/{session}')
+                ->throw();
+        } catch (ConnectionException $e) {
+            throw new ConnectionException($this->withoutSessionId($e->getMessage(), $sessionId));
+        } catch (RequestException $e) {
+            throw new RequestException($this->withoutTransferStats($e->response));
+        } catch (EnableBankingAppAuthenticationException $e) {
+            /** @var RequestException $refusal */
+            $refusal = $e->getPrevious();
+
+            throw new EnableBankingAppAuthenticationException(
+                $e->statusCode,
+                $e->operation,
+                '/sessions/{id}',
+                new RequestException($this->withoutTransferStats($refusal->response)),
+            );
+        }
+    }
+
+    private function redactedResponse(ResponseInterface $response, #[SensitiveParameter] string $sessionId): ResponseInterface
+    {
+        $headers = [];
+
+        foreach ($response->getHeaders() as $name => $values) {
+            if ($this->withoutSessionId((string) $name, $sessionId) !== (string) $name) {
+                continue;
+            }
+
+            $headers[$name] = array_map(
+                fn (string $value): string => $this->withoutSessionId($value, $sessionId),
+                $values,
+            );
+        }
+
+        return new PsrResponse(
+            $response->getStatusCode(),
+            $headers,
+            $this->withoutSessionId((string) $response->getBody(), $sessionId),
+        );
+    }
+
+    private function withoutTransferStats(Response $response): Response
+    {
+        return new Response($response->toPsrResponse());
+    }
+
+    private function withoutSessionId(string $text, #[SensitiveParameter] string $sessionId): string
+    {
+        return str_ireplace([$sessionId, rawurlencode($sessionId)], '{id}', $text);
     }
 
     /**

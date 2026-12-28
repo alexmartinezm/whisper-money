@@ -19,7 +19,6 @@ class DisconnectBankingConnection
             } catch (\Throwable $e) {
                 Log::warning('Failed to revoke EnableBanking session', [
                     'connection_id' => $connection->id,
-                    'session_id' => $connection->session_id,
                     'error' => $e->getMessage(),
                 ]);
             }
