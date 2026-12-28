@@ -1,6 +1,6 @@
 services:
   app:
-    image: ${WHISPER_IMAGE:-ghcr.io/whisper-money/whisper-money:latest}
+    image: ${WHISPER_IMAGE:-ghcr.io/alexmartinezm/whisper-money:latest}
     ports:
       - "${APP_PORT:-8080}:80"
     env_file:
@@ -8,7 +8,7 @@ services:
     environment:
       - DB_HOST=mysql
       - DB_PORT=3306
-      - TELEMETRY_ENABLED=${TELEMETRY_ENABLED:-true}
+      - TELEMETRY_ENABLED=${TELEMETRY_ENABLED:-false}
     volumes:
       - whisper-storage:/app/storage
     depends_on:

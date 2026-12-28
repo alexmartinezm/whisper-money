@@ -5,6 +5,7 @@ on:
     branches:
       - develop
       - main
+      - feat/rust
   # Any base branch, so stacked PRs (each based on the previous PR's branch)
   # get the same checks as a PR to main.
   pull_request:
