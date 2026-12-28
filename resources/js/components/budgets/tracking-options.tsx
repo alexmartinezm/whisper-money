@@ -48,7 +48,6 @@ export function labelTrackingOptions(labels: Label[]): MultiSelectOption[] {
             value: label.id,
             label: label.name,
             icon: <LabelIcon label={label} className="h-3 w-3 opacity-80" />,
-            // Only a budget already tracking an archived label gets it here.
             badgeClassName: cn(
                 colorClasses.bg,
                 colorClasses.text,

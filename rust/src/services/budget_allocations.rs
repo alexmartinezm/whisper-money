@@ -1,6 +1,3 @@
-//! What a budget's periods may spend: the regular amount, which every open period follows, and the
-//! one-off amount a single period holds instead, remembering the regular one it goes back to.
-
 use laravel::db;
 use laravel::model::update;
 use laravel::prelude::*;
@@ -13,19 +10,14 @@ use crate::models::concerns::{Archivable, SoftDeletes};
 use crate::models::{Budget, BudgetPeriod};
 use crate::services::{budget_notifications, budget_periods};
 
-/// How far ahead of the owner's today a one-off amount may land.
 const ONE_OFF_HORIZON_MONTHS: i64 = 12;
 
-/// The period a one-off amount went to and the one after it, which keeps the regular one.
 #[derive(Clone, Debug)]
 pub struct PeriodAllocation {
     pub period: BudgetPeriod,
     pub following: BudgetPeriod,
 }
 
-/// Moves the regular amount of the period in progress and every later one. A period holding a
-/// one-off amount keeps it: only what it goes back to moves. Call it in a transaction.
-///
 /// # Errors
 ///
 /// Fails when the periods can't be read or written.
@@ -54,10 +46,6 @@ pub async fn change_regular(budget: &mut Budget, amount: i64) -> laravel::Result
     Ok(())
 }
 
-/// Gives the period covering `day`, the one in progress or a later one, its own amount, or with
-/// `None` puts it back on the regular one. Every other period keeps its amount. The periods up to
-/// that day are opened one by one, so none is missing between them.
-///
 /// # Errors
 ///
 /// Fails with a validation error on `date` when that period has closed or is too far ahead, on
@@ -99,8 +87,6 @@ pub async fn allocate_period(budget: &mut Budget, day: Date, amount: Option<i64>
     .await
 }
 
-/// Plans the period right after the one in progress, the only one `period_id` may name.
-///
 /// # Errors
 ///
 /// Aborts with a `404` for any other period, and fails as [`allocate_period`].
@@ -118,8 +104,6 @@ pub async fn plan_next_period(budget: &mut Budget, period_id: Uuid, amount: i64)
     .await
 }
 
-/// Writes one period's own amount, or puts it back on the regular one. An amount equal to the
-/// regular one is no exception, so it leaves no mark.
 async fn write_one_off(
     budget: &mut Budget,
     mut period: BudgetPeriod,
@@ -143,9 +127,6 @@ async fn owner_today(budget: &mut Budget) -> laravel::Result<Date> {
     Ok(budget.owner_today())
 }
 
-/// Takes the budget's row, so two edits of its amounts or its tracking queue up, and refuses one
-/// archived meanwhile.
-///
 /// # Errors
 ///
 /// Fails with a validation error on `budget` when it is archived, and when it can't be read.

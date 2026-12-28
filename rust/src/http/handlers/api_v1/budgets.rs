@@ -149,7 +149,6 @@ fn validate_new(
     validator.finish()
 }
 
-/// `category_ids` and `label_ids`: the caller's own, given the ones found among theirs.
 fn tracking_rules(validator: &mut Validator<'_>, categories: &[String], labels: &[String]) {
     // The request's own messages for `exists`.
     let category_is_owned = found_among(categories, || {
@@ -181,9 +180,6 @@ fn tracking_rules(validator: &mut Validator<'_>, categories: &[String], labels: 
         );
 }
 
-/// Changes the name, the limit, the expense type or what the budget tracks. A new limit applies to
-/// the period in progress and every later one, but a period with a one-off amount keeps it. What
-/// the periods are built on can't change, nor can an archived budget.
 pub async fn update(
     Authenticated(user): Authenticated<User>,
     Params(id): Params<String>,
@@ -229,8 +225,6 @@ pub async fn update(
     answer(&user, &fresh(budget.id).await?).await
 }
 
-/// Gives the one period containing `date` its own amount, or with `reset` puts it back on the
-/// regular one; every other period keeps its amount.
 pub async fn update_period(
     Authenticated(user): Authenticated<User>,
     Params(id): Params<String>,
@@ -257,8 +251,6 @@ pub async fn update_period(
     } })))
 }
 
-/// The rules of a one-off amount but the choice between the two, which is
-/// [`amount_or_reset_refusal`]'s.
 pub(crate) fn period_rules(validator: &mut Validator<'_>) {
     validator
         .field("date", &[Rule::Required, Rule::Check(&date_format)])
@@ -266,7 +258,6 @@ pub(crate) fn period_rules(validator: &mut Validator<'_>) {
         .field("reset", &[Rule::Nullable, Rule::Boolean]);
 }
 
-/// An amount and a reset exclude each other, and one of them is needed.
 pub(crate) fn amount_or_reset_refusal(input: &ApiInput) -> Option<(String, String)> {
     let resets = input.get("reset").is_some_and(boolean_input);
     let names_amount = input.get("allocated_amount").is_some_and(|amount| !is_empty(amount));
@@ -279,11 +270,6 @@ pub(crate) fn amount_or_reset_refusal(input: &ApiInput) -> Option<(String, Strin
     })
 }
 
-/// Writes the one-off amount, or the reset, a valid input describes.
-///
-/// # Errors
-///
-/// As [`budget_allocations::allocate_period`].
 pub(crate) async fn allocate_period(budget: &mut Budget, input: &ApiInput) -> laravel::Result<PeriodAllocation> {
     let day = input.text("date").and_then(|date| date.parse().ok()).or_abort(422)?;
     let amount = input
@@ -344,7 +330,7 @@ async fn answer(user: &User, budget: &Budget) -> laravel::Result<Json<Value>> {
     Ok(Json(json!({ "data": shown.into_iter().next() })))
 }
 
-/// `allocated_amount`'s rules, after `required`, `sometimes` or `nullable`.
+/// `allocated_amount`'s rules, after `required` or `sometimes`.
 fn allocated_amount_rules(presence: Rule<'static>) -> [Rule<'static>; 4] {
     [presence, Rule::Integer, Rule::Min(0), Rule::Max(MAX_ALLOCATED_AMOUNT)]
 }
@@ -551,11 +537,6 @@ pub(crate) async fn current_periods(user: &User, budget_ids: &[Uuid]) -> laravel
     Ok(current)
 }
 
-/// One period as the API shows it, its spending read.
-///
-/// # Errors
-///
-/// Fails when the spending can't be read.
 pub(crate) async fn period_with_spending(period: &BudgetPeriod) -> laravel::Result<Value> {
     Ok(period_resource(period, period.spent_amount().await?))
 }

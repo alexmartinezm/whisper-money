@@ -1,6 +1,3 @@
-//! What each period of a budget may spend: the regular amount, a one-off amount for a single
-//! period, and planning the next one on the budgets pages.
-
 use app::enums::{BudgetPeriodType, RolloverType};
 use app::models::{Budget, BudgetPeriod, BudgetTransaction, Transaction, User};
 use app::services::budget_allocations::{allocate_period, plan_next_period};
@@ -34,7 +31,6 @@ async fn monthly(user: &User) -> laravel::Result<Budget> {
     .await
 }
 
-/// The month of `start`, a first of the month.
 async fn month(budget: &Budget, start: &str, allocated_amount: i64) -> laravel::Result<BudgetPeriod> {
     create!(BudgetPeriod::factory() {
         budget_id: budget.id,
@@ -61,7 +57,6 @@ async fn regular(budget: &mut Budget, amount: i64) -> laravel::Result<()> {
     budgets::update(budget, BudgetChanges::default(), Some(amount)).await
 }
 
-/// Each period's first day, amount and what it goes back to, `None` without a one-off amount.
 async fn amounts(budget: &Budget) -> laravel::Result<Vec<(String, i64, Option<i64>)>> {
     Ok(budget
         .periods()
@@ -85,7 +80,6 @@ fn row(start: &str, allocated: i64, regular: Option<i64>) -> (String, i64, Optio
 
 #[laravel::test]
 async fn a_one_off_january_keeps_its_amount_while_the_regular_one_moves(app: Application) -> laravel::Result<()> {
-    // Set ahead of January, and with January already under way.
     for today in ["2026-12-20", "2027-01-15"] {
         on(&app, today);
         let mut budget = monthly(&planner().await?).await?;
@@ -154,7 +148,6 @@ async fn an_amount_equal_to_the_regular_one_is_no_exception(app: Application) ->
             .is_one_off()
     );
 
-    // Moved off and back onto the regular amount.
     allocate_period(&mut budget, day("2026-09-01"), Some(70_000)).await?;
     assert!(
         !allocate_period(&mut budget, day("2026-09-01"), Some(40_000))
@@ -163,7 +156,6 @@ async fn an_amount_equal_to_the_regular_one_is_no_exception(app: Application) ->
             .is_one_off()
     );
 
-    // The regular amount catches up with the one-off one.
     allocate_period(&mut budget, day("2026-10-01"), Some(70_000)).await?;
     regular(&mut budget, 70_000).await?;
     assert_eq!(amounts(&budget).await?[2], row("2026-10-01", 70_000, None));
@@ -176,7 +168,6 @@ async fn a_one_off_amount_far_ahead_opens_every_period_on_the_way(app: Applicati
     on(&app, "2026-08-15");
     let mut budget = monthly(&planner().await?).await?;
     month(&budget, "2026-08-01", 40_000).await?;
-    // A gap up to a later period is filled too.
     month(&budget, "2026-11-01", 40_000).await?;
 
     allocate_period(&mut budget, day("2026-12-10"), Some(70_000)).await?;
@@ -225,7 +216,6 @@ async fn closed_periods_far_ones_and_archived_budgets_take_no_one_off_amount(app
     month(&budget, "2026-07-01", 40_000).await?;
     month(&budget, "2026-08-01", 40_000).await?;
 
-    // The last day of July, and one day past the twelve months.
     for refused in ["2026-07-31", "2027-08-16"] {
         assert!(allocate_period(&mut budget, day(refused), Some(70_000)).await.is_err());
         assert_eq!(budget.periods().count().await?, 2, "{refused}");
@@ -236,7 +226,6 @@ async fn closed_periods_far_ones_and_archived_budgets_take_no_one_off_amount(app
             .is_ok()
     );
 
-    // Archived by another request after this one read it.
     let mut stale = budget.clone();
     update!(budget {
         archived_at: Some(laravel::now().timestamp())
@@ -426,7 +415,6 @@ async fn the_pages_show_and_plan_only_the_next_period(app: Application) -> larav
 async fn the_summary_adds_up_the_running_budgets_with_the_catch_all_apart(app: Application) -> laravel::Result<()> {
     on(&app, "2026-08-20");
     let user = planner().await?;
-    // 89.99 % is on track, 90 % close, and what was carried over neither helps nor counts.
     for (allocated, spent, carried_over_amount) in [(10_000, 8_999, 0), (10_000, 9_000, 0), (10_000, 13_500, 5_000)] {
         let mut period = month(&monthly(&user).await?, "2026-08-01", allocated).await?;
         update!(period {

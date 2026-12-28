@@ -76,7 +76,6 @@ export interface BudgetPeriod {
     start_date: string;
     end_date: string;
     allocated_amount: number;
-    /** What the period goes back to when it holds an amount of its own. */
     regular_allocated_amount?: number;
     carried_over_amount: number;
     processing_historical: boolean;

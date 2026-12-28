@@ -14,7 +14,7 @@ use crate::models::{Budget, BudgetPeriod};
 use crate::support::dates::add_months_overflowing;
 
 /// Opens the period of `budget` covering `start_date`, or the one after its latest period when
-/// it's left out, with `allocated_amount` (by default the latest period's regular one, or 0). Idempotent on
+/// it's left out, with `allocated_amount` (by default the latest period's, or 0). Idempotent on
 /// `(budget_id, start_date)`: the period already starting that day comes back untouched.
 ///
 /// # Errors
@@ -99,9 +99,6 @@ pub async fn close_period(budget: &mut Budget, period: &BudgetPeriod) -> laravel
     Ok(())
 }
 
-/// The period starting the day after `period` ends, opened with its regular limit when there is
-/// none, even when a later one exists: no gap is left behind.
-///
 /// # Errors
 ///
 /// As [`generate_period`].

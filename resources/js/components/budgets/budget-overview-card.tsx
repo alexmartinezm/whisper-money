@@ -30,10 +30,6 @@ function progressIndicatorClass(status: BudgetStatus): string {
     return 'bg-success';
 }
 
-/**
- * A one-line remaining figure for budgets on a longer period than the
- * monthly hero, which stays out of the hero's totals.
- */
 function LongPeriodRemainingLine({
     summary,
     currencyCode,

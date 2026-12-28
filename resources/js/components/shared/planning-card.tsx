@@ -20,7 +20,6 @@ interface Props {
     badge?: ReactNode;
     /** Rendered under the title, already laid out as an icon + text row. */
     description?: ReactNode;
-    /** Rendered under the description. */
     subtitle?: ReactNode;
     /** Rendered footer-left, opposite "View Details". */
     footerStart?: ReactNode;

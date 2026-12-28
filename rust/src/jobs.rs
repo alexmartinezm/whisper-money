@@ -2,6 +2,7 @@
 
 pub mod ai;
 pub mod banking;
+pub mod budgets;
 pub mod drip;
 pub mod newsletters;
 pub mod updates;
@@ -32,7 +33,7 @@ use crate::services::forecast::recurring;
 use crate::services::historical_balances::{self, BalanceLine};
 use crate::services::imports::{self, undoer};
 use crate::services::transaction_filters::{Checker, Source, re_evaluation_filters};
-use crate::services::{error_tracking, forecast};
+use crate::services::{budget_tracking, error_tracking, forecast};
 use crate::support::date_parsing::Moment;
 
 /// The part of a loan's balance history older than the last twelve months, which the request
@@ -384,24 +385,15 @@ pub struct AssignHistoricalTransactionsToBudget {
     pub period: BudgetPeriod,
 }
 
-// Two edits of what a budget tracks queue two runs over one period. Side by side, the one that read
-// the older tracking could write last and stay.
-#[job(queue = "budgets", retry_for = 15.minutes(), max_errors = 3, backoff = 10.seconds())]
+#[job(queue = "budgets", tries = 3, backoff = 10.seconds())]
 impl AssignHistoricalTransactionsToBudget {
-    fn middleware(&self) -> impl IntoMiddleware {
-        WithoutOverlapping::new::<Self>(self.period.id)
-            .release_after(Duration::from_secs(10))
-            .expire_after(Duration::from_secs(600))
-    }
-
     async fn handle(self) -> laravel::Result<()> {
         // Re-read: the period may have moved since the dispatch.
         let period = BudgetPeriod::query()
             .filter(BudgetPeriod::id.eq(self.period.id))
             .first_or_fail()
             .await?;
-        let count = BudgetTransactions::default().recount_period(&period).await?;
-        clear_processing_flag(self.period.id).await?;
+        let count = budget_tracking::recount(&period).await?;
         tracing::info!(
             budget_id = %self.budget.id,
             budget_period_id = %self.period.id,

@@ -32,6 +32,7 @@ use crate::jobs::banking::{
     RecalculateHistoricalBalancesJob, SendDailyBankTransactionsSyncedEmailJob, SyncAllBankingConnectionsJob,
     SyncBankingConnectionJob, SyncBinanceHistoricalBalancesJob,
 };
+use crate::jobs::budgets::RecountBudget;
 use crate::jobs::drip::{
     SendAchievementsEmailJob, SendAiConsentFollowUpEmailJob, SendAnnualRenewalEmailJob, SendBankReconnectEmailJob,
     SendConnectionExpiringEmailJob, SendFeedbackEmailJob, SendImportHelpEmailJob, SendInactiveBankedEmailJob,
@@ -178,6 +179,7 @@ fn jobs(fake: &QueueFake) -> Vec<Value> {
         jobs_of::<ReEvaluateTransactionRulesJob>(fake),
         jobs_of::<AssignHistoricalTransactionsToBudget>(fake),
         jobs_of::<RebuildCatchAllBudgetPeriods>(fake),
+        jobs_of::<RecountBudget>(fake),
         jobs_of::<MatchTransactionsToForecast>(fake),
         listener_job_of::<MatchTransactionToForecast>(fake, "App\\Listeners\\MatchTransactionToForecast"),
         jobs_of::<SendMonthlySummaryEmailJob>(fake),

@@ -16,6 +16,10 @@ mod budget_notifications;
 mod budget_pages;
 #[path = "../budget_periods.rs"]
 mod budget_periods;
+#[path = "../budget_races.rs"]
+mod budget_races;
+#[path = "../budget_recount_queue.rs"]
+mod budget_recount_queue;
 #[path = "../budget_service.rs"]
 mod budget_service;
 #[path = "../budget_tracking.rs"]

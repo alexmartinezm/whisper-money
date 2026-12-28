@@ -45,6 +45,16 @@ import {
     labelTrackingOptions,
 } from './tracking-options';
 
+function idsOf(tracked: { id: string }[] | undefined): string[] {
+    return tracked?.map(({ id }) => id) ?? [];
+}
+
+function sameIds(left: string[], right: string[]): boolean {
+    return (
+        left.length === right.length && left.every((id) => right.includes(id))
+    );
+}
+
 interface Props {
     budget: Budget;
     currentPeriod: Pick<
@@ -83,10 +93,10 @@ export function EditBudgetDialog({
         budget.rollover_type as RolloverType,
     );
     const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>(
-        budget.categories?.map((category) => category.id) ?? [],
+        idsOf(budget.categories),
     );
     const [selectedLabelIds, setSelectedLabelIds] = useState<string[]>(
-        budget.labels?.map((label) => label.id) ?? [],
+        idsOf(budget.labels),
     );
     const [expenseType, setExpenseType] = useState<BudgetExpenseType>(
         budget.expense_type,
@@ -101,10 +111,8 @@ export function EditBudgetDialog({
             setPeriodStartDay(budget.period_start_day || 1);
             setAllocatedAmount(regularAmount);
             setRolloverType(budget.rollover_type as RolloverType);
-            setSelectedCategoryIds(
-                budget.categories?.map((category) => category.id) ?? [],
-            );
-            setSelectedLabelIds(budget.labels?.map((label) => label.id) ?? []);
+            setSelectedCategoryIds(idsOf(budget.categories));
+            setSelectedLabelIds(idsOf(budget.labels));
             setExpenseType(budget.expense_type);
             setErrors({});
         }
@@ -112,7 +120,7 @@ export function EditBudgetDialog({
 
     // An archived label can't be newly tracked, but one the budget already
     // tracks may stay (the server keeps it) and is removed like any other.
-    const trackedLabelIds = new Set(budget.labels?.map((label) => label.id));
+    const trackedLabelIds = new Set(idsOf(budget.labels));
     const trackableLabels = labels.filter(
         (label) => !isArchivedLabel(label) || trackedLabelIds.has(label.id),
     );
@@ -144,15 +152,22 @@ export function EditBudgetDialog({
                 period_start_day: periodTypeHasStartDay(periodType)
                     ? periodStartDay
                     : 1,
-                // A past period may show an older amount: untouched, it is not
-                // sent, or it would become the one of every open period.
+                // Only what the user changed: the page may show the amount of a
+                // past period, or what the budget tracked before another tab's edit.
                 ...(allocatedAmount !== regularAmount && {
                     allocated_amount: allocatedAmount,
                 }),
                 rollover_type: rolloverType,
                 ...(!budget.is_catch_all && {
-                    category_ids: selectedCategoryIds,
-                    label_ids: selectedLabelIds,
+                    ...(!sameIds(
+                        selectedCategoryIds,
+                        idsOf(budget.categories),
+                    ) && {
+                        category_ids: selectedCategoryIds,
+                    }),
+                    ...(!sameIds(selectedLabelIds, idsOf(budget.labels)) && {
+                        label_ids: selectedLabelIds,
+                    }),
                     expense_type: expenseType,
                 }),
             },

@@ -64,9 +64,8 @@ async fn create_budget(call: ToolCall) -> laravel::Result<Value> {
     Ok(json!({ "budget": shown_budget(&call.user, budget.id).await? }))
 }
 
-/// The categories to track. A co-member's row is refused though `list_categories` may show the space
-/// it is in.
 async fn own_categories(call: &ToolCall) -> laravel::Result<Vec<Uuid>> {
+    // A co-member's row is refused though `list_categories` may show the space it is in.
     let (category_ids, sent) = tracked_ids(call, "category_ids")?;
     let own = Category::user_id.eq(call.user.id) & Category::id.is_in(category_ids.clone()) & Category::not_deleted();
     if Category::query().filter(own).count().await? != sent {
@@ -79,7 +78,6 @@ async fn own_categories(call: &ToolCall) -> laravel::Result<Vec<Uuid>> {
     Ok(category_ids)
 }
 
-/// The labels to track, as [`own_categories`].
 async fn own_labels(call: &ToolCall) -> laravel::Result<Vec<Uuid>> {
     let (label_ids, sent) = tracked_ids(call, "label_ids")?;
     let own = Label::user_id.eq(call.user.id) & Label::id.is_in(label_ids.clone()) & Label::not_deleted();
@@ -105,7 +103,7 @@ fn tracked_ids(call: &ToolCall, field: &str) -> laravel::Result<(Vec<Uuid>, u64)
 
 pub static UPDATE_BUDGET: Tool = Tool {
     name: "update_budget",
-    description: "Rename a budget, change its limit or change the categories and labels it tracks; only the fields you pass are changed. A tracking change keeps closed periods as they were and recalculates the period in progress in the background. A new limit keeps the one-off amount of a period that has one: to change a single period, use update_budget_period. Its period length, start day and rollover are fixed — delete and recreate it to change those.",
+    description: "Rename a budget or change its limit or the categories and labels it tracks. Closed periods keep their figures and one-off periods their limit. Period length, start day and rollover are fixed.",
     arguments: || {
         json!({
             "budget_id": { "type": "string", "description": "Id of the budget to edit. Call list_budgets to see valid ids." },
@@ -171,7 +169,7 @@ fn sends(call: &ToolCall, field: &str) -> bool {
 
 pub static UPDATE_BUDGET_PERIOD: Tool = Tool {
     name: "update_budget_period",
-    description: "Set the limit of a single budget period, the one in progress or a future one up to 12 months ahead, and leave every other period as it is. Use it for a one-off month such as an extraordinary expense; use update_budget to change the regular limit, which keeps one-off amounts. Pass reset: true instead of an amount to put the period back on the regular limit.",
+    description: "Set the limit of a single budget period, for a one-off month, leaving the others alone, or put it back on the regular one with reset. To change the regular limit, use update_budget.",
     arguments: || {
         json!({
             "budget_id": { "type": "string", "description": "Id of the budget to edit. Call list_budgets to see valid ids." },

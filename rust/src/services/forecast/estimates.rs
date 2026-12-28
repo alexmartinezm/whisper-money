@@ -5,7 +5,7 @@
 //! transaction but transfers between the user's accounts, one-offs and what paid a line the
 //! forecast still projects; only the months since the account's first transaction count. A spend
 //! parent with a budget that fits it takes the budget instead, less the concrete lines of that
-//! parent in the month (a month with a one-off amount takes that one); the budget covers the accounts in the user's currency, each taking the
+//! parent in the month; the budget covers the accounts in the user's currency, each taking the
 //! share of it it spent. A parent under 30 a month in the account's currency joins "Other income"
 //! or "Other spending" (no category). An adjustment the user made replaces the figure for the
 //! months it covers, the latest one winning. In the start month the estimate is what is left after
@@ -258,7 +258,7 @@ pub async fn estimate(
     Ok(estimates)
 }
 
-/// A budget that fits one parent category: its limit and each eligible account's share.
+/// A budget that fits one parent category: its monthly limit and each eligible account's share.
 struct ParentBudget {
     parent: Uuid,
     limit: BudgetLimit,

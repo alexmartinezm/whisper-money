@@ -42,7 +42,7 @@ struct Fetched {
     only_not_found: bool,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct CurrencyApi {
     /// Keyed by `{currency}:{date}`.
     rates: HashMap<String, Rates>,

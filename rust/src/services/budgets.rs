@@ -10,6 +10,7 @@ use laravel::time::civil::Date;
 use laravel::validation::invalid;
 
 use crate::enums::{BudgetExpenseType, BudgetPeriodType, RolloverType};
+use crate::jobs::budgets::RecountBudget;
 use crate::jobs::{AssignHistoricalTransactionsToBudget, RebuildCatchAllBudgetPeriods};
 use crate::models::{Budget, BudgetPeriod, Label, User, UserSetting};
 use crate::services::budget_transactions::BudgetTransactions;
@@ -109,14 +110,11 @@ pub async fn create(
 }
 
 /// Edits a budget. A new allocated amount applies to the period in progress and every later one:
-/// editing the limit changes what is left to spend now. A period with a one-off amount keeps it.
-/// Other categories or labels recount the period in progress in the background and leave the
-/// closed ones as they were.
+/// editing the limit changes what is left to spend now.
 ///
 /// # Errors
 ///
-/// Fails with a validation error on `budget` when it is archived, as [`budget_tracking::replace`]
-/// does, and when the database can't be read or written.
+/// Fails when the database can't be read or written.
 pub async fn update(budget: &mut Budget, changes: BudgetChanges, allocated_amount: Option<i64>) -> laravel::Result<()> {
     let retracked = db::transaction(async |_| {
         budget_allocations::lock_running(budget).await?;
@@ -173,8 +171,14 @@ pub async fn update(budget: &mut Budget, changes: BudgetChanges, allocated_amoun
     })
     .await?;
 
-    if retracked {
-        budget_tracking::recalculate(budget).await?;
+    if let Some(retracked) = retracked
+        && let Err(error) = (RecountBudget { budget_id: budget.id }).dispatch().await
+    {
+        if let Err(undoing) = retracked.undo(budget).await {
+            laravel::report(undoing);
+        }
+
+        return Err(error);
     }
 
     Ok(())

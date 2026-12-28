@@ -141,6 +141,31 @@ describe('EditBudgetDialog', () => {
         );
     });
 
+    it('leaves out the lists the user did not touch', () => {
+        renderDialog();
+
+        fireEvent.change(screen.getByLabelText('Budget Name'), {
+            target: { value: 'Renamed' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+        const renamed = vi.mocked(router.patch).mock.lastCall?.[1];
+        expect(renamed).toHaveProperty('name', 'Renamed');
+        expect(renamed).not.toHaveProperty('category_ids');
+        expect(renamed).not.toHaveProperty('label_ids');
+    });
+
+    it('sends only the list the user changed', () => {
+        renderDialog();
+
+        fireEvent.click(screen.getByLabelText('labels'));
+        fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+        const labelled = vi.mocked(router.patch).mock.lastCall?.[1];
+        expect(labelled).toHaveProperty('label_ids', ['label-1']);
+        expect(labelled).not.toHaveProperty('category_ids');
+    });
+
     it('edits the regular amount on a period that holds one of its own', () => {
         renderDialog(makeBudget(), 5000);
 

@@ -1,6 +1,3 @@
-//! The forecast stands on a budget's regular amount, and on a one-off amount only in the month
-//! that period is about.
-
 use std::collections::HashMap;
 
 use app::enums::{AccountType, CategoryType};
@@ -122,7 +119,6 @@ async fn a_one_off_month_adds_to_the_regular_amount_of_the_other_budgets(_app: A
     Ok(())
 }
 
-/// A budget from the 16th: both periods have their middle day in March, and the later one counts.
 #[laravel::test]
 async fn a_month_stands_on_the_later_of_the_periods_about_it(_app: Application) -> laravel::Result<()> {
     for (later, regular, expected) in [

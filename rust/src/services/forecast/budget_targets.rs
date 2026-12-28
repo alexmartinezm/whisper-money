@@ -1,5 +1,3 @@
-//! The limits the estimates stand on, read from the budgets.
-
 use std::collections::{HashMap, HashSet};
 
 use laravel::prelude::*;
@@ -11,11 +9,9 @@ use crate::enums::BudgetPeriodType;
 use crate::models::concerns::{Archivable, BelongsToSpace, SoftDeletes};
 use crate::models::{Budget, BudgetPeriod};
 
-/// A parent category's monthly limit, and that of the months a period holds a one-off amount in.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BudgetLimit {
     pub regular: i64,
-    /// By `Y-m` month.
     pub one_off: HashMap<String, i64>,
 }
 
@@ -26,10 +22,6 @@ impl BudgetLimit {
     }
 }
 
-/// The limit of each parent category a budget fits: a live monthly budget that is not a catch-all,
-/// tracks no label and only categories under one parent. Several fitting the same parent add up;
-/// amounts are the latest period's regular limit, but in the months of a one-off amount.
-///
 /// # Errors
 ///
 /// Fails when the budgets can't be read.
@@ -86,8 +78,6 @@ fn added_up(limits: &[BudgetLimit]) -> BudgetLimit {
     }
 }
 
-/// The one-off amount of each month a budget has one for, given its periods latest first. A month
-/// stands on one period only: when two are about it, the later one counts, one-off or not.
 fn one_off_months(periods: &[&BudgetPeriod]) -> HashMap<String, i64> {
     let mut taken = HashSet::new();
     let mut amounts = HashMap::new();
@@ -101,7 +91,6 @@ fn one_off_months(periods: &[&BudgetPeriod]) -> HashMap<String, i64> {
     amounts
 }
 
-/// The `Y-m` month a period is about: the one its middle day falls in.
 fn month_of(period: &BudgetPeriod) -> String {
     let days = (period.end_date - period.start_date).get_days();
 

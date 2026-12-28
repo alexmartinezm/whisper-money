@@ -250,7 +250,6 @@ describe('BudgetOverviewCard', () => {
             screen.getByTestId('budget-overview-quarterly').textContent,
         ).toBe('Quarterly remaining amount:65000');
         expect(screen.getByText('Yearly budget exceeded by')).not.toBeNull();
-        // The monthly hero keeps reading the monthly group only.
         expect(screen.getByText('Consumed in monthly budgets')).not.toBeNull();
         expect(screen.getByText('amount:100000')).not.toBeNull();
 

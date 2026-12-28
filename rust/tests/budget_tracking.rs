@@ -1,11 +1,9 @@
-//! Pointing an existing budget at other categories or labels: what is recounted and what stays.
-
 use app::enums::CategoryType;
+use app::jobs::budgets::RecountBudget;
 use app::jobs::{AssignHistoricalTransactionsToBudget, RebuildCatchAllBudgetPeriods};
 use app::models::{Account, Budget, BudgetPeriod, BudgetTransaction, Category, Label, Transaction, User};
 use app::services::budget_transactions::BudgetTransactions;
 use app::services::budgets::{self, BudgetChanges};
-use laravel::cache;
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::str::Uuid;
@@ -24,7 +22,6 @@ struct World {
     august: BudgetPeriod,
 }
 
-/// 15 August 2026, with a monthly budget over `food` whose July is closed.
 async fn world(app: &Application) -> laravel::Result<World> {
     app.travel_to("2026-08-15T12:00:00Z".parse::<Timestamp>()?);
     let user = create!(User::factory() {
@@ -67,7 +64,6 @@ async fn month(budget: &Budget, start_date: Date) -> laravel::Result<BudgetPerio
 }
 
 impl World {
-    /// An expense, counted by the budgets as it is recorded.
     async fn spend(&self, category: &Category, day: Date, amount: i64) -> laravel::Result<Transaction> {
         let transaction = create!(Transaction::factory() {
             user_id: self.user.id,
@@ -83,6 +79,12 @@ impl World {
             .await?;
 
         Ok(transaction)
+    }
+
+    fn recount(&self) -> RecountBudget {
+        RecountBudget {
+            budget_id: self.budget.id,
+        }
     }
 
     async fn track(&mut self, category_ids: &[Uuid]) -> laravel::Result<()> {
@@ -140,18 +142,25 @@ async fn new_tracking_recounts_the_open_periods_and_keeps_the_closed_ones(app: A
 }
 
 #[laravel::test]
-async fn new_tracking_queues_the_open_periods_and_the_catch_all(app: Application) -> laravel::Result<()> {
+async fn new_tracking_flags_the_open_periods_until_the_recount_ends(app: Application) -> laravel::Result<()> {
     let mut world = world(&app).await?;
+    let travel = world.travel.id;
+    {
+        let queue = laravel::queue::fake();
+        world.track(&[travel]).await?;
+
+        assert!(processing(&world.august).await?);
+        assert!(!processing(&world.july).await?);
+        queue.assert_pushed_times::<RecountBudget>(1);
+    }
+    // August ends before a worker gets to it.
+    app.travel_to("2026-09-01T12:00:00Z".parse::<Timestamp>()?);
     let queue = laravel::queue::fake();
 
-    let travel = world.travel.id;
-    world.track(&[travel]).await?;
+    app.job(world.recount()).await.assert_succeeded();
 
-    assert!(processing(&world.august).await?);
-    assert!(!processing(&world.july).await?);
-    let august = world.august.id;
-    queue.assert_pushed_where::<AssignHistoricalTransactionsToBudget>(|job| job.period.id == august);
-    queue.assert_pushed_where::<RebuildCatchAllBudgetPeriods>(|job| job.from == "2026-08-15" && job.to == "2026-08-31");
+    assert!(!processing(&world.august).await?);
+    queue.assert_pushed_where::<RebuildCatchAllBudgetPeriods>(|job| job.from == "2026-08-31" && job.to == "2026-08-31");
 
     Ok(())
 }
@@ -197,64 +206,48 @@ async fn the_running_catch_all_swaps_what_the_budget_takes_and_leaves(app: Appli
     Ok(())
 }
 
-/// Whichever of the two runs ends last, it counts what the budget tracks by then, though its
-/// payload was queued before the second edit.
 #[laravel::test]
-async fn two_edits_in_a_row_end_on_the_second_one(app: Application) -> laravel::Result<()> {
+async fn one_run_counts_the_last_of_two_edits(app: Application) -> laravel::Result<()> {
     let mut world = world(&app).await?;
     world.spend(&world.food, date(2026, 8, 10), 400).await?;
     let travel = world.spend(&world.travel, date(2026, 8, 11), 600).await?;
     let third = category(&world.user).await?;
     world.spend(&third, date(2026, 8, 12), 800).await?;
-    let first_payload = {
+    {
         let queue = laravel::queue::fake();
         world.track(&[third.id]).await?;
-        let payload = AssignHistoricalTransactionsToBudget {
-            budget: world.budget.clone(),
-            period: world.august.clone(),
-        };
         let travel = world.travel.id;
         world.track(&[travel]).await?;
-        queue.assert_pushed_times::<AssignHistoricalTransactionsToBudget>(2);
+        queue.assert_pushed_times::<RecountBudget>(2);
+    }
 
-        payload
-    };
+    for _ in 0..2 {
+        app.job(world.recount()).await.assert_succeeded();
 
-    let second = AssignHistoricalTransactionsToBudget {
-        budget: world.budget.clone(),
-        period: world.august.clone(),
-    };
-    app.job(second).await.assert_succeeded();
-    app.job(first_payload).await.assert_succeeded();
-
-    assert_eq!(held(&world.august).await?, [(travel.id, 600)]);
-    assert!(!processing(&world.august).await?);
+        assert_eq!(held(&world.august).await?, [(travel.id, 600)]);
+        assert!(!processing(&world.august).await?);
+    }
 
     Ok(())
 }
 
-/// Side by side, a run that read the older tracking could write its rows after the newer run
-/// cleaned up, and they would stay.
 #[laravel::test]
-async fn a_recount_waits_for_the_one_already_on_its_period(app: Application) -> laravel::Result<()> {
-    let world = world(&app).await?;
-    let job = || AssignHistoricalTransactionsToBudget {
+async fn a_backfill_leaves_no_row_of_what_the_budget_stopped_tracking(app: Application) -> laravel::Result<()> {
+    let mut world = world(&app).await?;
+    world.spend(&world.food, date(2026, 8, 10), 400).await?;
+    let backfill = AssignHistoricalTransactionsToBudget {
         budget: world.budget.clone(),
         period: world.august.clone(),
     };
-    let running = cache::lock(
-        &format!(
-            "laravel-queue-overlap:App\\Jobs\\AssignHistoricalTransactionsToBudget:{}",
-            world.august.id
-        ),
-        600.seconds(),
-    )?;
-    assert!(running.acquire().await?);
+    {
+        let _queue = laravel::queue::fake();
+        let travel = world.travel.id;
+        world.track(&[travel]).await?;
+    }
 
-    app.job(job()).await.assert_released_after(10.seconds());
+    app.job(backfill).await.assert_succeeded();
 
-    running.release().await?;
-    app.job(job()).await.assert_succeeded();
+    assert_eq!(held(&world.august).await?, []);
 
     Ok(())
 }
@@ -271,12 +264,7 @@ async fn a_recount_after_the_archive_day_does_not_count_past_it(app: Application
         budgets::archive(&mut world.budget).await?;
     }
 
-    app.job(AssignHistoricalTransactionsToBudget {
-        budget: world.budget.clone(),
-        period: world.august.clone(),
-    })
-    .await
-    .assert_succeeded();
+    app.job(world.recount()).await.assert_succeeded();
 
     assert_eq!(held(&world.august).await?, [(before.id, 600)]);
 

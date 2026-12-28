@@ -1,7 +1,3 @@
-//! Where budgets stand against their limits: one period's status, and the totals of the budgets
-//! page over every budget's period in progress. What was carried over counts in neither, as on the
-//! cards and in the limit emails.
-
 use std::collections::HashMap;
 
 use laravel::str::Uuid;
@@ -11,7 +7,6 @@ use crate::enums::BudgetPeriodType;
 use crate::models::Budget;
 use crate::models::concerns::Archivable;
 
-/// The share of the limit, as a percentage, that counts as close to it: the limit email's.
 const CLOSE_TO_LIMIT_PERCENTAGE: i128 = 90;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -40,7 +35,6 @@ impl LimitStatus {
     }
 }
 
-/// A budget's period in progress, as the totals read it.
 #[derive(Clone, Copy, Debug)]
 pub struct Standing {
     pub allocated: i64,
@@ -98,12 +92,10 @@ pub struct Group {
 pub struct Summary {
     #[serde(flatten)]
     pub totals: Totals,
-    /// The same by cadence, in the order of [`BudgetPeriodType::ALL`].
     pub groups: Vec<Group>,
     pub catch_all: Option<Totals>,
 }
 
-/// The totals over the running budgets with a period in progress, given by budget id.
 #[must_use]
 pub fn of(budgets: &[Budget], standings: &HashMap<Uuid, Standing>) -> Summary {
     let standing_of = |wanted: &dyn Fn(&Budget) -> bool| -> Vec<Standing> {
@@ -132,7 +124,6 @@ pub fn of(budgets: &[Budget], standings: &HashMap<Uuid, Standing>) -> Summary {
     }
 }
 
-/// How much of the limit is spent, to one decimal; 0 without a limit.
 #[allow(clippy::cast_precision_loss, reason = "minor-unit amounts, far below 2^52")]
 fn percentage(spent: i64, allocated: i64) -> f64 {
     if allocated <= 0 {

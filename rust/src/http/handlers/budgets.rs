@@ -110,7 +110,7 @@ pub async fn from_settings() -> Redirect {
 }
 
 /// The Planning list: every budget (archived ones too) with the period covering today and its
-/// rows, their totals, the period each budget can plan next, and the savings goals of both kinds.
+/// rows, and the savings goals of both kinds.
 pub async fn index(Authenticated(mut user): Authenticated<User>) -> laravel::Result<Page> {
     user.load(User::setting).await?;
     let mut budgets = Budget::query()
@@ -232,8 +232,7 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
 }
 
 /// A budget's page: the period asked for or the one covering today, with its rows, the periods
-/// either side of it, and the lists the transaction rows need. The period right after the one in
-/// progress is shown to be planned.
+/// either side of it, and the lists the transaction rows need.
 pub async fn show(
     Authenticated(user): Authenticated<User>,
     mut budget: Budget,
@@ -303,8 +302,7 @@ pub async fn show(
     ))
 }
 
-/// A new limit applies to the period in progress and every later one. Other categories or labels
-/// recount the period in progress in the background.
+/// A new limit applies to the period in progress and every later one.
 pub async fn update(
     Authenticated(user): Authenticated<User>,
     mut budget: Budget,
@@ -336,7 +334,6 @@ pub async fn update(
     Ok(to_show(budget.id))
 }
 
-/// Plans the amount of the period right after the one in progress, and of no other.
 pub async fn update_period(
     Authenticated(user): Authenticated<User>,
     Params((budget_id, period_id)): Params<(Uuid, Uuid)>,
@@ -367,7 +364,6 @@ pub async fn archive(Authenticated(user): Authenticated<User>, mut budget: Budge
     Ok(to_show(budget.id))
 }
 
-/// The period a running budget can plan: the one starting the day after the one in progress ends.
 async fn next_planning_period(
     budget: &Budget,
     current: Option<&BudgetPeriod>,
@@ -383,9 +379,8 @@ async fn next_planning_period(
         .await
 }
 
-/// The period the page shows: the one asked for (of this budget, already started or the one to
-/// plan), or the one covering today. An archived budget falls back to its last period rather than minting one, and a
-/// running one without a current period gets it, anchored on today.
+/// An archived budget falls back to its last period rather than minting one, and a running one
+/// without a current period gets it, anchored on today.
 async fn period_to_view(
     budget: &mut Budget,
     asked: Option<&str>,
@@ -422,14 +417,13 @@ async fn period_to_view(
     budget_periods::generate_period(budget, None, Some(today), false).await
 }
 
-/// Each budget's periods covering the user's today, latest start first, by budget id.
 struct CurrentPeriods {
     rows: HashMap<Uuid, Vec<Value>>,
-    /// Of the first of them, the one in progress.
     standings: HashMap<Uuid, Standing>,
     last_days: HashMap<Uuid, Date>,
 }
 
+/// Each budget's periods covering the user's today, latest start first, with their rows.
 async fn current_periods(budgets: &[Budget], user: &User) -> laravel::Result<CurrentPeriods> {
     let periods = BudgetPeriod::query()
         .filter(
@@ -476,8 +470,6 @@ async fn current_periods(budgets: &[Budget], user: &User) -> laravel::Result<Cur
     })
 }
 
-/// The period each running budget can plan, the one starting the day after `last_days`, by budget
-/// id.
 async fn next_planning_periods(
     budgets: &[Budget],
     last_days: &HashMap<Uuid, Date>,
@@ -605,7 +597,6 @@ async fn owned(
     Ok(valid)
 }
 
-/// [`owned`] for a list an edit may leave out, which keeps what the budget tracks.
 async fn owned_when_sent(
     errors: &mut InvalidInput,
     user: &User,

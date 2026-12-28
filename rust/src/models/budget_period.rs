@@ -62,8 +62,6 @@ impl BudgetPeriod {
         Ok(self.allocated_amount - self.spent_amount().await?)
     }
 
-    /// The limit the period goes back to without its one-off amount, and what the next period starts
-    /// from: `regular_allocated_amount` is only set while a one-off amount replaces it.
     #[must_use]
     pub fn regular_allocation(&self) -> i64 {
         self.regular_allocated_amount.unwrap_or(self.allocated_amount)

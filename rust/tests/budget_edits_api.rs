@@ -1,6 +1,3 @@
-//! Changing what a budget tracks and one period's amount, through `/api/v1/budgets` and the MCP
-//! tools.
-
 use app::models::{Budget, BudgetPeriod, BudgetTransaction, Category, Label, PersonalAccessToken, Transaction, User};
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -10,7 +7,6 @@ use serde_json::{Value, json};
 
 use crate::mcp::{call_with, text};
 
-/// 15 October 2026, with a monthly budget of 500.00 that has 320.50 spent.
 async fn groceries(app: &Application) -> laravel::Result<(User, Budget)> {
     app.travel_to("2026-10-15T12:00:00Z".parse::<Timestamp>()?);
     let user = User::factory().create().await?;
@@ -311,7 +307,6 @@ async fn the_mcp_replaces_what_a_budget_tracks(app: Application) -> laravel::Res
     assert_eq!(answered["budget"]["categories"][0]["id"], json!(category.id));
     assert_eq!(answered["budget"]["labels"][0]["id"], json!(label.id));
 
-    // What is left out stays.
     let answered = answer(&update(json!({ "budget_id": budget.id, "category_ids": [] })).await?);
     assert_eq!(answered["budget"]["categories"], json!([]));
     assert_eq!(answered["budget"]["labels"][0]["id"], json!(label.id));
