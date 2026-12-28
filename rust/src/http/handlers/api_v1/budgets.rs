@@ -24,7 +24,7 @@ use crate::services::budgets::{self, BudgetChanges, NewBudget};
 
 pub(crate) const PERIOD_TYPES: [&str; 5] = ["monthly", "weekly", "biweekly", "yearly", "quarterly"];
 pub(crate) const ROLLOVER_TYPES: [&str; 2] = ["carry_over", "reset"];
-const EXPENSE_TYPES: [&str; 2] = ["fixed", "variable"];
+pub(crate) const EXPENSE_TYPES: [&str; 2] = ["fixed", "variable"];
 
 /// What a budget is built on: its periods are calculated over its history, so these stay as
 /// created.

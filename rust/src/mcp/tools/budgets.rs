@@ -5,16 +5,17 @@ use serde_json::{Value, json};
 
 use super::planning::shown_budget;
 use crate::http::handlers::api_v1::budgets::{
-    PERIOD_TYPES, ROLLOVER_TYPES, allocate_period, amount_or_reset_refusal, create_rules, new_budget, period_rules,
-    period_with_spending, tracking_refusal, update_rules,
+    EXPENSE_TYPES, PERIOD_TYPES, ROLLOVER_TYPES, allocate_period, amount_or_reset_refusal, create_rules, new_budget,
+    period_rules, period_with_spending, tracking_refusal, update_rules,
 };
+use crate::http::handlers::api_v1::enum_from;
 use crate::http::handlers::api_v1::input::{Rule, Validator, cast_to_string, int_value};
 use crate::http::handlers::boolean_input;
 use crate::mcp::tool::{DESTRUCTIVE, Tool, ToolCall, WRITE, refused};
 use crate::models::concerns::{Archivable, SoftDeletes};
 use crate::models::{Budget, Category, Label};
 use crate::rules::laravel_uuid;
-use crate::services::budgets::{self, BudgetChanges};
+use crate::services::budgets::{self, BudgetChanges, NewBudget};
 
 pub static CREATE_BUDGET: Tool = Tool {
     name: "create_budget",
@@ -29,6 +30,7 @@ pub static CREATE_BUDGET: Tool = Tool {
             "category_ids": { "type": "array", "items": { "type": "string" }, "description": "Categories to track. Tracking a parent also tracks its children. Call list_categories to see valid ids." },
             "label_ids": { "type": "array", "items": { "type": "string" }, "description": "Labels to track. Call list_labels to see valid ids; archived labels are refused." },
             "is_catch_all": { "type": "boolean", "description": "Track every expense category no other budget tracks. Needs no categories or labels, and only one catch-all budget is allowed." },
+            "expense_type": { "type": "string", "enum": EXPENSE_TYPES, "description": "\"fixed\" repeats at the same amount every period (rent, subscriptions), \"variable\" can be adjusted (groceries, restaurants). Defaults to variable, and a catch-all budget always is. Only the cashflow expense split reads it." },
         })
     },
     required: &["name", "allocated_amount", "period_type", "rollover_type"],
@@ -42,6 +44,7 @@ async fn create_budget(call: ToolCall) -> laravel::Result<Value> {
     create_rules(&mut validator, &call.arguments);
     validator
         .field("is_catch_all", &[Rule::Sometimes, Rule::Boolean])
+        .field("expense_type", &[Rule::Sometimes, Rule::OneOf(&EXPENSE_TYPES)])
         .finish()?;
 
     let category_ids = own_categories(&call).await?;
@@ -54,7 +57,14 @@ async fn create_budget(call: ToolCall) -> laravel::Result<Value> {
 
     let budget = budgets::create(
         &call.user,
-        new_budget(&call.arguments, is_catch_all)?,
+        NewBudget {
+            expense_type: call
+                .arguments
+                .text("expense_type")
+                .and_then(enum_from)
+                .unwrap_or_default(),
+            ..new_budget(&call.arguments, is_catch_all)?
+        },
         call.arguments.get("allocated_amount").map_or(0, int_value),
         &category_ids,
         &label_ids,
@@ -103,7 +113,7 @@ fn tracked_ids(call: &ToolCall, field: &str) -> laravel::Result<(Vec<Uuid>, u64)
 
 pub static UPDATE_BUDGET: Tool = Tool {
     name: "update_budget",
-    description: "Rename a budget or change its limit or the categories and labels it tracks. Closed periods keep their figures and one-off periods their limit. Period length, start day and rollover are fixed.",
+    description: "Rename a budget or change its limit, expense type, categories or labels. Closed periods keep their figures and one-off periods their limit. Period length, start day and rollover are fixed.",
     arguments: || {
         json!({
             "budget_id": { "type": "string", "description": "Id of the budget to edit. Call list_budgets to see valid ids." },
@@ -111,6 +121,7 @@ pub static UPDATE_BUDGET: Tool = Tool {
             "allocated_amount": { "type": "integer", "description": "New limit per period, in the user currency's minor units. Applies to the period in progress and every future one." },
             "category_ids": { "type": "array", "items": { "type": "string" }, "description": "Replacement set of tracked categories: the ones left out stop being tracked. Call list_categories to see valid ids." },
             "label_ids": { "type": "array", "items": { "type": "string" }, "description": "Replacement set of tracked labels. A label the budget already tracks can stay once archived; adding another archived label is refused. Call list_labels to see valid ids." },
+            "expense_type": { "type": "string", "enum": EXPENSE_TYPES, "description": "\"fixed\" repeats at the same amount every period (rent, subscriptions), \"variable\" can be adjusted (groceries, restaurants). A catch-all budget stays variable, whatever is sent. Only the cashflow expense split reads it." },
         })
     },
     required: &["budget_id"],
@@ -121,6 +132,7 @@ pub static UPDATE_BUDGET: Tool = Tool {
 async fn update_budget(call: ToolCall) -> laravel::Result<Value> {
     let mut validator = Validator::new(&call.arguments);
     update_rules(&mut validator);
+    validator.field("expense_type", &[Rule::Sometimes, Rule::OneOf(&EXPENSE_TYPES)]);
     validator.finish()?;
 
     let mut budget = budget(&call).await?;
@@ -139,6 +151,7 @@ async fn update_budget(call: ToolCall) -> laravel::Result<Value> {
         &mut budget,
         BudgetChanges {
             name: call.arguments.text("name").map(str::to_owned),
+            expense_type: call.arguments.text("expense_type").and_then(enum_from),
             category_ids,
             label_ids,
             ..BudgetChanges::default()
