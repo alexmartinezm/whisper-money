@@ -3,6 +3,7 @@ import {
     reorder,
 } from '@/actions/App/Http/Controllers/BudgetController';
 import { BudgetListCard } from '@/components/budgets/budget-list-card';
+import { BudgetOverviewCard } from '@/components/budgets/budget-overview-card';
 import { CreateBudgetDialog } from '@/components/budgets/create-budget-dialog';
 import { PageHeader } from '@/components/page-header';
 import { CreateSavingsGoalDialog } from '@/components/savings-goals/create-savings-goal-dialog';
@@ -33,7 +34,7 @@ import {
     PlanningItem,
 } from '@/lib/planning-items';
 import { BreadcrumbItem } from '@/types';
-import { Budget } from '@/types/budget';
+import { Budget, BudgetSummary } from '@/types/budget';
 import { MonthlyVerdicts, SavingsGoal } from '@/types/savings-goal';
 import { __ } from '@/utils/i18n';
 import { Head, router, usePage } from '@inertiajs/react';
@@ -57,6 +58,7 @@ export function budgetTypeFilterFromUrl(url: string): BudgetTypeFilter {
 
 interface Props {
     budgets: Budget[];
+    budgetSummary: BudgetSummary;
     savingsGoals?: SavingsGoal[];
     /** Monthly goals, archived ones included; they live outside the reorderable list. */
     monthlySavingsGoals?: SavingsGoal[];
@@ -69,6 +71,7 @@ interface Props {
 
 export default function BudgetsIndex({
     budgets,
+    budgetSummary,
     savingsGoals = [],
     monthlySavingsGoals = [],
     monthlySavingsLastMonth = null,
@@ -173,6 +176,8 @@ export default function BudgetsIndex({
         [liveItems],
     );
 
+    const hasActiveBudgets = budgets.some((budget) => !budget.archived_at);
+
     return (
         <AppSidebarLayout breadcrumbs={breadcrumbs}>
             <Head title={__('Budgets')} />
@@ -244,6 +249,13 @@ export default function BudgetsIndex({
                         </Button>
                     )}
                 </div>
+
+                {hasActiveBudgets && filter !== 'goals' && (
+                    <BudgetOverviewCard
+                        budgetSummary={budgetSummary}
+                        currencyCode={currencyCode}
+                    />
+                )}
 
                 {filter !== 'budgets' && activeMonthlyGoals.length > 0 && (
                     <MonthlySavingsSection

@@ -263,6 +263,46 @@ impl BudgetTransactions {
         Ok(created)
     }
 
+    /// Makes the period hold exactly what its budget takes in now, after what it tracks changed:
+    /// drops the rows it no longer covers, then backfills. Returns how many snapshots were newly
+    /// created.
+    ///
+    /// # Errors
+    ///
+    /// As [`assign_historical_transactions_to_period`](Self::assign_historical_transactions_to_period).
+    pub async fn recount_period(&mut self, period: &BudgetPeriod) -> laravel::Result<usize> {
+        // Read before what the budget covers, so a transaction recorded in between isn't dropped.
+        let held = BudgetTransaction::query()
+            .filter(BudgetTransaction::budget_period_id.eq(period.id))
+            .get()
+            .await?;
+        let Some(budget) = live_budget(period).await? else {
+            return Ok(0);
+        };
+        let covered: HashSet<Uuid> = historical_transaction_ids(&budget, period).await?.into_iter().collect();
+        let stale: Vec<Uuid> = held
+            .iter()
+            .filter(|row| !covered.contains(&row.transaction_id))
+            .map(|row| row.id)
+            .collect();
+        for chunk in stale.chunks(CHUNK_SIZE) {
+            BudgetTransaction::query()
+                .filter(BudgetTransaction::id.is_in(chunk.to_vec()))
+                .delete()
+                .await?;
+        }
+        let created = self.assign_historical_transactions_to_period(period).await?;
+        // Archived before its recount ran, it still counts nothing from that day on.
+        if let Some(budget) = live_budget(period).await? {
+            Self::release_from_archive_day(&budget).await?;
+        }
+        if !stale.is_empty() {
+            reset_limit_alerts(BudgetPeriod::id.eq(period.id)).await?;
+        }
+
+        Ok(created)
+    }
+
     /// Brings a catch-all period back in line with what it should absorb today: releases the rows
     /// another budget claims by now, then backfills the ones nothing claims any more. Returns how
     /// many rows were released and how many absorbed.

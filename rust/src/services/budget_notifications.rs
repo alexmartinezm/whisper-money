@@ -9,6 +9,7 @@ use crate::enums::BudgetNotificationType;
 use crate::mail::BudgetNotificationEmail;
 use crate::models::concerns::{Archivable, SoftDeletes};
 use crate::models::{Budget, BudgetPeriod, Transaction, User};
+use crate::services::budget_summary::LimitStatus;
 
 /// The share of the limit that counts as close to it.
 const CLOSE_TO_LIMIT_THRESHOLD: f64 = 0.9;
@@ -123,6 +124,30 @@ async fn process_period(
         )
         .await?;
     }
+
+    Ok(())
+}
+
+/// Sets a period's alert flags to where its spending stands after its limit changed, without
+/// sending anything: the next crossing of the new limit is the one to announce.
+///
+/// # Errors
+///
+/// Fails when the spending can't be read or the flags can't be written.
+pub async fn settle_limit_alerts(period: &BudgetPeriod) -> laravel::Result<()> {
+    let status = LimitStatus::of(period.spent_amount().await?, period.allocated_amount);
+    let close = status != LimitStatus::OnTrack;
+    let over = status == LimitStatus::OverLimit;
+
+    BudgetPeriod::query()
+        .filter(
+            BudgetPeriod::id.eq(period.id)
+                & (BudgetPeriod::close_to_limit_notified.ne(close) | BudgetPeriod::over_limit_notified.ne(over)),
+        )
+        .update()
+        .close_to_limit_notified(close)
+        .over_limit_notified(over)
+        .await?;
 
     Ok(())
 }

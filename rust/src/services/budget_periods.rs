@@ -14,7 +14,7 @@ use crate::models::{Budget, BudgetPeriod};
 use crate::support::dates::add_months_overflowing;
 
 /// Opens the period of `budget` covering `start_date`, or the one after its latest period when
-/// it's left out, with `allocated_amount` (by default the latest period's, or 0). Idempotent on
+/// it's left out, with `allocated_amount` (by default the latest period's regular one, or 0). Idempotent on
 /// `(budget_id, start_date)`: the period already starting that day comes back untouched.
 ///
 /// # Errors
@@ -36,7 +36,7 @@ pub async fn generate_period(
         }
     };
     let (start_date, end_date) = period_dates(budget, reference);
-    let allocated_amount = allocated_amount.unwrap_or_else(|| latest.map_or(0, |period| period.allocated_amount));
+    let allocated_amount = allocated_amount.unwrap_or_else(|| latest.map_or(0, |period| period.regular_allocation()));
 
     BudgetPeriod::first_or_create(
         BudgetPeriod::budget_id.eq(budget.id) & BudgetPeriod::start_date.eq(start_date),
@@ -66,7 +66,7 @@ pub async fn generate_previous_period(
 
     generate_period(
         budget,
-        Some(allocated_amount.unwrap_or(period.allocated_amount)),
+        Some(allocated_amount.unwrap_or(period.regular_allocation())),
         Some(reference),
         process_historical,
     )
@@ -90,13 +90,25 @@ pub async fn close_period(budget: &mut Budget, period: &BudgetPeriod) -> laravel
         Some(next) => next,
         None => {
             let reference = period.end_date.tomorrow()?;
-            generate_period(budget, Some(period.allocated_amount), Some(reference), false).await?
+            generate_period(budget, Some(period.regular_allocation()), Some(reference), false).await?
         }
     };
 
     update!(next { carried_over_amount }).await?;
 
     Ok(())
+}
+
+/// The period starting the day after `period` ends, opened with its regular limit when there is
+/// none, even when a later one exists: no gap is left behind.
+///
+/// # Errors
+///
+/// As [`generate_period`].
+pub async fn ensure_successor(budget: &mut Budget, period: &BudgetPeriod) -> laravel::Result<BudgetPeriod> {
+    let reference = period.end_date.tomorrow()?;
+
+    generate_period(budget, Some(period.regular_allocation()), Some(reference), false).await
 }
 
 /// The first and last day of the budget's period covering `reference`.

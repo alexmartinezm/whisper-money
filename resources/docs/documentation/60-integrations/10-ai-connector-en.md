@@ -99,6 +99,7 @@ Try:
 
 - "How am I doing on my budgets?"
 - "Set up a 300 a month budget for eating out."
+- "Raise my groceries budget to 500 for December only."
 
 </div>
 
@@ -372,9 +373,10 @@ These are the rules the app itself follows:
   changed.** The type, the currency and the bank come from the connection, and a
   connected account cannot be created from here either: you
   [connect those yourself](/documentation/accounts/bank-connections) in the app.
-- **A budget's period, start day, rollover and tracked categories are fixed
-  once it is created.** To change any of those, the budget has to be deleted
-  and created again.
+- **A budget's period, start day and rollover are fixed once it is created.** To
+  change any of those, the budget has to be deleted and created again. Its
+  amount, categories and labels can change, and so can the amount of a single
+  period.
 - **A budget's [expense type](/documentation/budgets#expense-type) is set in
   the app.** A budget the assistant creates starts as Variable. To make it
   Fixed, edit it in Whisper Money.

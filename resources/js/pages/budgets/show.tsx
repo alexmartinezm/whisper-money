@@ -4,6 +4,8 @@ import { BudgetPeriodNavigation } from '@/components/budgets/budget-period-navig
 import { BudgetSpendingChart } from '@/components/budgets/budget-spending-chart';
 import { DeleteBudgetDialog } from '@/components/budgets/delete-budget-dialog';
 import { EditBudgetDialog } from '@/components/budgets/edit-budget-dialog';
+import { PlanningPeriodAllocation } from '@/components/budgets/planning-period-allocation';
+import { PlanningPeriodNotice } from '@/components/budgets/planning-period-notice';
 import { MobileBackButton } from '@/components/mobile-back-button';
 import { PageHeader } from '@/components/page-header';
 import { CategoryBadge } from '@/components/shared/category-combobox';
@@ -35,6 +37,7 @@ interface Props {
     currentPeriod: BudgetPeriod;
     previousPeriod: BudgetPeriod | null;
     nextPeriod: BudgetPeriod | null;
+    is_planning_period: boolean;
     categories: Category[];
     accounts: Account[];
     banks: Bank[];
@@ -47,6 +50,7 @@ export default function BudgetShow({
     currentPeriod,
     previousPeriod,
     nextPeriod,
+    is_planning_period,
     categories,
     accounts,
     banks,
@@ -60,7 +64,7 @@ export default function BudgetShow({
 
     // Poll for updates when processing historical transactions
     useEffect(() => {
-        if (!currentPeriod.processing_historical) {
+        if (is_planning_period || !currentPeriod.processing_historical) {
             return;
         }
 
@@ -71,7 +75,7 @@ export default function BudgetShow({
         }, 3000); // Poll every 3 seconds
 
         return () => clearInterval(interval);
-    }, [currentPeriod.processing_historical]);
+    }, [is_planning_period, currentPeriod.processing_historical]);
 
     const breadcrumbs: BreadcrumbItem[] = [
         {
@@ -190,14 +194,26 @@ export default function BudgetShow({
                     }
                 />
 
-                <BudgetSpendingChart
-                    currentPeriod={currentPeriod}
-                    previousPeriod={previousPeriod}
-                    budgetName={budget.name}
-                    currencyCode={currencyCode}
-                />
+                {is_planning_period ? (
+                    <>
+                        <PlanningPeriodNotice />
+                        <PlanningPeriodAllocation
+                            budgetId={budget.id}
+                            periodId={currentPeriod.id}
+                            allocatedAmount={currentPeriod.allocated_amount}
+                            currencyCode={currencyCode}
+                        />
+                    </>
+                ) : (
+                    <BudgetSpendingChart
+                        currentPeriod={currentPeriod}
+                        previousPeriod={previousPeriod}
+                        budgetName={budget.name}
+                        currencyCode={currencyCode}
+                    />
+                )}
 
-                {currentPeriod.processing_historical ? (
+                {is_planning_period ? null : currentPeriod.processing_historical ? (
                     <Card>
                         <CardContent className="space-y-4">
                             <div className="flex items-center gap-3">
@@ -238,6 +254,8 @@ export default function BudgetShow({
             <EditBudgetDialog
                 budget={budget}
                 currentPeriod={currentPeriod}
+                categories={categories}
+                labels={labels}
                 currencyCode={currencyCode}
                 open={editOpen}
                 onOpenChange={setEditOpen}

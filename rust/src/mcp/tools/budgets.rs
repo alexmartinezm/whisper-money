@@ -5,7 +5,8 @@ use serde_json::{Value, json};
 
 use super::planning::shown_budget;
 use crate::http::handlers::api_v1::budgets::{
-    PERIOD_TYPES, ROLLOVER_TYPES, create_rules, new_budget, tracking_refusal, update_rules,
+    PERIOD_TYPES, ROLLOVER_TYPES, allocate_period, amount_or_reset_refusal, create_rules, new_budget, period_rules,
+    period_with_spending, tracking_refusal, update_rules,
 };
 use crate::http::handlers::api_v1::input::{Rule, Validator, cast_to_string, int_value};
 use crate::http::handlers::boolean_input;
@@ -43,24 +44,8 @@ async fn create_budget(call: ToolCall) -> laravel::Result<Value> {
         .field("is_catch_all", &[Rule::Sometimes, Rule::Boolean])
         .finish()?;
 
-    // A co-member's row is refused though `list_categories` may show the space it is in.
-    let (category_ids, sent) = tracked_ids(&call, "category_ids")?;
-    let own = Category::user_id.eq(call.user.id) & Category::id.is_in(category_ids.clone()) & Category::not_deleted();
-    if Category::query().filter(own).count().await? != sent {
-        return Err(refused(
-            "category_ids",
-            "One or more category_ids are not categories you own. Only your own categories can be budgeted.",
-        ));
-    }
-    let (label_ids, sent) = tracked_ids(&call, "label_ids")?;
-    let own = Label::user_id.eq(call.user.id) & Label::id.is_in(label_ids.clone()) & Label::not_deleted();
-    if Label::query().filter(own).count().await? != sent {
-        return Err(refused(
-            "label_ids",
-            "One or more label_ids are not labels you own. Only your own labels can be budgeted.",
-        ));
-    }
-
+    let category_ids = own_categories(&call).await?;
+    let label_ids = own_labels(&call).await?;
     let is_catch_all = call.arguments.get("is_catch_all").is_some_and(boolean_input);
     let names_some = !category_ids.is_empty() || !label_ids.is_empty();
     if let Some((field, message)) = tracking_refusal(&call.user, is_catch_all, names_some).await? {
@@ -79,6 +64,35 @@ async fn create_budget(call: ToolCall) -> laravel::Result<Value> {
     Ok(json!({ "budget": shown_budget(&call.user, budget.id).await? }))
 }
 
+/// The categories to track. A co-member's row is refused though `list_categories` may show the space
+/// it is in.
+async fn own_categories(call: &ToolCall) -> laravel::Result<Vec<Uuid>> {
+    let (category_ids, sent) = tracked_ids(call, "category_ids")?;
+    let own = Category::user_id.eq(call.user.id) & Category::id.is_in(category_ids.clone()) & Category::not_deleted();
+    if Category::query().filter(own).count().await? != sent {
+        return Err(refused(
+            "category_ids",
+            "One or more category_ids are not categories you own. Only your own categories can be budgeted.",
+        ));
+    }
+
+    Ok(category_ids)
+}
+
+/// The labels to track, as [`own_categories`].
+async fn own_labels(call: &ToolCall) -> laravel::Result<Vec<Uuid>> {
+    let (label_ids, sent) = tracked_ids(call, "label_ids")?;
+    let own = Label::user_id.eq(call.user.id) & Label::id.is_in(label_ids.clone()) & Label::not_deleted();
+    if Label::query().filter(own).count().await? != sent {
+        return Err(refused(
+            "label_ids",
+            "One or more label_ids are not labels you own. Only your own labels can be budgeted.",
+        ));
+    }
+
+    Ok(label_ids)
+}
+
 /// The ids sent in `field` that read as one, and how many were sent.
 fn tracked_ids(call: &ToolCall, field: &str) -> laravel::Result<(Vec<Uuid>, u64)> {
     let sent = call.requested_ids(field)?;
@@ -91,12 +105,14 @@ fn tracked_ids(call: &ToolCall, field: &str) -> laravel::Result<(Vec<Uuid>, u64)
 
 pub static UPDATE_BUDGET: Tool = Tool {
     name: "update_budget",
-    description: "Rename a budget or change its limit; only the fields you pass are changed. Its period length, start day, rollover and tracked categories are fixed — delete and recreate it to change those.",
+    description: "Rename a budget, change its limit or change the categories and labels it tracks; only the fields you pass are changed. A tracking change keeps closed periods as they were and recalculates the period in progress in the background. A new limit keeps the one-off amount of a period that has one: to change a single period, use update_budget_period. Its period length, start day and rollover are fixed — delete and recreate it to change those.",
     arguments: || {
         json!({
             "budget_id": { "type": "string", "description": "Id of the budget to edit. Call list_budgets to see valid ids." },
             "name": { "type": "string", "description": "New budget name." },
             "allocated_amount": { "type": "integer", "description": "New limit per period, in the user currency's minor units. Applies to the period in progress and every future one." },
+            "category_ids": { "type": "array", "items": { "type": "string" }, "description": "Replacement set of tracked categories: the ones left out stop being tracked. Call list_categories to see valid ids." },
+            "label_ids": { "type": "array", "items": { "type": "string" }, "description": "Replacement set of tracked labels. A label the budget already tracks can stay once archived; adding another archived label is refused. Call list_labels to see valid ids." },
         })
     },
     required: &["budget_id"],
@@ -110,6 +126,33 @@ async fn update_budget(call: ToolCall) -> laravel::Result<Value> {
     validator.finish()?;
 
     let mut budget = budget(&call).await?;
+    refuse_archived(&call, &budget)?;
+    let category_ids = if sends(&call, "category_ids") {
+        Some(own_categories(&call).await?)
+    } else {
+        None
+    };
+    let label_ids = if sends(&call, "label_ids") {
+        Some(own_labels(&call).await?)
+    } else {
+        None
+    };
+    budgets::update(
+        &mut budget,
+        BudgetChanges {
+            name: call.arguments.text("name").map(str::to_owned),
+            category_ids,
+            label_ids,
+            ..BudgetChanges::default()
+        },
+        call.arguments.get("allocated_amount").map(int_value),
+    )
+    .await?;
+
+    Ok(json!({ "budget": shown_budget(&call.user, budget.id).await? }))
+}
+
+fn refuse_archived(call: &ToolCall, budget: &Budget) -> laravel::Result<()> {
     if budget.is_archived() {
         let message = format!(
             "Budget {} is archived and can no longer be changed. Archiving cannot be undone.",
@@ -118,17 +161,47 @@ async fn update_budget(call: ToolCall) -> laravel::Result<Value> {
 
         return Err(refused("budget_id", message));
     }
-    budgets::update(
-        &mut budget,
-        BudgetChanges {
-            name: call.arguments.text("name").map(str::to_owned),
-            ..BudgetChanges::default()
-        },
-        call.arguments.get("allocated_amount").map(int_value),
-    )
-    .await?;
 
-    Ok(json!({ "budget": shown_budget(&call.user, budget.id).await? }))
+    Ok(())
+}
+
+fn sends(call: &ToolCall, field: &str) -> bool {
+    call.arguments.get(field).is_some_and(|value| !value.is_null())
+}
+
+pub static UPDATE_BUDGET_PERIOD: Tool = Tool {
+    name: "update_budget_period",
+    description: "Set the limit of a single budget period, the one in progress or a future one up to 12 months ahead, and leave every other period as it is. Use it for a one-off month such as an extraordinary expense; use update_budget to change the regular limit, which keeps one-off amounts. Pass reset: true instead of an amount to put the period back on the regular limit.",
+    arguments: || {
+        json!({
+            "budget_id": { "type": "string", "description": "Id of the budget to edit. Call list_budgets to see valid ids." },
+            "date": { "type": "string", "description": "Any date inside the period to change, as YYYY-MM-DD. For a monthly budget starting on day 1, any day of that month (e.g. 2026-12-01). Closed periods cannot change." },
+            "allocated_amount": { "type": "integer", "minimum": 0, "description": "Limit for that period only, in the user currency's minor units. Required unless reset is true." },
+            "reset": { "type": "boolean", "description": "Set true, without allocated_amount, to drop the period's one-off amount and put it back on the regular limit." },
+        })
+    },
+    required: &["budget_id", "date"],
+    respond: |call| Box::pin(update_budget_period(call)),
+    ..DESTRUCTIVE
+};
+
+async fn update_budget_period(call: ToolCall) -> laravel::Result<Value> {
+    let mut validator = Validator::new(&call.arguments);
+    period_rules(&mut validator);
+    validator.finish()?;
+    if let Some((field, message)) = amount_or_reset_refusal(&call.arguments) {
+        return Err(refused(&field, message));
+    }
+
+    let mut budget = budget(&call).await?;
+    refuse_archived(&call, &budget)?;
+    let allocation = allocate_period(&mut budget, &call.arguments).await?;
+
+    Ok(json!({
+        "budget": shown_budget(&call.user, budget.id).await?,
+        "period": period_with_spending(&allocation.period).await?,
+        "following_period": period_with_spending(&allocation.following).await?,
+    }))
 }
 
 pub static DELETE_BUDGET: Tool = Tool {

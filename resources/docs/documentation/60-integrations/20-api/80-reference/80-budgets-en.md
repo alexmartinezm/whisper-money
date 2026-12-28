@@ -1,6 +1,6 @@
 # Budgets
 
-A budget is a spending limit per period over some of your categories and labels. Budgets cover your whole account, not a space, and only ever track your own categories and labels. Amounts are in the minor units of your account's currency, given as `currency`. A budget's period length, start day, rollover and what it tracks are fixed once it is created: to change them, delete the budget and create it again.
+A budget is a spending limit per period over some of your categories and labels. Budgets cover your whole account, not a space, and only ever track your own categories and labels. Amounts are in the minor units of your account's currency, given as `currency`. A budget's period length, start day and rollover are fixed once it is created: to change them, delete the budget and create it again.
 
 <!-- Generated from the OpenAPI spec by `cargo run -- api:docs` in `rust/`. Do not edit by hand. -->
 
@@ -38,10 +38,10 @@ Your budgets, newest first, each with the period in progress. Archived budgets a
 | `data[].rollover_type` | "carry_over" \| "reset" | What happens to what is left at the end of a period: `carry_over` adds it to the next period, `reset` starts every period at the limit. Fixed once created. |
 | `data[].expense_type` | "fixed" \| "variable" | `fixed` for spending that repeats at the same amount every period (rent, subscriptions), `variable` for spending you can adjust (groceries, leisure). It decides how the cashflow analytics split your expenses. A catch-all budget is always `variable`. |
 | `data[].is_catch_all` | boolean | Whether the budget tracks every expense category no other budget tracks. An account has at most one. Fixed once created. |
-| `data[].categories` | array of object | The categories the budget tracks; tracking a parent category also tracks its children. Fixed once created. |
+| `data[].categories` | array of object | The categories the budget tracks; tracking a parent category also tracks its children. |
 | `data[].categories[].id` | string |  |
 | `data[].categories[].name` | string |  |
-| `data[].labels` | array of object | The labels the budget tracks. Fixed once created. |
+| `data[].labels` | array of object | The labels the budget tracks. |
 | `data[].labels[].id` | string |  |
 | `data[].labels[].name` | string |  |
 | `data[].currency` | string | The currency of the budget's amounts: your account's currency, as an ISO 4217 code. |
@@ -50,10 +50,14 @@ Your budgets, newest first, each with the period in progress. Archived budgets a
 | `data[].current_period.start_date` | string (date) | The period's first day. |
 | `data[].current_period.end_date` | string (date) | The period's last day, included. |
 | `data[].current_period.allocated_amount` | integer | The limit for this period. |
+| `data[].current_period.is_one_off` | boolean | Whether the period holds a limit of its own, set with `PATCH /budgets/{budget}/period`, instead of the budget's regular one. |
+| `data[].current_period.regular_allocated_amount` | integer | The budget's regular limit, which the period goes back to when its own is reset. The same as `allocated_amount` unless `is_one_off` is `true`. |
 | `data[].current_period.carried_over_amount` | integer | What the previous period left over, carried into this one when the budget's `rollover_type` is `carry_over`. |
+| `data[].current_period.available_amount` | integer | What can be spent in the period: its `allocated_amount`. It leaves out `carried_over_amount`, as `remaining_amount` does. |
 | `data[].current_period.spent_amount` | integer | What the tracked transactions of the period add up to, as a positive number; a refund lowers it. Provisional while `processing_historical` is `true`. |
 | `data[].current_period.remaining_amount` | integer | `allocated_amount` minus `spent_amount`, the figure the app shows. It leaves out `carried_over_amount`, and it is negative once the period goes over its limit. |
-| `data[].current_period.processing_historical` | boolean | `true` while the transactions that were already in the period when the budget was created are still being added to it, in the background. Until then `spent_amount` and `remaining_amount` are provisional: read the budget again in a few seconds. |
+| `data[].current_period.status` | "on_track" \| "close_to_limit" \| "over_limit" | Where `spent_amount` stands against the limit: `over_limit` once it reaches it, `close_to_limit` from 90 % of it on, `on_track` below. A period without a limit is always `on_track`. |
+| `data[].current_period.processing_historical` | boolean | `true` while the transactions that were already in the period when the budget was created, or when what it tracks changed, are still being counted, in the background. Until then `spent_amount`, `remaining_amount` and `status` are provisional: read the budget again in a few seconds. |
 | `data[].archived_at` | string (date-time) or null | When the budget was archived in the app, or `null`. An archived budget keeps its history but can no longer change; it can still be deleted. |
 | `data[].created_at` | string (date-time) or null | When the budget was created. |
 | `data[].updated_at` | string (date-time) or null | When the budget was last changed. |
@@ -97,9 +101,13 @@ curl https://whisper.money/api/v1/budgets \
                 "start_date": "2026-10-01",
                 "end_date": "2026-10-31",
                 "allocated_amount": 50000,
+                "is_one_off": true,
+                "regular_allocated_amount": 50000,
                 "carried_over_amount": 0,
+                "available_amount": 50000,
                 "spent_amount": 32050,
                 "remaining_amount": 17950,
+                "status": "on_track",
                 "processing_historical": true
             },
             "archived_at": null,
@@ -163,10 +171,10 @@ The budget needs at least one category or label to track, or `is_catch_all: true
 | `data.rollover_type` | "carry_over" \| "reset" | What happens to what is left at the end of a period: `carry_over` adds it to the next period, `reset` starts every period at the limit. Fixed once created. |
 | `data.expense_type` | "fixed" \| "variable" | `fixed` for spending that repeats at the same amount every period (rent, subscriptions), `variable` for spending you can adjust (groceries, leisure). It decides how the cashflow analytics split your expenses. A catch-all budget is always `variable`. |
 | `data.is_catch_all` | boolean | Whether the budget tracks every expense category no other budget tracks. An account has at most one. Fixed once created. |
-| `data.categories` | array of object | The categories the budget tracks; tracking a parent category also tracks its children. Fixed once created. |
+| `data.categories` | array of object | The categories the budget tracks; tracking a parent category also tracks its children. |
 | `data.categories[].id` | string |  |
 | `data.categories[].name` | string |  |
-| `data.labels` | array of object | The labels the budget tracks. Fixed once created. |
+| `data.labels` | array of object | The labels the budget tracks. |
 | `data.labels[].id` | string |  |
 | `data.labels[].name` | string |  |
 | `data.currency` | string | The currency of the budget's amounts: your account's currency, as an ISO 4217 code. |
@@ -175,10 +183,14 @@ The budget needs at least one category or label to track, or `is_catch_all: true
 | `data.current_period.start_date` | string (date) | The period's first day. |
 | `data.current_period.end_date` | string (date) | The period's last day, included. |
 | `data.current_period.allocated_amount` | integer | The limit for this period. |
+| `data.current_period.is_one_off` | boolean | Whether the period holds a limit of its own, set with `PATCH /budgets/{budget}/period`, instead of the budget's regular one. |
+| `data.current_period.regular_allocated_amount` | integer | The budget's regular limit, which the period goes back to when its own is reset. The same as `allocated_amount` unless `is_one_off` is `true`. |
 | `data.current_period.carried_over_amount` | integer | What the previous period left over, carried into this one when the budget's `rollover_type` is `carry_over`. |
+| `data.current_period.available_amount` | integer | What can be spent in the period: its `allocated_amount`. It leaves out `carried_over_amount`, as `remaining_amount` does. |
 | `data.current_period.spent_amount` | integer | What the tracked transactions of the period add up to, as a positive number; a refund lowers it. Provisional while `processing_historical` is `true`. |
 | `data.current_period.remaining_amount` | integer | `allocated_amount` minus `spent_amount`, the figure the app shows. It leaves out `carried_over_amount`, and it is negative once the period goes over its limit. |
-| `data.current_period.processing_historical` | boolean | `true` while the transactions that were already in the period when the budget was created are still being added to it, in the background. Until then `spent_amount` and `remaining_amount` are provisional: read the budget again in a few seconds. |
+| `data.current_period.status` | "on_track" \| "close_to_limit" \| "over_limit" | Where `spent_amount` stands against the limit: `over_limit` once it reaches it, `close_to_limit` from 90 % of it on, `on_track` below. A period without a limit is always `on_track`. |
+| `data.current_period.processing_historical` | boolean | `true` while the transactions that were already in the period when the budget was created, or when what it tracks changed, are still being counted, in the background. Until then `spent_amount`, `remaining_amount` and `status` are provisional: read the budget again in a few seconds. |
 | `data.archived_at` | string (date-time) or null | When the budget was archived in the app, or `null`. An archived budget keeps its history but can no longer change; it can still be deleted. |
 | `data.created_at` | string (date-time) or null | When the budget was created. |
 | `data.updated_at` | string (date-time) or null | When the budget was last changed. |
@@ -235,9 +247,13 @@ curl -X POST https://whisper.money/api/v1/budgets \
             "start_date": "2026-10-01",
             "end_date": "2026-10-31",
             "allocated_amount": 50000,
+            "is_one_off": true,
+            "regular_allocated_amount": 50000,
             "carried_over_amount": 0,
+            "available_amount": 50000,
             "spent_amount": 32050,
             "remaining_amount": 17950,
+            "status": "on_track",
             "processing_historical": true
         },
         "archived_at": null,
@@ -286,10 +302,10 @@ Archived budgets included.
 | `data.rollover_type` | "carry_over" \| "reset" | What happens to what is left at the end of a period: `carry_over` adds it to the next period, `reset` starts every period at the limit. Fixed once created. |
 | `data.expense_type` | "fixed" \| "variable" | `fixed` for spending that repeats at the same amount every period (rent, subscriptions), `variable` for spending you can adjust (groceries, leisure). It decides how the cashflow analytics split your expenses. A catch-all budget is always `variable`. |
 | `data.is_catch_all` | boolean | Whether the budget tracks every expense category no other budget tracks. An account has at most one. Fixed once created. |
-| `data.categories` | array of object | The categories the budget tracks; tracking a parent category also tracks its children. Fixed once created. |
+| `data.categories` | array of object | The categories the budget tracks; tracking a parent category also tracks its children. |
 | `data.categories[].id` | string |  |
 | `data.categories[].name` | string |  |
-| `data.labels` | array of object | The labels the budget tracks. Fixed once created. |
+| `data.labels` | array of object | The labels the budget tracks. |
 | `data.labels[].id` | string |  |
 | `data.labels[].name` | string |  |
 | `data.currency` | string | The currency of the budget's amounts: your account's currency, as an ISO 4217 code. |
@@ -298,10 +314,14 @@ Archived budgets included.
 | `data.current_period.start_date` | string (date) | The period's first day. |
 | `data.current_period.end_date` | string (date) | The period's last day, included. |
 | `data.current_period.allocated_amount` | integer | The limit for this period. |
+| `data.current_period.is_one_off` | boolean | Whether the period holds a limit of its own, set with `PATCH /budgets/{budget}/period`, instead of the budget's regular one. |
+| `data.current_period.regular_allocated_amount` | integer | The budget's regular limit, which the period goes back to when its own is reset. The same as `allocated_amount` unless `is_one_off` is `true`. |
 | `data.current_period.carried_over_amount` | integer | What the previous period left over, carried into this one when the budget's `rollover_type` is `carry_over`. |
+| `data.current_period.available_amount` | integer | What can be spent in the period: its `allocated_amount`. It leaves out `carried_over_amount`, as `remaining_amount` does. |
 | `data.current_period.spent_amount` | integer | What the tracked transactions of the period add up to, as a positive number; a refund lowers it. Provisional while `processing_historical` is `true`. |
 | `data.current_period.remaining_amount` | integer | `allocated_amount` minus `spent_amount`, the figure the app shows. It leaves out `carried_over_amount`, and it is negative once the period goes over its limit. |
-| `data.current_period.processing_historical` | boolean | `true` while the transactions that were already in the period when the budget was created are still being added to it, in the background. Until then `spent_amount` and `remaining_amount` are provisional: read the budget again in a few seconds. |
+| `data.current_period.status` | "on_track" \| "close_to_limit" \| "over_limit" | Where `spent_amount` stands against the limit: `over_limit` once it reaches it, `close_to_limit` from 90 % of it on, `on_track` below. A period without a limit is always `on_track`. |
+| `data.current_period.processing_historical` | boolean | `true` while the transactions that were already in the period when the budget was created, or when what it tracks changed, are still being counted, in the background. Until then `spent_amount`, `remaining_amount` and `status` are provisional: read the budget again in a few seconds. |
 | `data.archived_at` | string (date-time) or null | When the budget was archived in the app, or `null`. An archived budget keeps its history but can no longer change; it can still be deleted. |
 | `data.created_at` | string (date-time) or null | When the budget was created. |
 | `data.updated_at` | string (date-time) or null | When the budget was last changed. |
@@ -343,9 +363,13 @@ curl https://whisper.money/api/v1/budgets/0199a3f2-6c1e-7b4d-9a8e-2f5c1d3b4a60 \
             "start_date": "2026-10-01",
             "end_date": "2026-10-31",
             "allocated_amount": 50000,
+            "is_one_off": true,
+            "regular_allocated_amount": 50000,
             "carried_over_amount": 0,
+            "available_amount": 50000,
             "spent_amount": 32050,
             "remaining_amount": 17950,
+            "status": "on_track",
             "processing_historical": true
         },
         "archived_at": null,
@@ -368,7 +392,7 @@ curl https://whisper.money/api/v1/budgets/0199a3f2-6c1e-7b4d-9a8e-2f5c1d3b4a60 \
 
 `PATCH /api/v1/budgets/{budget}`
 
-Changes only the fields you send: the name, the limit and the expense type. A new `allocated_amount` applies to the period in progress and every later one; past periods keep theirs. `period_type`, `period_start_day`, `rollover_type`, `is_catch_all`, `category_ids` and `label_ids` are fixed, since the budget's periods are calculated over its history: sending any of them is a `422` under that field, and the way to change them is to delete the budget and create it again. An archived budget can no longer change: `422` under `budget`.
+Changes only the fields you send: the name, the limit, the expense type and what it tracks. A new `allocated_amount` applies to the period in progress and every later one; past periods keep theirs, and a period with a limit of its own keeps it. New `category_ids` or `label_ids` recalculate the period in progress in the background (`processing_historical`) and leave past periods as they were. `period_type`, `period_start_day`, `rollover_type` and `is_catch_all` are fixed, since the budget's periods are calculated over its history: sending any of them is a `422` under that field, and the way to change them is to delete the budget and create it again. An archived budget can no longer change: `422` under `budget`.
 
 **Scope:** write. A personal token needs `api:write` (a read & write token); an OAuth token needs `api:use`.
 
@@ -383,8 +407,10 @@ Changes only the fields you send: the name, the limit and the expense type. A ne
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `name` | string | No | The budget's new name. |
-| `allocated_amount` | integer | No | The new limit, in the minor units of your account's currency. It applies to the period in progress and every later one; past periods keep theirs. |
+| `allocated_amount` | integer | No | The new limit, in the minor units of your account's currency. It applies to the period in progress and every later one; past periods keep theirs, and so does a period with a limit of its own (`is_one_off`), which only changes what it goes back to. |
 | `expense_type` | BudgetExpenseType | No | `fixed` or `variable`. A catch-all budget stays `variable` whatever you send. |
+| `category_ids` | array of string (uuid) | No | The ids of the categories to track from now on, each one of your own, 100 at most. They replace the ones the budget tracks; leave the field out to keep them. A budget needs at least one category or label, and a catch-all takes neither. |
+| `label_ids` | array of string (uuid) | No | The ids of the labels to track from now on, each one of your own, 100 at most. They replace the ones the budget tracks; leave the field out to keep them. An archived label can stay but not be added. |
 
 #### Response
 
@@ -400,10 +426,10 @@ Changes only the fields you send: the name, the limit and the expense type. A ne
 | `data.rollover_type` | "carry_over" \| "reset" | What happens to what is left at the end of a period: `carry_over` adds it to the next period, `reset` starts every period at the limit. Fixed once created. |
 | `data.expense_type` | "fixed" \| "variable" | `fixed` for spending that repeats at the same amount every period (rent, subscriptions), `variable` for spending you can adjust (groceries, leisure). It decides how the cashflow analytics split your expenses. A catch-all budget is always `variable`. |
 | `data.is_catch_all` | boolean | Whether the budget tracks every expense category no other budget tracks. An account has at most one. Fixed once created. |
-| `data.categories` | array of object | The categories the budget tracks; tracking a parent category also tracks its children. Fixed once created. |
+| `data.categories` | array of object | The categories the budget tracks; tracking a parent category also tracks its children. |
 | `data.categories[].id` | string |  |
 | `data.categories[].name` | string |  |
-| `data.labels` | array of object | The labels the budget tracks. Fixed once created. |
+| `data.labels` | array of object | The labels the budget tracks. |
 | `data.labels[].id` | string |  |
 | `data.labels[].name` | string |  |
 | `data.currency` | string | The currency of the budget's amounts: your account's currency, as an ISO 4217 code. |
@@ -412,10 +438,14 @@ Changes only the fields you send: the name, the limit and the expense type. A ne
 | `data.current_period.start_date` | string (date) | The period's first day. |
 | `data.current_period.end_date` | string (date) | The period's last day, included. |
 | `data.current_period.allocated_amount` | integer | The limit for this period. |
+| `data.current_period.is_one_off` | boolean | Whether the period holds a limit of its own, set with `PATCH /budgets/{budget}/period`, instead of the budget's regular one. |
+| `data.current_period.regular_allocated_amount` | integer | The budget's regular limit, which the period goes back to when its own is reset. The same as `allocated_amount` unless `is_one_off` is `true`. |
 | `data.current_period.carried_over_amount` | integer | What the previous period left over, carried into this one when the budget's `rollover_type` is `carry_over`. |
+| `data.current_period.available_amount` | integer | What can be spent in the period: its `allocated_amount`. It leaves out `carried_over_amount`, as `remaining_amount` does. |
 | `data.current_period.spent_amount` | integer | What the tracked transactions of the period add up to, as a positive number; a refund lowers it. Provisional while `processing_historical` is `true`. |
 | `data.current_period.remaining_amount` | integer | `allocated_amount` minus `spent_amount`, the figure the app shows. It leaves out `carried_over_amount`, and it is negative once the period goes over its limit. |
-| `data.current_period.processing_historical` | boolean | `true` while the transactions that were already in the period when the budget was created are still being added to it, in the background. Until then `spent_amount` and `remaining_amount` are provisional: read the budget again in a few seconds. |
+| `data.current_period.status` | "on_track" \| "close_to_limit" \| "over_limit" | Where `spent_amount` stands against the limit: `over_limit` once it reaches it, `close_to_limit` from 90 % of it on, `on_track` below. A period without a limit is always `on_track`. |
+| `data.current_period.processing_historical` | boolean | `true` while the transactions that were already in the period when the budget was created, or when what it tracks changed, are still being counted, in the background. Until then `spent_amount`, `remaining_amount` and `status` are provisional: read the budget again in a few seconds. |
 | `data.archived_at` | string (date-time) or null | When the budget was archived in the app, or `null`. An archived budget keeps its history but can no longer change; it can still be deleted. |
 | `data.created_at` | string (date-time) or null | When the budget was created. |
 | `data.updated_at` | string (date-time) or null | When the budget was last changed. |
@@ -428,7 +458,13 @@ curl -X PATCH https://whisper.money/api/v1/budgets/0199a3f2-6c1e-7b4d-9a8e-2f5c1
   -H "Content-Type: application/json" \
   -d '{
     "name": "Food",
-    "allocated_amount": 60000
+    "allocated_amount": 60000,
+    "category_ids": [
+        "0199a3f5-2b3c-7d4e-8f5a-6b7c8d9e0f12"
+    ],
+    "label_ids": [
+        "0199a3f6-3c4d-7e5f-9a6b-7c8d9e0f1a23"
+    ]
 }'
 ```
 
@@ -462,9 +498,13 @@ curl -X PATCH https://whisper.money/api/v1/budgets/0199a3f2-6c1e-7b4d-9a8e-2f5c1
             "start_date": "2026-10-01",
             "end_date": "2026-10-31",
             "allocated_amount": 50000,
+            "is_one_off": true,
+            "regular_allocated_amount": 50000,
             "carried_over_amount": 0,
+            "available_amount": 50000,
             "spent_amount": 32050,
             "remaining_amount": 17950,
+            "status": "on_track",
             "processing_historical": true
         },
         "archived_at": null,
@@ -520,6 +560,191 @@ curl -X DELETE https://whisper.money/api/v1/budgets/0199a3f2-6c1e-7b4d-9a8e-2f5c
 {
     "id": "0199a3f2-6c1e-7b4d-9a8e-2f5c1d3b4a60",
     "deleted": true
+}
+```
+
+#### Errors
+
+| Status | When |
+| --- | --- |
+| `401` | No bearer token, or one that is unknown, expired or revoked. |
+| `403` | The token lacks the scope (`insufficient_scope`), the account has no Standard plan (`plan_required`, with a `subscribe_url`) or it is a shared demo account (`shared_account`). |
+| `404` | No object with that id exists, or it belongs to someone else. |
+| `422` | Validation error |
+| `429` | The rate limit is exhausted. Wait the seconds in `Retry-After`. |
+
+## Update a single period
+
+`PATCH /api/v1/budgets/{budget}/period`
+
+Sets the limit of the one period that contains `date`, the one in progress or a later one, and leaves every other period as it is: for a month with an extraordinary expense. The answer carries that period and the one after it, which keeps the regular limit. Send `reset: true` instead of an amount to put the period back on the regular limit. A past period or one more than 12 months ahead is a `422` under `date`, and an archived budget a `422` under `budget`.
+
+**Scope:** write. A personal token needs `api:write` (a read & write token); an OAuth token needs `api:use`.
+
+#### Parameters
+
+| Name | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `budget` | path | string (uuid) | Yes | The budget's id. |
+
+#### Request body
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `date` | string (date) | Yes | Any day of the period to change: the one in progress or a later one, up to 12 months ahead. |
+| `allocated_amount` | integer or null | No | The limit of that period only, in the minor units of your account's currency. Required unless `reset` is `true`, and refused with it. |
+| `reset` | boolean or null | No | `true` to put the period back on the budget's regular limit. |
+
+#### Response
+
+`200`
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `data` | object |  |
+| `data.budget` | Budget |  |
+| `data.budget.id` | string (uuid) | The budget's id. |
+| `data.budget.name` | string | The budget's name. |
+| `data.budget.period_type` | "monthly" \| "weekly" \| "biweekly" \| "yearly" \| "quarterly" | How often the budget starts over: `monthly`, `weekly`, `biweekly`, `quarterly` or `yearly`. Fixed once created. |
+| `data.budget.period_start_day` | integer or null | The day a period starts: the day of the month (1–31) for a monthly budget, the day of the week (0 is Sunday) for a weekly or biweekly one. Quarterly and yearly budgets follow the calendar. `null` when not set. Fixed once created. |
+| `data.budget.rollover_type` | "carry_over" \| "reset" | What happens to what is left at the end of a period: `carry_over` adds it to the next period, `reset` starts every period at the limit. Fixed once created. |
+| `data.budget.expense_type` | "fixed" \| "variable" | `fixed` for spending that repeats at the same amount every period (rent, subscriptions), `variable` for spending you can adjust (groceries, leisure). It decides how the cashflow analytics split your expenses. A catch-all budget is always `variable`. |
+| `data.budget.is_catch_all` | boolean | Whether the budget tracks every expense category no other budget tracks. An account has at most one. Fixed once created. |
+| `data.budget.categories` | array of object | The categories the budget tracks; tracking a parent category also tracks its children. |
+| `data.budget.categories[].id` | string |  |
+| `data.budget.categories[].name` | string |  |
+| `data.budget.labels` | array of object | The labels the budget tracks. |
+| `data.budget.labels[].id` | string |  |
+| `data.budget.labels[].name` | string |  |
+| `data.budget.currency` | string | The currency of the budget's amounts: your account's currency, as an ISO 4217 code. |
+| `data.budget.current_period` | BudgetPeriod or null | The period that covers today, or `null` when no period does. |
+| `data.budget.current_period.id` | string (uuid) | The period's id. |
+| `data.budget.current_period.start_date` | string (date) | The period's first day. |
+| `data.budget.current_period.end_date` | string (date) | The period's last day, included. |
+| `data.budget.current_period.allocated_amount` | integer | The limit for this period. |
+| `data.budget.current_period.is_one_off` | boolean | Whether the period holds a limit of its own, set with `PATCH /budgets/{budget}/period`, instead of the budget's regular one. |
+| `data.budget.current_period.regular_allocated_amount` | integer | The budget's regular limit, which the period goes back to when its own is reset. The same as `allocated_amount` unless `is_one_off` is `true`. |
+| `data.budget.current_period.carried_over_amount` | integer | What the previous period left over, carried into this one when the budget's `rollover_type` is `carry_over`. |
+| `data.budget.current_period.available_amount` | integer | What can be spent in the period: its `allocated_amount`. It leaves out `carried_over_amount`, as `remaining_amount` does. |
+| `data.budget.current_period.spent_amount` | integer | What the tracked transactions of the period add up to, as a positive number; a refund lowers it. Provisional while `processing_historical` is `true`. |
+| `data.budget.current_period.remaining_amount` | integer | `allocated_amount` minus `spent_amount`, the figure the app shows. It leaves out `carried_over_amount`, and it is negative once the period goes over its limit. |
+| `data.budget.current_period.status` | "on_track" \| "close_to_limit" \| "over_limit" | Where `spent_amount` stands against the limit: `over_limit` once it reaches it, `close_to_limit` from 90 % of it on, `on_track` below. A period without a limit is always `on_track`. |
+| `data.budget.current_period.processing_historical` | boolean | `true` while the transactions that were already in the period when the budget was created, or when what it tracks changed, are still being counted, in the background. Until then `spent_amount`, `remaining_amount` and `status` are provisional: read the budget again in a few seconds. |
+| `data.budget.archived_at` | string (date-time) or null | When the budget was archived in the app, or `null`. An archived budget keeps its history but can no longer change; it can still be deleted. |
+| `data.budget.created_at` | string (date-time) or null | When the budget was created. |
+| `data.budget.updated_at` | string (date-time) or null | When the budget was last changed. |
+| `data.period` | BudgetPeriod |  |
+| `data.period.id` | string (uuid) | The period's id. |
+| `data.period.start_date` | string (date) | The period's first day. |
+| `data.period.end_date` | string (date) | The period's last day, included. |
+| `data.period.allocated_amount` | integer | The limit for this period. |
+| `data.period.is_one_off` | boolean | Whether the period holds a limit of its own, set with `PATCH /budgets/{budget}/period`, instead of the budget's regular one. |
+| `data.period.regular_allocated_amount` | integer | The budget's regular limit, which the period goes back to when its own is reset. The same as `allocated_amount` unless `is_one_off` is `true`. |
+| `data.period.carried_over_amount` | integer | What the previous period left over, carried into this one when the budget's `rollover_type` is `carry_over`. |
+| `data.period.available_amount` | integer | What can be spent in the period: its `allocated_amount`. It leaves out `carried_over_amount`, as `remaining_amount` does. |
+| `data.period.spent_amount` | integer | What the tracked transactions of the period add up to, as a positive number; a refund lowers it. Provisional while `processing_historical` is `true`. |
+| `data.period.remaining_amount` | integer | `allocated_amount` minus `spent_amount`, the figure the app shows. It leaves out `carried_over_amount`, and it is negative once the period goes over its limit. |
+| `data.period.status` | "on_track" \| "close_to_limit" \| "over_limit" | Where `spent_amount` stands against the limit: `over_limit` once it reaches it, `close_to_limit` from 90 % of it on, `on_track` below. A period without a limit is always `on_track`. |
+| `data.period.processing_historical` | boolean | `true` while the transactions that were already in the period when the budget was created, or when what it tracks changed, are still being counted, in the background. Until then `spent_amount`, `remaining_amount` and `status` are provisional: read the budget again in a few seconds. |
+| `data.following_period` | BudgetPeriod |  |
+| `data.following_period.id` | string (uuid) | The period's id. |
+| `data.following_period.start_date` | string (date) | The period's first day. |
+| `data.following_period.end_date` | string (date) | The period's last day, included. |
+| `data.following_period.allocated_amount` | integer | The limit for this period. |
+| `data.following_period.is_one_off` | boolean | Whether the period holds a limit of its own, set with `PATCH /budgets/{budget}/period`, instead of the budget's regular one. |
+| `data.following_period.regular_allocated_amount` | integer | The budget's regular limit, which the period goes back to when its own is reset. The same as `allocated_amount` unless `is_one_off` is `true`. |
+| `data.following_period.carried_over_amount` | integer | What the previous period left over, carried into this one when the budget's `rollover_type` is `carry_over`. |
+| `data.following_period.available_amount` | integer | What can be spent in the period: its `allocated_amount`. It leaves out `carried_over_amount`, as `remaining_amount` does. |
+| `data.following_period.spent_amount` | integer | What the tracked transactions of the period add up to, as a positive number; a refund lowers it. Provisional while `processing_historical` is `true`. |
+| `data.following_period.remaining_amount` | integer | `allocated_amount` minus `spent_amount`, the figure the app shows. It leaves out `carried_over_amount`, and it is negative once the period goes over its limit. |
+| `data.following_period.status` | "on_track" \| "close_to_limit" \| "over_limit" | Where `spent_amount` stands against the limit: `over_limit` once it reaches it, `close_to_limit` from 90 % of it on, `on_track` below. A period without a limit is always `on_track`. |
+| `data.following_period.processing_historical` | boolean | `true` while the transactions that were already in the period when the budget was created, or when what it tracks changed, are still being counted, in the background. Until then `spent_amount`, `remaining_amount` and `status` are provisional: read the budget again in a few seconds. |
+
+#### Example request
+
+```bash
+curl -X PATCH https://whisper.money/api/v1/budgets/0199a3f2-6c1e-7b4d-9a8e-2f5c1d3b4a60/period \
+  -H "Authorization: Bearer $WHISPER_MONEY_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "date": "2026-10-20",
+    "allocated_amount": 90000
+}'
+```
+
+#### Example response
+
+```json
+{
+    "data": {
+        "budget": {
+            "id": "0199a3f8-4c5d-7e6f-8a9b-0c1d2e3f4a5b",
+            "name": "Groceries",
+            "period_type": "monthly",
+            "period_start_day": 1,
+            "rollover_type": "reset",
+            "expense_type": "variable",
+            "is_catch_all": true,
+            "categories": [
+                {
+                    "id": "0199a3f5-2b3c-7d4e-8f5a-6b7c8d9e0f12",
+                    "name": "Groceries"
+                }
+            ],
+            "labels": [
+                {
+                    "id": "0199a3f6-3c4d-7e5f-9a6b-7c8d9e0f1a23",
+                    "name": "Essentials"
+                }
+            ],
+            "currency": "EUR",
+            "current_period": {
+                "id": "0199a3fa-1b2c-7d3e-8f4a-5b6c7d8e9f01",
+                "start_date": "2026-10-01",
+                "end_date": "2026-10-31",
+                "allocated_amount": 50000,
+                "is_one_off": true,
+                "regular_allocated_amount": 50000,
+                "carried_over_amount": 0,
+                "available_amount": 50000,
+                "spent_amount": 32050,
+                "remaining_amount": 17950,
+                "status": "on_track",
+                "processing_historical": true
+            },
+            "archived_at": null,
+            "created_at": "2026-01-15T09:30:00+00:00",
+            "updated_at": "2026-01-20T18:05:00+00:00"
+        },
+        "period": {
+            "id": "0199a3fa-1b2c-7d3e-8f4a-5b6c7d8e9f01",
+            "start_date": "2026-10-01",
+            "end_date": "2026-10-31",
+            "allocated_amount": 50000,
+            "is_one_off": true,
+            "regular_allocated_amount": 50000,
+            "carried_over_amount": 0,
+            "available_amount": 50000,
+            "spent_amount": 32050,
+            "remaining_amount": 17950,
+            "status": "on_track",
+            "processing_historical": true
+        },
+        "following_period": {
+            "id": "0199a3fa-1b2c-7d3e-8f4a-5b6c7d8e9f01",
+            "start_date": "2026-10-01",
+            "end_date": "2026-10-31",
+            "allocated_amount": 50000,
+            "is_one_off": true,
+            "regular_allocated_amount": 50000,
+            "carried_over_amount": 0,
+            "available_amount": 50000,
+            "spent_amount": 32050,
+            "remaining_amount": 17950,
+            "status": "on_track",
+            "processing_historical": true
+        }
+    }
 }
 ```
 

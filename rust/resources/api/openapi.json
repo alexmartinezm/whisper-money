@@ -42,7 +42,7 @@
         },
         {
             "name": "Budgets",
-            "description": "A budget is a spending limit per period over some of your categories and labels. Budgets cover your whole account, not a space, and only ever track your own categories and labels. Amounts are in the minor units of your account's currency, given as `currency`. A budget's period length, start day, rollover and what it tracks are fixed once it is created: to change them, delete the budget and create it again."
+            "description": "A budget is a spending limit per period over some of your categories and labels. Budgets cover your whole account, not a space, and only ever track your own categories and labels. Amounts are in the minor units of your account's currency, given as `currency`. A budget's period length, start day and rollover are fixed once it is created: to change them, delete the budget and create it again."
         },
         {
             "name": "Savings goals",
@@ -3089,7 +3089,7 @@
             },
             "patch": {
                 "operationId": "v1.budgets.update",
-                "description": "Changes only the fields you send: the name, the limit and the expense\ntype. A new `allocated_amount` applies to the period in progress and\nevery later one; past periods keep theirs. `period_type`,\n`period_start_day`, `rollover_type`, `is_catch_all`, `category_ids` and\n`label_ids` are fixed, since the budget's periods are calculated over\nits history: sending any of them is a `422` under that field, and the\nway to change them is to delete the budget and create it again. An\narchived budget can no longer change: `422` under `budget`.",
+                "description": "Changes only the fields you send: the name, the limit, the expense\ntype and what it tracks. A new `allocated_amount` applies to the period\nin progress and every later one; past periods keep theirs, and a period\nwith a limit of its own keeps it. New `category_ids` or `label_ids`\nrecalculate the period in progress in the background\n(`processing_historical`) and leave past periods as they were.\n`period_type`, `period_start_day`, `rollover_type` and `is_catch_all`\nare fixed, since the budget's periods are calculated over its history:\nsending any of them is a `422` under that field, and the way to change\nthem is to delete the budget and create it again. An archived budget can\nno longer change: `422` under `budget`.",
                 "summary": "Update a budget",
                 "tags": [
                     "Budgets"
@@ -3200,6 +3200,97 @@
                                     "required": [
                                         "id",
                                         "deleted"
+                                    ]
+                                }
+                            }
+                        },
+                        "headers": {
+                            "X-RateLimit-Limit": {
+                                "$ref": "#/components/headers/X-RateLimit-Limit"
+                            },
+                            "X-RateLimit-Remaining": {
+                                "$ref": "#/components/headers/X-RateLimit-Remaining"
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                },
+                "x-token-ability": "api:write"
+            }
+        },
+        "/budgets/{budget}/period": {
+            "patch": {
+                "operationId": "v1.budgets.period.update",
+                "description": "Sets the limit of the one period that contains `date`, the one in\nprogress or a later one, and leaves every other period as it is: for a\nmonth with an extraordinary expense. The answer carries that period and\nthe one after it, which keeps the regular limit. Send `reset: true`\ninstead of an amount to put the period back on the regular limit. A\npast period or one more than 12 months ahead is a `422` under `date`,\nand an archived budget a `422` under `budget`.",
+                "summary": "Update a single period",
+                "tags": [
+                    "Budgets"
+                ],
+                "parameters": [
+                    {
+                        "name": "budget",
+                        "in": "path",
+                        "required": true,
+                        "description": "The budget's id.",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UpdateBudgetPeriodRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "The budget, the period changed and the one after it.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "budget": {
+                                                    "$ref": "#/components/schemas/Budget"
+                                                },
+                                                "period": {
+                                                    "$ref": "#/components/schemas/BudgetPeriod"
+                                                },
+                                                "following_period": {
+                                                    "$ref": "#/components/schemas/BudgetPeriod"
+                                                }
+                                            },
+                                            "required": [
+                                                "budget",
+                                                "period",
+                                                "following_period"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
                                     ]
                                 }
                             }
@@ -5402,7 +5493,7 @@
                     },
                     "categories": {
                         "type": "array",
-                        "description": "The categories the budget tracks; tracking a parent category also tracks its children. Fixed once created.",
+                        "description": "The categories the budget tracks; tracking a parent category also tracks its children.",
                         "examples": [
                             [
                                 {
@@ -5429,7 +5520,7 @@
                     },
                     "labels": {
                         "type": "array",
-                        "description": "The labels the budget tracks. Fixed once created.",
+                        "description": "The labels the budget tracks.",
                         "examples": [
                             [
                                 {
@@ -5567,11 +5658,29 @@
                             50000
                         ]
                     },
+                    "is_one_off": {
+                        "type": "boolean",
+                        "description": "Whether the period holds a limit of its own, set with `PATCH /budgets/{budget}/period`, instead of the budget's regular one."
+                    },
+                    "regular_allocated_amount": {
+                        "type": "integer",
+                        "description": "The budget's regular limit, which the period goes back to when its own is reset. The same as `allocated_amount` unless `is_one_off` is `true`.",
+                        "examples": [
+                            50000
+                        ]
+                    },
                     "carried_over_amount": {
                         "type": "integer",
                         "description": "What the previous period left over, carried into this one when the budget's `rollover_type` is `carry_over`.",
                         "examples": [
                             0
+                        ]
+                    },
+                    "available_amount": {
+                        "type": "integer",
+                        "description": "What can be spent in the period: its `allocated_amount`. It leaves out `carried_over_amount`, as `remaining_amount` does.",
+                        "examples": [
+                            50000
                         ]
                     },
                     "spent_amount": {
@@ -5588,9 +5697,21 @@
                             17950
                         ]
                     },
+                    "status": {
+                        "type": "string",
+                        "description": "Where `spent_amount` stands against the limit: `over_limit` once it reaches it, `close_to_limit` from 90 % of it on, `on_track` below. A period without a limit is always `on_track`.",
+                        "enum": [
+                            "on_track",
+                            "close_to_limit",
+                            "over_limit"
+                        ],
+                        "examples": [
+                            "on_track"
+                        ]
+                    },
                     "processing_historical": {
                         "type": "boolean",
-                        "description": "`true` while the transactions that were already in the period when the budget was created are still being added to it, in the background. Until then `spent_amount` and `remaining_amount` are provisional: read the budget again in a few seconds."
+                        "description": "`true` while the transactions that were already in the period when the budget was created, or when what it tracks changed, are still being counted, in the background. Until then `spent_amount`, `remaining_amount` and `status` are provisional: read the budget again in a few seconds."
                     }
                 },
                 "required": [
@@ -5598,9 +5719,13 @@
                     "start_date",
                     "end_date",
                     "allocated_amount",
+                    "is_one_off",
+                    "regular_allocated_amount",
                     "carried_over_amount",
+                    "available_amount",
                     "spent_amount",
                     "remaining_amount",
+                    "status",
                     "processing_historical"
                 ],
                 "title": "BudgetPeriod"
@@ -8945,7 +9070,7 @@
                     },
                     "allocated_amount": {
                         "type": "integer",
-                        "description": "The new limit, in the minor units of your account's currency. It applies to the period in progress and every later one; past periods keep theirs.",
+                        "description": "The new limit, in the minor units of your account's currency. It applies to the period in progress and every later one; past periods keep theirs, and so does a period with a limit of its own (`is_one_off`), which only changes what it goes back to.",
                         "examples": [
                             60000
                         ],
@@ -8958,9 +9083,75 @@
                             "fixed"
                         ],
                         "$ref": "#/components/schemas/BudgetExpenseType"
+                    },
+                    "category_ids": {
+                        "type": "array",
+                        "description": "The ids of the categories to track from now on, each one of your own, 100 at most. They replace the ones the budget tracks; leave the field out to keep them. A budget needs at least one category or label, and a catch-all takes neither.",
+                        "examples": [
+                            [
+                                "0199a3f5-2b3c-7d4e-8f5a-6b7c8d9e0f12"
+                            ]
+                        ],
+                        "items": {
+                            "type": "string",
+                            "format": "uuid"
+                        },
+                        "maxItems": 100,
+                        "uniqueItems": true
+                    },
+                    "label_ids": {
+                        "type": "array",
+                        "description": "The ids of the labels to track from now on, each one of your own, 100 at most. They replace the ones the budget tracks; leave the field out to keep them. An archived label can stay but not be added.",
+                        "examples": [
+                            [
+                                "0199a3f6-3c4d-7e5f-9a6b-7c8d9e0f1a23"
+                            ]
+                        ],
+                        "items": {
+                            "type": "string",
+                            "format": "uuid"
+                        },
+                        "maxItems": 100,
+                        "uniqueItems": true
                     }
                 },
                 "title": "UpdateBudgetRequest"
+            },
+            "UpdateBudgetPeriodRequest": {
+                "type": "object",
+                "properties": {
+                    "date": {
+                        "type": "string",
+                        "format": "date",
+                        "description": "Any day of the period to change: the one in progress or a later one, up to 12 months ahead.",
+                        "examples": [
+                            "2026-10-20"
+                        ]
+                    },
+                    "allocated_amount": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "description": "The limit of that period only, in the minor units of your account's currency. Required unless `reset` is `true`, and refused with it.",
+                        "examples": [
+                            90000
+                        ],
+                        "minimum": 0,
+                        "maximum": 100000000000
+                    },
+                    "reset": {
+                        "type": [
+                            "boolean",
+                            "null"
+                        ],
+                        "description": "`true` to put the period back on the budget's regular limit."
+                    }
+                },
+                "required": [
+                    "date"
+                ],
+                "title": "UpdateBudgetPeriodRequest"
             },
             "UpdateCategoryRequest": {
                 "type": "object",

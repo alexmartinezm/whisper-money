@@ -5,7 +5,7 @@
 //! transaction but transfers between the user's accounts, one-offs and what paid a line the
 //! forecast still projects; only the months since the account's first transaction count. A spend
 //! parent with a budget that fits it takes the budget instead, less the concrete lines of that
-//! parent in the month; the budget covers the accounts in the user's currency, each taking the
+//! parent in the month (a month with a one-off amount takes that one); the budget covers the accounts in the user's currency, each taking the
 //! share of it it spent. A parent under 30 a month in the account's currency joins "Other income"
 //! or "Other spending" (no category). An adjustment the user made replaces the figure for the
 //! months it covers, the latest one winning. In the start month the estimate is what is left after
@@ -13,7 +13,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::civil::Date;
 use serde::Serialize;
@@ -21,6 +20,7 @@ use serde::Serialize;
 use crate::enums::{BudgetPeriodType, ForecastEstimateBasis, ForecastEstimateKind};
 use crate::models::concerns::{Archivable, BelongsToSpace, SoftDeletes};
 use crate::models::{Account, Budget, ForecastEstimateAdjustment, Transaction, User};
+use crate::services::forecast::budget_targets::{self, BudgetLimit};
 use crate::services::forecast::calendar::{month_key, month_start};
 use crate::services::forecast::median_of;
 use crate::services::forecast::occurrences::Occurrence;
@@ -90,9 +90,9 @@ struct EstimateRow {
     by_month_and_day: ByMonthAndDay,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct BudgetShare {
-    limit: i64,
+    limit: BudgetLimit,
     share: f64,
 }
 
@@ -124,9 +124,10 @@ impl EstimateRow {
         clippy::cast_precision_loss,
         reason = "a share of a minor-unit amount, far below 2^52"
     )]
-    fn budget_amount(&self) -> Option<i64> {
+    fn budget_amount(&self, month: &str) -> Option<i64> {
         self.budget
-            .map(|budget| (budget.limit as f64 * budget.share).floor() as i64)
+            .as_ref()
+            .map(|budget| (budget.limit.of_month(month) as f64 * budget.share).floor() as i64)
     }
 
     /// The month's figure before any adjustment: the median, or this account's share of the budget
@@ -136,9 +137,9 @@ impl EstimateRow {
         clippy::cast_precision_loss,
         reason = "a share of a minor-unit amount, far below 2^52"
     )]
-    fn amount_for(&self, concrete_spend: i64) -> i64 {
-        self.budget.map_or(self.median, |budget| {
-            ((budget.limit - concrete_spend).max(0) as f64 * budget.share).floor() as i64
+    fn amount_for(&self, month: &str, concrete_spend: i64) -> i64 {
+        self.budget.as_ref().map_or(self.median, |budget| {
+            ((budget.limit.of_month(month) - concrete_spend).max(0) as f64 * budget.share).floor() as i64
         })
     }
 }
@@ -217,7 +218,11 @@ pub async fn estimate(
             for (index, month) in months.iter().enumerate() {
                 let adjustment = adjustment_covering(bucket_adjustments, month);
                 let planned = adjustment.map_or_else(
-                    || row.amount_for(by_month.and_then(|by_month| by_month.get(month)).copied().unwrap_or(0)),
+                    || {
+                        let concrete_spend = by_month.and_then(|by_month| by_month.get(month)).copied().unwrap_or(0);
+
+                        row.amount_for(month, concrete_spend)
+                    },
                     |adjustment| adjustment.amount.max(0),
                 );
                 let spent = if index == 0 { row.spent_now } else { 0 };
@@ -239,7 +244,7 @@ pub async fn estimate(
                         budget_amount: if adjustment.is_some() {
                             None
                         } else {
-                            row.budget_amount()
+                            row.budget_amount(month)
                         },
                         kind,
                         day,
@@ -253,10 +258,10 @@ pub async fn estimate(
     Ok(estimates)
 }
 
-/// A budget that fits one parent category: its monthly limit and each eligible account's share.
+/// A budget that fits one parent category: its limit and each eligible account's share.
 struct ParentBudget {
     parent: Uuid,
-    limit: i64,
+    limit: BudgetLimit,
     shares: HashMap<Uuid, f64>,
 }
 
@@ -366,7 +371,7 @@ async fn budget_shares(
         })
     };
 
-    Ok(monthly_budgets_by_parent(user_id, space_id, parents)
+    Ok(budget_targets::by_parent(user_id, space_id, parents)
         .await?
         .into_iter()
         .map(|(parent, limit)| {
@@ -394,44 +399,6 @@ fn weights(accounts: &[&Account], weigh: impl Fn(Uuid) -> i64) -> Option<HashMap
             .map(|(id, weight)| (id, weight as f64 / total as f64))
             .collect()
     })
-}
-
-/// The monthly limit of each parent category a budget fits: a live monthly budget that is not a
-/// catch-all, tracks no label and only categories under one parent. Several fitting the same parent
-/// add up; amounts are the latest period's limit.
-async fn monthly_budgets_by_parent(
-    user_id: Uuid,
-    space_id: Uuid,
-    parents: &HashMap<Uuid, Uuid>,
-) -> laravel::Result<Vec<(Uuid, i64)>> {
-    let budgets = Budget::query()
-        .filter(
-            Budget::user_id.eq(user_id)
-                & Budget::for_space(space_id)
-                & Budget::not_deleted()
-                & Budget::not_archived()
-                & Budget::is_catch_all.eq(false)
-                & Budget::period_type.eq(BudgetPeriodType::Monthly),
-        )
-        .doesnt_have(Budget::labels)
-        .with(Budget::categories)
-        .with(Budget::periods.query(|periods| periods.order_by(crate::models::BudgetPeriod::start_date.desc())))
-        .get()
-        .await?;
-    let mut targets: Vec<(Uuid, i64)> = Vec::new();
-
-    for budget in &budgets {
-        let limit = budget.periods.iter().next().map(|period| period.allocated_amount);
-
-        if let (Some(parent), Some(limit)) = (sole_parent(budget, parents), limit) {
-            match targets.iter_mut().find(|(seen, _)| *seen == parent) {
-                Some((_, total)) => *total += limit,
-                None => targets.push((parent, limit)),
-            }
-        }
-    }
-
-    Ok(targets)
 }
 
 /// The names of the live budgets that are not catch-alls the forecast can't stand on: not monthly,
@@ -470,7 +437,7 @@ pub async fn unusable_budget_names(
 }
 
 /// The one top-level category every category of the budget sits under, if there is one.
-fn sole_parent(budget: &Budget, parents: &HashMap<Uuid, Uuid>) -> Option<Uuid> {
+pub(super) fn sole_parent(budget: &Budget, parents: &HashMap<Uuid, Uuid>) -> Option<Uuid> {
     let mut roots: Vec<Option<Uuid>> = Vec::new();
     for category in budget.categories.iter() {
         let root = parents.get(&category.id).copied();
@@ -565,7 +532,7 @@ fn rows(
                 (
                     (ForecastEstimateKind::Expense, Some(budget.parent)),
                     BudgetShare {
-                        limit: budget.limit,
+                        limit: budget.limit.clone(),
                         share: *share,
                     },
                 )
@@ -596,7 +563,7 @@ fn rows(
         let budget = budgeted
             .iter()
             .find(|(seen, _)| *seen == bucket)
-            .map(|(_, budget)| *budget);
+            .map(|(_, budget)| budget.clone());
         let row = EstimateRow {
             median: median_of(
                 past_months
@@ -612,7 +579,8 @@ fn rows(
                 .map(|(month, days)| (month.clone(), days.clone()))
                 .collect(),
         };
-        let folds = budget.is_none() && row.median < small_row && !adjustments.iter().any(|(seen, _)| *seen == bucket);
+        let folds =
+            row.budget.is_none() && row.median < small_row && !adjustments.iter().any(|(seen, _)| *seen == bucket);
         let target = if folds { (bucket.0, None) } else { bucket };
 
         match rows.iter().position(|(seen, _)| *seen == target) {

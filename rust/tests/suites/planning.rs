@@ -6,6 +6,8 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+#[path = "../budget_allocations.rs"]
+mod budget_allocations;
 #[path = "../budget_commands.rs"]
 mod budget_commands;
 #[path = "../budget_notifications.rs"]
@@ -16,6 +18,8 @@ mod budget_pages;
 mod budget_periods;
 #[path = "../budget_service.rs"]
 mod budget_service;
+#[path = "../budget_tracking.rs"]
+mod budget_tracking;
 #[path = "../budget_transactions.rs"]
 mod budget_transactions;
 #[path = "../budgets.rs"]
@@ -50,6 +54,8 @@ mod forecast_matcher;
 mod forecast_matching_flow;
 #[path = "../forecast_matching_parity.rs"]
 mod forecast_matching_parity;
+#[path = "../forecast_one_off_budgets.rs"]
+mod forecast_one_off_budgets;
 #[path = "../forecast_page.rs"]
 mod forecast_page;
 #[path = "../forecast_page_parity.rs"]

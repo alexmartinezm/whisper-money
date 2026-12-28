@@ -384,17 +384,23 @@ pub struct AssignHistoricalTransactionsToBudget {
     pub period: BudgetPeriod,
 }
 
-#[job(queue = "budgets", tries = 3, backoff = 10.seconds())]
+// Two edits of what a budget tracks queue two runs over one period. Side by side, the one that read
+// the older tracking could write last and stay.
+#[job(queue = "budgets", retry_for = 15.minutes(), max_errors = 3, backoff = 10.seconds())]
 impl AssignHistoricalTransactionsToBudget {
+    fn middleware(&self) -> impl IntoMiddleware {
+        WithoutOverlapping::new::<Self>(self.period.id)
+            .release_after(Duration::from_secs(10))
+            .expire_after(Duration::from_secs(600))
+    }
+
     async fn handle(self) -> laravel::Result<()> {
         // Re-read: the period may have moved since the dispatch.
         let period = BudgetPeriod::query()
             .filter(BudgetPeriod::id.eq(self.period.id))
             .first_or_fail()
             .await?;
-        let count = BudgetTransactions::default()
-            .assign_historical_transactions_to_period(&period)
-            .await?;
+        let count = BudgetTransactions::default().recount_period(&period).await?;
         clear_processing_flag(self.period.id).await?;
         tracing::info!(
             budget_id = %self.budget.id,
