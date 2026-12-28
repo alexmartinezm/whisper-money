@@ -414,7 +414,7 @@ CI runs the same commands, split over `.github/workflows/ci.yml`: `static-analys
 with and without the hooks and `rust-shipped-tests` tests it without them; `rust-build` compiles it
 with the hooks once, and `rust-tests` runs those tests from its binaries, in 3 shards. `tests` is
 green when both suites are. Compiled dependencies come from a cache that only
-`.github/workflows/rust-cache.yml` saves, on pushes to `main` and `v1.x`.
+`.github/workflows/rust-cache.yml` saves, on pushes to `main` and `feat/rust`.
 
 Most JSON files of `tests/fixtures` are recorded answers the tests hold the app to, and nothing
 generates them any more. When behaviour changes on purpose, edit the expected values of the cases the
@@ -530,7 +530,7 @@ Server and HTML ready are the fair columns. Compare "Fully loaded" with care: th
 ## The database schema
 
 The schema is a baseline dump, `database/schema/mysql-schema.sql` (embedded in the binary by
-`src/app.rs`), plus the migrations in `database/migrations` for what comes after it (none yet). The dump
+`src/app.rs`), plus the migrations in `database/migrations` for what comes after it. The dump
 is the PHP app's last one.
 
 **The `migrations` table.** The dump creates the tables, then inserts the names of the PHP app's

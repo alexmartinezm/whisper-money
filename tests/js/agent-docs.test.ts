@@ -88,7 +88,16 @@ describe('commands the repository names', () => {
     it('no tracked file tells anyone to run artisan through PHP', () => {
         const { status, stdout, stderr } = spawnSync(
             'git',
-            ['grep', '-IlE', 'php +artisan', '--', '.', ':!CHANGELOG.md'],
+            [
+                'grep',
+                '-IlE',
+                'php +artisan',
+                '--',
+                '.',
+                ':!CHANGELOG.md',
+                // Upstream's past PRs, quoted as they were.
+                ':!evals/*/cases.jsonl',
+            ],
             { cwd: root, encoding: 'utf8' },
         );
 

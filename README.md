@@ -30,7 +30,7 @@ Already self-hosting a 0.x version? See [Upgrading from 0.x](#upgrading-from-0x)
 
 ## Features
 
-- 🔐 **Privacy-first** — You own your data and we never sell it. Self-host it, point the AI at a [local model](#ai-provider) and [turn telemetry off](#telemetry) to keep it entirely on your own infrastructure
+- 🔐 **Privacy-first** — You own your data and we never sell it. Self-host it, point the AI at a [local model](#ai-provider) and leave [telemetry off](#telemetry), its default, to keep it entirely on your own infrastructure
 - 🏦 **Bank account management** — Track multiple accounts in one place, by hand, from an import, or synced straight from your bank with [open banking](#bank-connections-open-banking)
 - 📊 **Transaction categorization** — Automatic and manual categorization
 - 🤖 **Automation rules** — Set up rules to auto-categorize transactions
@@ -172,7 +172,7 @@ The Coolify template and `.env.production.example` already set the ones marked w
 | `STRIPE_WEBHOOK_SECRET` | -       | Stripe webhook signing secret                      |
 | `AI_PROVIDER`           | `gemini`| AI provider for every AI feature (`gemini`, `ollama` or `openai-compatible`) |
 | `ENABLEBANKING_APP_ID`  | -       | Enables [bank connections](#bank-connections-open-banking); blank leaves them off |
-| `TELEMETRY_ENABLED`     | `true`  | Set to `false` to send no usage events to Whisper Money ([Telemetry](#telemetry)) |
+| `TELEMETRY_ENABLED`     | `false` | Set to `true` to send usage events to the PostHog the image was built for ([Telemetry](#telemetry)) |
 | `EMAIL_VERIFICATION_ENABLED` | `true` | Set to `false` to let new users in without verifying their email |
 | `SESSION_DRIVER`        | `database` | Where the sessions are: `database`, `redis`, `file` or `cookie` |
 | `REDIS_HOST`, `REDIS_PORT`, `REDIS_USERNAME`, `REDIS_PASSWORD`, `REDIS_DB` | `127.0.0.1`, `6379`, -, -, `0` | The Redis of `SESSION_DRIVER=redis`; the image runs none. `REDIS_URL` replaces them all |
@@ -187,10 +187,10 @@ The Coolify template and `.env.production.example` already set the ones marked w
 
 ### Telemetry
 
-Telemetry is on by default. The published image sends usage events (page views, clicks without the text clicked, and what is done in the app), tagged with your domain, to Whisper Money's PostHog, and links them to the email and name of whoever is signed in. To turn it off, set this and run `up -d` again (on Coolify, redeploy). PostHog is then never started. A browser that used the app before may open a stored page once more with it on, until its next request to the server:
+Telemetry is off by default in this fork, and no PostHog key comes with it, so it sends nothing. To send usage events (page views, clicks without the text clicked, and what is done in the app), tagged with your domain and linked to the email and name of whoever is signed in, build the image with your own PostHog key ([`docker/rust/README.md`](docker/rust/README.md)) and set this in the container:
 
 ```dotenv
-TELEMETRY_ENABLED=false
+TELEMETRY_ENABLED=true
 ```
 
 ### Upgrading from 0.x
@@ -201,7 +201,7 @@ These steps are for the Docker image and Coolify. An install made with `setup.sh
 git checkout v0.2.16
 ```
 
-The database, the storage volume and `APP_KEY` carry over: keep all three. New in this image: [telemetry](#telemetry), on unless you turn it off. The 0.x image ran PHP with a Redis inside, and the new one refuses to start with some of its settings:
+The database, the storage volume and `APP_KEY` carry over: keep all three. New in this image: [telemetry](#telemetry), off unless you turn it on. The 0.x image ran PHP with a Redis inside, and the new one refuses to start with some of its settings:
 
 1. Save your `APP_KEY`. If you never set one, 0.x printed the one in use in its log at start: copy it before you recreate the container, then set it.
 2. Back up the database.
@@ -226,7 +226,7 @@ docker compose -f docker-compose.production.yml exec mysql \
 | `APP_KEY`                  | Could be empty  | The one you saved                            |
 | `AI_PROVIDER`              | Any `laravel/ai` provider | `gemini`, `ollama` or `openai-compatible` ([AI Provider](#ai-provider)) |
 
-6. Set the image back to `ghcr.io/whisper-money/whisper-money:latest` (with Compose, remove `WHISPER_IMAGE`), pull it and start it. Users who didn't tick "remember me" sign in again once.
+6. Set the image back to `ghcr.io/whisper-money/whisper-money:latest` (with Compose, in `WHISPER_IMAGE`), pull it and start it. Users who didn't tick "remember me" sign in again once.
 
 To stay on PHP, pin the last 0.x image: `ghcr.io/whisper-money/whisper-money:v0.2.16-production`.
 

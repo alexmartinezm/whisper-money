@@ -3,7 +3,6 @@ import { router } from '@inertiajs/react';
 import posthog, { type PostHogConfig } from 'posthog-js';
 import { getStorage } from './safe-storage';
 
-/** The server's `TELEMETRY_ENABLED=false`, which the root view turns into this tag. */
 const isTelemetryOff = (): boolean =>
     typeof document !== 'undefined' &&
     document.querySelector('meta[name="telemetry"][content="off"]') !== null;
@@ -14,9 +13,6 @@ const isPostHogEnabled = (): boolean => {
     }
 
     const enabled = import.meta.env.VITE_POSTHOG_ENABLED;
-    if (enabled === undefined || enabled === '') {
-        return true;
-    }
     return enabled === 'true' || enabled === '1';
 };
 
@@ -25,7 +21,7 @@ const getPostHogApiKey = (): string | undefined => {
 };
 
 const getPostHogHost = (): string => {
-    return import.meta.env.VITE_POSTHOG_HOST || 'https://t.whisper.money';
+    return import.meta.env.VITE_POSTHOG_HOST || 'https://eu.i.posthog.com';
 };
 
 const getPostHogUiHost = (): string => {
@@ -314,8 +310,8 @@ function withPostHog(call: () => void): void {
 }
 
 /**
- * Which install an event or a person comes from. The published image carries
- * whisper.money's key, so self-hosted installs report to the same project.
+ * Which install an event or a person comes from: every copy of an image built
+ * with a key reports to the same project.
  */
 function instanceProperties(): Record<string, unknown> {
     return {

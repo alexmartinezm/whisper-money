@@ -35,6 +35,8 @@ pub struct Account {
     pub position: u32,
     #[default]
     pub hidden_on_dashboard: bool,
+    #[default]
+    pub include_in_net_worth: bool,
     pub archived_at: Option<Timestamp>,
     #[default]
     pub ownership_percentage: i8,

@@ -33,6 +33,8 @@ pub fn configure() -> ApplicationBuilder {
             ("QUEUE_CONNECTION", "sync"),
             ("SESSION_DRIVER", "memory"),
             ("SMS_SENDER", "log"),
+            // Off, its default here, adds a suffix to the Inertia version that upstream's tests don't expect.
+            ("TELEMETRY_ENABLED", "true"),
             ("WORKFLOW_STORE", "memory"),
         ])
         .refresh_database()

@@ -11,7 +11,7 @@ fn without_telemetry() -> Application {
 }
 
 #[laravel::test]
-async fn a_page_leaves_telemetry_on_unless_told_otherwise(app: Application) {
+async fn a_page_leaves_telemetry_on_when_it_is_enabled(app: Application) {
     app.get("/login").await.assert_ok().assert_dont_see_html(OFF);
 }
 

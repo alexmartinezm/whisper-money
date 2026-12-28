@@ -2,6 +2,12 @@
 
 Privacy-first personal finance app. The backend is a [Laravel for Rust](https://laravel.com/rust/docs/0.x) app in `rust/` (read `rust/AGENTS.md` before changing it); the frontend is React 19 with Inertia v3 in `resources/js`, built with Vite and Bun. Some stored names (`App\Jobs\…`) come from the PHP app it replaced.
 
+<!-- fork:start: alexmartinezm/whisper-money only; upstream text stays untouched -->
+## This fork
+
+Read [docs/agents/README.md](docs/agents/README.md) first: the fork's own agent notes (what to read in which order, process rules with their reasons, such as every `gh` command carrying `-R alexmartinezm/whisper-money` and no production data in the repository, the brief template and the evals). Fork code rules stay in `.ai/rules`.
+<!-- fork:end -->
+
 ## Commands
 
 ```bash
