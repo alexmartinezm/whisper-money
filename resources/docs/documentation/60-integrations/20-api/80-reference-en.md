@@ -92,7 +92,7 @@ An automation rule gives a category, labels and a note to the transactions that 
 
 ## Budgets
 
-A budget is a spending limit per period over some of your categories and labels. Budgets cover your whole account, not a space, and only ever track your own categories and labels. Amounts are in the minor units of your account's currency, given as `currency`. A budget's period length, start day, rollover and what it tracks are fixed once it is created: to change them, delete the budget and create it again.
+A budget is a spending limit per period over some of your categories and labels. Budgets cover your whole account, not a space, and only ever track your own categories and labels. Amounts are in the minor units of your account's currency, given as `currency`. A budget's period length, start day and rollover are fixed once it is created: to change them, delete the budget and create it again.
 
 | Endpoint | What it does |
 | --- | --- |
@@ -101,6 +101,7 @@ A budget is a spending limit per period over some of your categories and labels.
 | [`GET /api/v1/budgets/{budget}`](/documentation/api/reference/budgets#retrieve-a-budget) | Retrieve a budget |
 | [`PATCH /api/v1/budgets/{budget}`](/documentation/api/reference/budgets#update-a-budget) | Update a budget |
 | [`DELETE /api/v1/budgets/{budget}`](/documentation/api/reference/budgets#delete-a-budget) | Delete a budget |
+| [`PATCH /api/v1/budgets/{budget}/period`](/documentation/api/reference/budgets#update-a-single-period) | Update a single period |
 
 ## Savings goals
 

@@ -55,7 +55,7 @@ struct Assignment {
 }
 
 /// One instance serves one batch, job or command, memoizing the exchange rates it reads.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct BudgetTransactions {
     rates: ExchangeRates,
 }
@@ -94,13 +94,57 @@ impl BudgetTransactions {
             ))
             .await?;
         transactions.retain(|transaction| !transaction.user.is_deleted());
+        if transactions.is_empty() {
+            return Ok(());
+        }
 
-        let candidates_by_user = candidate_periods(&transactions).await?;
+        // The rates may come over the network, which a lock on the budgets mustn't wait for.
+        if transactions.iter().any(|transaction| {
+            let currency = &transaction.user.currency_code;
+            !source_currency(transaction, currency).eq_ignore_ascii_case(currency)
+        }) {
+            self.plan(&transactions).await?;
+        }
+        let planner = &*self;
+        let (assignments, created) = db::transaction_with_attempts(5, async |_| {
+            hold(&transactions).await?;
+            let assignments = planner.clone().plan(&transactions).await?;
+            let created = apply_assignments(&assignments).await?;
+
+            Ok((assignments, created))
+        })
+        .await?;
+        if !notify {
+            return Ok(());
+        }
+
+        let by_id: HashMap<Uuid, &Transaction> = transactions
+            .iter()
+            .map(|transaction| (transaction.id, transaction))
+            .collect();
+        for assignment in &assignments {
+            let Some(transaction) = by_id.get(&assignment.transaction_id) else {
+                continue;
+            };
+            let created = created.get(&transaction.id).map(Vec::as_slice).unwrap_or_default();
+            // An email that fails never undoes the assignment.
+            if let Err(error) =
+                budget_notifications::handle_assignment(transaction, &assignment.period_ids, created).await
+            {
+                laravel::report(error);
+            }
+        }
+
+        Ok(())
+    }
+
+    async fn plan(&mut self, transactions: &[Transaction]) -> laravel::Result<Vec<Assignment>> {
+        let candidates_by_user = candidate_periods(transactions).await?;
         let mut parent_maps: HashMap<Uuid, HashMap<Uuid, Option<Uuid>>> = HashMap::new();
         let mut claims_by_period: HashMap<Uuid, Vec<Claim>> = HashMap::new();
         let mut assignments: BTreeMap<Uuid, Assignment> = BTreeMap::new();
 
-        for transaction in &transactions {
+        for transaction in transactions {
             let category_match_ids = match transaction.category_id {
                 Some(category_id) => {
                     let map = match parent_maps.entry(transaction.user_id) {
@@ -155,30 +199,7 @@ impl BudgetTransactions {
             );
         }
 
-        let assignments: Vec<Assignment> = assignments.into_values().collect();
-        let created = apply_assignments(&assignments).await?;
-        if !notify {
-            return Ok(());
-        }
-
-        let by_id: HashMap<Uuid, &Transaction> = transactions
-            .iter()
-            .map(|transaction| (transaction.id, transaction))
-            .collect();
-        for assignment in &assignments {
-            let Some(transaction) = by_id.get(&assignment.transaction_id) else {
-                continue;
-            };
-            let created = created.get(&transaction.id).map(Vec::as_slice).unwrap_or_default();
-            // An email that fails never undoes the assignment.
-            if let Err(error) =
-                budget_notifications::handle_assignment(transaction, &assignment.period_ids, created).await
-            {
-                laravel::report(error);
-            }
-        }
-
-        Ok(())
+        Ok(assignments.into_values().collect())
     }
 
     /// Takes a transaction out of every budget.
@@ -258,6 +279,38 @@ impl BudgetTransactions {
                 });
             }
             created += upsert_snapshots(&rows).await?.len();
+        }
+
+        Ok(created)
+    }
+
+    pub async fn recount_period(&mut self, period: &BudgetPeriod) -> laravel::Result<usize> {
+        // Read before what the budget covers, so a transaction recorded in between isn't dropped.
+        let held = BudgetTransaction::query()
+            .filter(BudgetTransaction::budget_period_id.eq(period.id))
+            .get()
+            .await?;
+        let Some(budget) = live_budget(period).await? else {
+            return Ok(0);
+        };
+        let covered: HashSet<Uuid> = historical_transaction_ids(&budget, period).await?.into_iter().collect();
+        let stale: Vec<Uuid> = held
+            .iter()
+            .filter(|row| !covered.contains(&row.transaction_id))
+            .map(|row| row.id)
+            .collect();
+        for chunk in stale.chunks(CHUNK_SIZE) {
+            BudgetTransaction::query()
+                .filter(BudgetTransaction::id.is_in(chunk.to_vec()))
+                .delete()
+                .await?;
+        }
+        let created = self.assign_historical_transactions_to_period(period).await?;
+        if let Some(budget) = live_budget(period).await? {
+            Self::release_from_archive_day(&budget).await?;
+        }
+        if !stale.is_empty() {
+            reset_limit_alerts(BudgetPeriod::id.eq(period.id)).await?;
         }
 
         Ok(created)
@@ -745,28 +798,42 @@ async fn historical_transaction_ids(budget: &Budget, period: &BudgetPeriod) -> l
         .collect())
 }
 
-/// Writes planned assignments so each transaction ends up with a snapshot in exactly its periods,
-/// atomically and retried on deadlocks. Returns the periods each transaction was newly added to,
-/// which the budget emails announce.
 async fn apply_assignments(assignments: &[Assignment]) -> laravel::Result<HashMap<Uuid, Vec<Uuid>>> {
     if assignments.is_empty() {
         return Ok(HashMap::new());
     }
 
-    db::transaction_with_attempts(5, async |_| {
-        let transaction_ids: Vec<Uuid> = assignments.iter().map(|assignment| assignment.transaction_id).collect();
-        // Locked in id order, so two batches sharing rows queue up instead of deadlocking.
-        Transaction::query()
-            .filter(Transaction::id.is_in(transaction_ids))
-            .order_by(Transaction::id)
-            .lock_for_update()
-            .pluck(Transaction::id)
-            .await?;
+    delete_stale_snapshots(assignments).await?;
+    upsert_snapshots(assignments).await
+}
 
-        delete_stale_snapshots(assignments).await?;
-        upsert_snapshots(assignments).await
-    })
-    .await
+/// Before anything about the budgets is read: what one tracks can't change until the snapshots are
+/// written, so an assignment ends before the edit, whose recount then sees its rows, or starts
+/// after it. The budgets go first, as in an archive, which reads the transactions after its budget.
+async fn hold(transactions: &[Transaction]) -> laravel::Result<()> {
+    let user_ids: HashSet<Uuid> = transactions.iter().map(|transaction| transaction.user_id).collect();
+    Budget::query()
+        .filter(Budget::user_id.is_in(user_ids.into_iter().collect::<Vec<_>>()))
+        .order_by(Budget::id)
+        .shared_lock()
+        .pluck(Budget::id)
+        .await?;
+    // Locked in id order, so two batches sharing rows queue up instead of deadlocking.
+    Transaction::query()
+        .filter(
+            Transaction::id.is_in(
+                transactions
+                    .iter()
+                    .map(|transaction| transaction.id)
+                    .collect::<Vec<_>>(),
+            ),
+        )
+        .order_by(Transaction::id)
+        .lock_for_update()
+        .pluck(Transaction::id)
+        .await?;
+
+    Ok(())
 }
 
 /// Drops each transaction's snapshots in periods it no longer belongs in, one delete per distinct

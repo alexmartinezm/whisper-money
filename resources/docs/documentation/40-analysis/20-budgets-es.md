@@ -37,6 +37,10 @@ Ejemplo:
 - Presupuesto por categoría: Supermercado.
 - Presupuesto por etiqueta: Vacaciones, Proyecto, Viaje de trabajo.
 
+Puedes cambiar las categorías y etiquetas de un presupuesto al editarlo. El
+periodo en curso se recalcula con las nuevas, y los periodos pasados se quedan
+como estaban.
+
 ## Buenos ejemplos de presupuesto
 
 <div class="cards-wrapper">
@@ -109,6 +113,23 @@ Cada presupuesto decide qué hacer con lo que sobra:
 - **Arrastrar**: lo que no has gastado se suma al periodo siguiente, y pasarte se
   lo come. Mejor para un presupuesto en el que vas acumulando, como un
   presupuesto anual de viajes.
+
+### Planificar el periodo siguiente
+
+Abre **Planificar el próximo período** en la tarjeta de un presupuesto, o el
+periodo siguiente desde su página, para darle a ese periodo un importe propio:
+más en diciembre, menos en agosto. Los periodos posteriores vuelven al importe
+habitual.
+
+Si después cambias el importe del presupuesto, lo toman el periodo en curso y
+los siguientes, menos el periodo al que diste un importe propio.
+
+## Todos tus presupuestos mensuales juntos
+
+Arriba en la página de Presupuestos, el resumen mensual suma tus presupuestos
+mensuales: lo que has gastado, lo que queda y cuántos están cerca del límite o lo
+han superado. Los trimestrales y anuales muestran lo que les queda en una línea
+aparte. El presupuesto general no se suma.
 
 ## Tipo de gasto
 

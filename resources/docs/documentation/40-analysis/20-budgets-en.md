@@ -37,6 +37,10 @@ Example:
 - Category budget: Groceries.
 - Label budget: Vacation, Project, Business trip.
 
+You can change the categories and labels of a budget when you edit it. The
+period in progress is recalculated with the new ones, and past periods stay as
+they were.
+
 ## Good budget examples
 
 <div class="cards-wrapper">
@@ -109,6 +113,22 @@ Each budget decides what to do with what is left over:
 - **Carry over**: what you did not spend is added to the next period, and going
   over eats into it. Better for a budget you are saving up within, like a yearly
   travel budget.
+
+### Planning the next period
+
+Open **Plan next period** on a budget's card, or the next period from the
+budget's page, to give that period its own amount: more for December, less for
+August. The periods after it go back to the usual amount.
+
+If you later change the budget's amount, the period in progress and the ones
+after it take it, except a period you gave an amount of its own.
+
+## All your monthly budgets together
+
+At the top of the Budgets page, the monthly overview adds up your monthly
+budgets: what you have spent, what is left, and how many are close to or over
+their limit. Quarterly and yearly budgets show what they have left on a line of
+their own. The catch-all budget is not added in.
 
 ## Expense type
 

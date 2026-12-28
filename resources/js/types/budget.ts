@@ -48,7 +48,13 @@ export interface Budget {
     categories?: Category[];
     labels?: Label[];
     periods?: BudgetPeriod[];
+    next_planning_period?: BudgetPlanningPeriod | null;
 }
+
+export type BudgetPlanningPeriod = Pick<
+    BudgetPeriod,
+    'id' | 'start_date' | 'end_date' | 'allocated_amount'
+>;
 
 export interface BudgetCategory {
     id: UUID;
@@ -70,11 +76,32 @@ export interface BudgetPeriod {
     start_date: string;
     end_date: string;
     allocated_amount: number;
+    regular_allocated_amount?: number;
     carried_over_amount: number;
     processing_historical: boolean;
     created_at: string;
     updated_at: string;
     budget_transactions?: BudgetTransaction[];
+}
+
+export type BudgetStatus = 'on_track' | 'close_to_limit' | 'over_limit';
+
+export interface BudgetSummaryGroup {
+    period_type?: BudgetPeriodType;
+    budgets_count: number;
+    total_allocated: number;
+    total_available: number;
+    total_spent: number;
+    total_remaining: number;
+    percentage_used: number;
+    status: BudgetStatus;
+    over_limit_count: number;
+    close_to_limit_count: number;
+}
+
+export interface BudgetSummary extends BudgetSummaryGroup {
+    groups: BudgetSummaryGroup[];
+    catch_all: BudgetSummaryGroup | null;
 }
 
 export interface BudgetTransaction {

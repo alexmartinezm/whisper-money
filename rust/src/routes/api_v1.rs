@@ -95,6 +95,11 @@ const ENDPOINTS: &[(&str, &str, &str)] = &[
     ("GET", "/api/v1/budgets/{budget}", "api.v1.budgets.show"),
     ("PATCH", "/api/v1/budgets/{budget}", "api.v1.budgets.update"),
     ("DELETE", "/api/v1/budgets/{budget}", "api.v1.budgets.destroy"),
+    (
+        "PATCH",
+        "/api/v1/budgets/{budget}/period",
+        "api.v1.budgets.period.update",
+    ),
     ("GET", "/api/v1/savings-goals", "api.v1.savings-goals.index"),
     ("POST", "/api/v1/savings-goals", "api.v1.savings-goals.store"),
     (
@@ -203,6 +208,7 @@ pub fn routes(route: &mut Router) {
         route.get("/budgets/{budget}", budgets::show);
         route.patch("/budgets/{budget}", budgets::update);
         route.delete("/budgets/{budget}", budgets::destroy);
+        route.patch("/budgets/{budget}/period", budgets::update_period);
         route.get("/savings-goals", savings_goals::index);
         route.post("/savings-goals", savings_goals::store);
         route.get("/savings-goals/{savings_goal}", savings_goals::show);

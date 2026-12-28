@@ -60,6 +60,10 @@ fn schedule(schedule: &mut Schedule) {
         .hourly()
         .without_overlapping_for(60.minutes());
 
+    command(schedule, "budgets:recount-overdue")
+        .every_ten_minutes()
+        .without_overlapping_for(10.minutes());
+
     command(schedule, "savings-goals:generate-periods")
         .hourly()
         .without_overlapping_for(60.minutes());

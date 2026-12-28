@@ -15,7 +15,7 @@ use crate::support::money::{to_major, to_minor};
 
 type Key = (String, Date);
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct ExchangeRates {
     api: CurrencyApi,
     rates: HashMap<Key, Rates>,

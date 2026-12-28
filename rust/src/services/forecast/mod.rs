@@ -13,6 +13,7 @@ pub mod alerts;
 pub mod all_accounts;
 pub mod audience;
 pub mod backtest;
+pub mod budget_targets;
 pub mod calendar;
 pub mod context;
 pub mod dashboard_alert;

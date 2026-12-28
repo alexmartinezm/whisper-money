@@ -244,6 +244,7 @@ POST /budgets budgets.store App\Http\Controllers\BudgetController@store
 GET|HEAD /budgets/{budget:id} budgets.show App\Http\Controllers\BudgetController@show
 PATCH /budgets/{budget:id} budgets.update App\Http\Controllers\BudgetController@update
 DELETE /budgets/{budget:id} budgets.destroy App\Http\Controllers\BudgetController@destroy
+PATCH /budgets/{budget:id}/periods/{period:id} budgets.periods.update App\Http\Controllers\BudgetController@updatePeriod
 POST /budgets/{budget:id}/archive budgets.archive App\Http\Controllers\BudgetController@archive
 PATCH /planning/reorder planning.reorder App\Http\Controllers\BudgetController@reorder
 POST /savings-goals savings-goals.store App\Http\Controllers\SavingsGoalController@store
@@ -385,6 +386,7 @@ POST /api/v1/budgets api.v1.budgets.store App\Http\Controllers\Api\V1\BudgetCont
 GET|HEAD /api/v1/budgets/{budget} api.v1.budgets.show App\Http\Controllers\Api\V1\BudgetController@show
 PATCH /api/v1/budgets/{budget} api.v1.budgets.update App\Http\Controllers\Api\V1\BudgetController@update
 DELETE /api/v1/budgets/{budget} api.v1.budgets.destroy App\Http\Controllers\Api\V1\BudgetController@destroy
+PATCH /api/v1/budgets/{budget}/period api.v1.budgets.period.update App\Http\Controllers\Api\V1\BudgetController@updatePeriod
 GET|HEAD /api/v1/savings-goals api.v1.savings-goals.index App\Http\Controllers\Api\V1\SavingsGoalController@index
 POST /api/v1/savings-goals api.v1.savings-goals.store App\Http\Controllers\Api\V1\SavingsGoalController@store
 GET|HEAD /api/v1/savings-goals/{savings_goal} api.v1.savings-goals.show App\Http\Controllers\Api\V1\SavingsGoalController@show

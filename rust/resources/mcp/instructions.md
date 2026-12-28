@@ -27,8 +27,17 @@ app is kept in their books.
   today. `remaining_amount` is the allocated amount minus what was spent, matching
   the figure the app shows. Matching transactions are attached in the background,
   so treat `spent_amount` as provisional while `processing_historical` is true.
-  A budget's period length, start day, rollover and tracked categories are fixed
-  once created: to change those, delete the budget and create it again.
+  `update_budget` changes the name, the limit and the categories and labels it
+  tracks; a tracking change preserves closed periods and recalculates the period
+  in progress. A budget's period length, start day and rollover are fixed once
+  created: to change those, delete the budget and create it again.
+- For a one-off month (an extraordinary expense), use `update_budget_period`: it
+  sets the limit of the single period that contains `date`, the one in progress or
+  a future one up to 12 months ahead, and leaves every other period as it was.
+  Periods report `is_one_off` and the `regular_allocated_amount` they go back to. A
+  later limit change through `update_budget` keeps one-off amounts and only moves
+  their regular one; `update_budget_period` with `reset: true` puts a period back
+  on the regular limit.
 - `get_cashflow`'s summary splits `expense` three ways by budget: `fixed_expense`
   is spending tracked by budgets marked fixed (rent, subscriptions),
   `variable_expense` by budgets marked variable (groceries, leisure), and

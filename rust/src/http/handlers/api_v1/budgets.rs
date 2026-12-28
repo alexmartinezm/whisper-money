@@ -11,17 +11,16 @@ use laravel::validation::invalid;
 use serde_json::{Value, json};
 
 use super::cursor::{self, NEWEST_FIRST};
-use super::input::{ApiInput, Rule, Validator, cast_to_string, int_value, is_empty};
+use super::input::{ApiInput, Rule, Validator, cast_to_string, date_format, int_value, is_empty};
 use super::{Owned, enum_from, found_among, sent_ids};
 use crate::enums::{BudgetExpenseType, BudgetPeriodType, RolloverType};
 use crate::http::handlers::boolean_input;
 use crate::models::concerns::{Archivable, SoftDeletes};
-use crate::models::{Budget, BudgetPeriod, BudgetTransaction, SavingsGoal, User, model_date};
+use crate::models::{Budget, BudgetPeriod, BudgetTransaction, User, model_date};
 use crate::rules::laravel_uuid;
+use crate::services::budget_allocations::{self, PeriodAllocation};
+use crate::services::budget_summary::LimitStatus;
 use crate::services::budgets::{self, BudgetChanges, NewBudget};
-
-/// `Budget::MAX_ALLOCATED_AMOUNT`, the same as a savings goal's.
-const MAX_ALLOCATED_AMOUNT: i64 = SavingsGoal::MAX_AMOUNT;
 
 pub(crate) const PERIOD_TYPES: [&str; 5] = ["monthly", "weekly", "biweekly", "yearly", "quarterly"];
 pub(crate) const ROLLOVER_TYPES: [&str; 2] = ["carry_over", "reset"];
@@ -29,14 +28,7 @@ const EXPENSE_TYPES: [&str; 2] = ["fixed", "variable"];
 
 /// What a budget is built on: its periods are calculated over its history, so these stay as
 /// created.
-const FIXED_FIELDS: [&str; 6] = [
-    "period_type",
-    "period_start_day",
-    "rollover_type",
-    "is_catch_all",
-    "category_ids",
-    "label_ids",
-];
+const FIXED_FIELDS: [&str; 4] = ["period_type", "period_start_day", "rollover_type", "is_catch_all"];
 
 /// The caller's running budgets, newest first, each with the period in progress.
 pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -> laravel::Result<Json<Value>> {
@@ -142,6 +134,19 @@ fn validate_new(
     labels: &[String],
     refusals: IndexMap<String, String>,
 ) -> laravel::Result<()> {
+    let mut validator = Validator::new(input);
+    create_rules(&mut validator, input);
+    validator
+        .field("expense_type", &[Rule::Sometimes, Rule::OneOf(&EXPENSE_TYPES)])
+        .field("is_catch_all", &[Rule::Sometimes, Rule::Boolean]);
+    tracking_rules(&mut validator, categories, labels);
+    let unknown = validator.unknown_field_refusals();
+    validator.add_refusals(refusals.into_iter().chain(unknown).collect());
+
+    validator.finish()
+}
+
+fn tracking_rules(validator: &mut Validator<'_>, categories: &[String], labels: &[String]) {
     // The request's own messages for `exists`.
     let category_is_owned = found_among(categories, || {
         "The :attribute is not one of your categories. A budget can only track your own categories.".to_owned()
@@ -150,11 +155,7 @@ fn validate_new(
         "The :attribute is not one of your labels. A budget can only track your own labels.".to_owned()
     });
 
-    let mut validator = Validator::new(input);
-    create_rules(&mut validator, input);
     validator
-        .field("expense_type", &[Rule::Sometimes, Rule::OneOf(&EXPENSE_TYPES)])
-        .field("is_catch_all", &[Rule::Sometimes, Rule::Boolean])
         .field("category_ids", &[Rule::Sometimes, Rule::Array, Rule::Max(100)])
         .field("label_ids", &[Rule::Sometimes, Rule::Array, Rule::Max(100)])
         // The items a wildcard reaches are validated after every plain field.
@@ -174,31 +175,25 @@ fn validate_new(
                 Rule::Exists(&label_is_owned),
             ],
         );
-    let unknown = validator.unknown_field_refusals();
-    validator.add_refusals(refusals.into_iter().chain(unknown).collect());
-
-    validator.finish()
 }
 
-/// Changes the name, the limit or the expense type. A new limit applies to the period in progress
-/// and every later one. What the budget is built on can't change, nor can an archived budget.
 pub async fn update(
     Authenticated(user): Authenticated<User>,
     Params(id): Params<String>,
     mut request: Request,
 ) -> laravel::Result<Json<Value>> {
     let mut budget = owned(&user, &id).await?;
-    if budget.is_archived() {
-        invalid!(budget => format!(
-            "Budget {} is archived and can no longer be changed. Archiving cannot be undone, but you can still delete it.",
-            budget.id
-        ));
-    }
+    refuse_archived(&budget)?;
 
     let input = ApiInput::read(&mut request).await?;
+    let categories = Owned::Categories
+        .found_of_user(&user, input.get("category_ids"))
+        .await?;
+    let labels = Owned::Labels.found_of_user(&user, input.get("label_ids")).await?;
     let mut validator = Validator::new(&input);
     update_rules(&mut validator);
     validator.field("expense_type", &[Rule::Sometimes, Rule::OneOf(&EXPENSE_TYPES)]);
+    tracking_rules(&mut validator, &categories, &labels);
     let mut refusals = validator.unknown_field_refusals();
     for field in FIXED_FIELDS.into_iter().filter(|field| input.has(field)) {
         refusals.insert(
@@ -216,6 +211,8 @@ pub async fn update(
         BudgetChanges {
             name: input.text("name").map(str::to_owned),
             expense_type: input.text("expense_type").and_then(enum_from),
+            category_ids: input.get("category_ids").map(|ids| sent_ids(Some(ids))),
+            label_ids: input.get("label_ids").map(|ids| sent_ids(Some(ids))),
             ..BudgetChanges::default()
         },
         input.get("allocated_amount").map(int_value),
@@ -223,6 +220,72 @@ pub async fn update(
     .await?;
 
     answer(&user, &fresh(budget.id).await?).await
+}
+
+pub async fn update_period(
+    Authenticated(user): Authenticated<User>,
+    Params(id): Params<String>,
+    mut request: Request,
+) -> laravel::Result<Json<Value>> {
+    let mut budget = owned(&user, &id).await?;
+    refuse_archived(&budget)?;
+
+    let input = ApiInput::read(&mut request).await?;
+    let mut validator = Validator::new(&input);
+    period_rules(&mut validator);
+    let mut refusals = validator.unknown_field_refusals();
+    refusals.extend(amount_or_reset_refusal(&input));
+    validator.add_refusals(refusals);
+    validator.finish()?;
+
+    let allocation = allocate_period(&mut budget, &input).await?;
+    let budget = shown(&user, &[fresh(budget.id).await?]).await?;
+
+    Ok(Json(json!({ "data": {
+        "budget": budget.into_iter().next(),
+        "period": period_with_spending(&allocation.period).await?,
+        "following_period": period_with_spending(&allocation.following).await?,
+    } })))
+}
+
+pub(crate) fn period_rules(validator: &mut Validator<'_>) {
+    validator
+        .field("date", &[Rule::Required, Rule::Check(&date_format)])
+        .field("allocated_amount", &allocated_amount_rules(Rule::Nullable))
+        .field("reset", &[Rule::Nullable, Rule::Boolean]);
+}
+
+pub(crate) fn amount_or_reset_refusal(input: &ApiInput) -> Option<(String, String)> {
+    let resets = input.get("reset").is_some_and(boolean_input);
+    let names_amount = input.get("allocated_amount").is_some_and(|amount| !is_empty(amount));
+
+    (resets == names_amount).then(|| {
+        (
+            "allocated_amount".to_owned(),
+            "Pass either allocated_amount or reset: true.".to_owned(),
+        )
+    })
+}
+
+pub(crate) async fn allocate_period(budget: &mut Budget, input: &ApiInput) -> laravel::Result<PeriodAllocation> {
+    let day = input.text("date").and_then(|date| date.parse().ok()).or_abort(422)?;
+    let amount = input
+        .get("allocated_amount")
+        .filter(|amount| !is_empty(amount))
+        .map(int_value);
+
+    budget_allocations::allocate_period(budget, day, amount).await
+}
+
+fn refuse_archived(budget: &Budget) -> laravel::Result<()> {
+    if budget.is_archived() {
+        invalid!(budget => format!(
+            "Budget {} is archived and can no longer be changed. Archiving cannot be undone, but you can still delete it.",
+            budget.id
+        ));
+    }
+
+    Ok(())
 }
 
 /// Deletes the budget with its periods, archived ones included; the transactions it tracked stay.
@@ -266,7 +329,12 @@ async fn answer(user: &User, budget: &Budget) -> laravel::Result<Json<Value>> {
 
 /// `allocated_amount`'s rules, after `required` or `sometimes`.
 fn allocated_amount_rules(presence: Rule<'static>) -> [Rule<'static>; 4] {
-    [presence, Rule::Integer, Rule::Min(0), Rule::Max(MAX_ALLOCATED_AMOUNT)]
+    [
+        presence,
+        Rule::Integer,
+        Rule::Min(0),
+        Rule::Max(Budget::MAX_ALLOCATED_AMOUNT),
+    ]
 }
 
 /// A new budget needs something to watch, and only one running catch-all is allowed. The field
@@ -471,15 +539,23 @@ pub(crate) async fn current_periods(user: &User, budget_ids: &[Uuid]) -> laravel
     Ok(current)
 }
 
+pub(crate) async fn period_with_spending(period: &BudgetPeriod) -> laravel::Result<Value> {
+    Ok(period_resource(period, period.spent_amount().await?))
+}
+
 fn period_resource(period: &BudgetPeriod, spent: i64) -> Value {
     json!({
         "id": period.id,
         "start_date": period.start_date.to_string(),
         "end_date": period.end_date.to_string(),
         "allocated_amount": period.allocated_amount,
+        "is_one_off": period.is_one_off(),
+        "regular_allocated_amount": period.regular_allocation(),
         "carried_over_amount": period.carried_over_amount,
+        "available_amount": period.allocated_amount,
         "spent_amount": spent,
         "remaining_amount": period.allocated_amount - spent,
+        "status": LimitStatus::of(spent, period.allocated_amount),
         "processing_historical": period.processing_historical,
     })
 }

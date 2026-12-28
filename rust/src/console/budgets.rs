@@ -1,14 +1,16 @@
 //! The budget commands.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use laravel::console::{Console, command};
 use laravel::str::Uuid;
 use laravel::stream::TryStreamExt;
 
-use laravel::model::Relation;
+use laravel::model::{Relation, update};
+use laravel::time::ToSpan;
 
 use crate::currencies;
+use crate::jobs::budgets::RecountBudget;
 use crate::models::concerns::SoftDeletes;
 use crate::models::{Budget, BudgetPeriod, BudgetTransaction, Label, Transaction, User};
 use crate::services::budget_periods;
@@ -67,6 +69,40 @@ pub async fn generate_budget_periods(console: &mut Console) -> laravel::Result<(
 
     console.info(format!("Generated {generated} new periods"));
     console.info(format!("Closed {closed} completed periods"));
+
+    Ok(())
+}
+
+/// Past the 15 minutes a recount is retried for and the 10 its overlap lock can outlive a worker.
+const OVERDUE_AFTER_MINUTES: i64 = 30;
+
+/// Queue again the recounts whose budget is still processing long after they were asked for.
+#[command("budgets:recount-overdue")]
+pub async fn recount_overdue_budgets(console: &mut Console) -> laravel::Result<()> {
+    let asked_before = laravel::now().timestamp() - OVERDUE_AFTER_MINUTES.minutes();
+    let overdue = BudgetPeriod::processing_historical.eq(true)
+        & (BudgetPeriod::updated_at.is_null() | BudgetPeriod::updated_at.le(asked_before))
+        & BudgetPeriod::budget.exists_where(Budget::not_deleted());
+    let budget_ids: BTreeSet<Uuid> = BudgetPeriod::query()
+        .filter(overdue)
+        .pluck(BudgetPeriod::budget_id)
+        .await?
+        .into_iter()
+        .collect();
+
+    for budget_id in &budget_ids {
+        // Moves `updated_at`, so a recount that keeps failing is tried once per wait, not per run.
+        update!(BudgetPeriod::query()
+            .filter(BudgetPeriod::budget_id.eq(*budget_id) & BudgetPeriod::processing_historical.eq(true))
+        {
+            processing_historical: true,
+        })
+        .await?;
+        if let Err(error) = RecountBudget::ask(*budget_id).await {
+            laravel::report(error);
+        }
+    }
+    console.info(format!("Overdue budgets: {}", budget_ids.len()));
 
     Ok(())
 }

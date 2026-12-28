@@ -478,6 +478,7 @@ pub fn routes(route: &mut Router) {
             route.get("/budgets/{budget}", budgets::show);
             route.patch("/budgets/{budget}", budgets::update);
             route.delete("/budgets/{budget}", budgets::destroy);
+            route.patch("/budgets/{budget}/periods/{period}", budgets::update_period);
             route.post("/budgets/{budget}/archive", budgets::archive);
         });
         route.patch("/planning/reorder", planning::update);

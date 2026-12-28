@@ -62,6 +62,16 @@ impl BudgetPeriod {
         Ok(self.allocated_amount - self.spent_amount().await?)
     }
 
+    #[must_use]
+    pub fn regular_allocation(&self) -> i64 {
+        self.regular_allocated_amount.unwrap_or(self.allocated_amount)
+    }
+
+    #[must_use]
+    pub const fn is_one_off(&self) -> bool {
+        self.regular_allocated_amount.is_some()
+    }
+
     /// Periods sharing at least one day with `from..=to`.
     #[must_use]
     pub fn overlapping(from: Date, to: Date) -> Condition {

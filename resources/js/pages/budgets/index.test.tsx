@@ -79,6 +79,10 @@ vi.mock('@/components/savings-goals/savings-goal-list-card', () => ({
 // The page mounts each dialog up to three times: once as the header button,
 // once as the list's trailing card, and once controlled at the bottom. Only the
 // uncontrolled ones render a trigger, so the mocks mirror that.
+vi.mock('@/components/budgets/budget-overview-card', () => ({
+    BudgetOverviewCard: () => <div>budget-overview</div>,
+}));
+
 vi.mock('@/components/budgets/create-budget-dialog', () => ({
     CreateBudgetDialog: ({ trigger, onOpenChange }: DialogMockProps) =>
         onOpenChange ? null : (
@@ -116,10 +120,13 @@ vi.mock('@/components/shared/create-placeholder-card', () => ({
 const budget = { id: '1', name: 'Groceries' } as never;
 const goal = { id: '2', name: 'Japan trip' } as never;
 
+const budgetSummary = {} as never;
+
 function renderPage() {
     return render(
         <BudgetsIndex
             budgets={[budget]}
+            budgetSummary={budgetSummary}
             savingsGoals={[goal]}
             currencyCode="EUR"
         />,
@@ -140,6 +147,34 @@ describe('budgetTypeFilterFromUrl', () => {
         );
         expect(budgetTypeFilterFromUrl('/budgets?show=goals')).toBe('goals');
         expect(budgetTypeFilterFromUrl('/budgets?show=nonsense')).toBe('all');
+    });
+});
+
+describe('BudgetsIndex overview', () => {
+    it.each([
+        ['with a running budget', '/budgets', budget, true],
+        ['in the goals view', '/budgets?show=goals', budget, false],
+        [
+            'when every budget is archived',
+            '/budgets',
+            { id: '1', name: 'Old', archived_at: '2026-01-01' } as never,
+            false,
+        ],
+    ])('settles whether the totals show %s', (_case, url, listed, shown) => {
+        pageUrl = url;
+        render(
+            <BudgetsIndex
+                budgets={[listed]}
+                budgetSummary={budgetSummary}
+                currencyCode="EUR"
+            />,
+        );
+
+        expect(screen.queryAllByText('budget-overview')).toHaveLength(
+            shown ? 1 : 0,
+        );
+        pageUrl = '/budgets';
+        cleanup();
     });
 });
 
@@ -238,6 +273,7 @@ function renderWithArchived(
     render(
         <BudgetsIndex
             budgets={[budget, archivedBudget]}
+            budgetSummary={budgetSummary}
             savingsGoals={[goal, archivedGoal]}
             currencyCode="EUR"
             {...props}
@@ -325,6 +361,7 @@ describe('BudgetsIndex reordering', () => {
         render(
             <BudgetsIndex
                 budgets={[budget, secondBudget]}
+                budgetSummary={budgetSummary}
                 savingsGoals={[goal]}
                 currencyCode="EUR"
             />,
@@ -358,7 +395,13 @@ describe('BudgetsIndex reordering', () => {
         expect(screen.getByLabelText('Edit order')).toBeInTheDocument();
 
         cleanup();
-        render(<BudgetsIndex budgets={[budget]} currencyCode="EUR" />);
+        render(
+            <BudgetsIndex
+                budgets={[budget]}
+                budgetSummary={budgetSummary}
+                currencyCode="EUR"
+            />,
+        );
         expect(screen.queryByLabelText('Edit order')).not.toBeInTheDocument();
     });
 });
@@ -381,6 +424,7 @@ describe('BudgetsIndex monthly savings', () => {
         return render(
             <BudgetsIndex
                 budgets={[budget]}
+                budgetSummary={budgetSummary}
                 savingsGoals={[goal]}
                 monthlySavingsGoals={[emergency, oldFund]}
                 currencyCode="EUR"

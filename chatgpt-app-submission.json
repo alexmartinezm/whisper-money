@@ -307,9 +307,17 @@
     "update_budget": {
       "annotations": { "readOnlyHint": false, "openWorldHint": true, "destructiveHint": true },
       "justifications": {
-        "read_only_justification": "Writes: it renames the user's own budget or changes the amount allocated to its current and future periods.",
+        "read_only_justification": "Writes: it renames the user's own budget, changes the amount allocated to its current and future periods or changes the categories and labels it tracks.",
         "open_world_justification": "Declared open-world because it changes data in the user's Whisper Money account, a service outside ChatGPT. It is limited to that one private account: it never reaches the public internet, a bank or any third party.",
-        "destructive_justification": "Overwrites: the name or limit passed replaces the budget's current value, so the model should confirm the change with the user first. A new limit applies to the period in progress and later ones. Only the name and the limit can change, and no transaction is touched."
+        "destructive_justification": "Overwrites: the name, limit, categories or labels passed replace the budget's current ones, so the model should confirm the change with the user first. A new limit applies to the period in progress and later ones, and new categories or labels recalculate what the period in progress has spent. Closed periods keep their figures, and no transaction is touched."
+      }
+    },
+    "update_budget_period": {
+      "annotations": { "readOnlyHint": false, "openWorldHint": true, "destructiveHint": true },
+      "justifications": {
+        "read_only_justification": "Writes: it sets the limit of a single period of the user's own budget, or puts it back on the regular one.",
+        "open_world_justification": "Declared open-world because it changes data in the user's Whisper Money account, a service outside ChatGPT. It is limited to that one private account: it never reaches the public internet, a bank or any third party.",
+        "destructive_justification": "Overwrites: the amount passed replaces that period's current limit, so the model should confirm the change with the user first. Every other period keeps its limit, closed periods cannot change, and no transaction is touched."
       }
     },
     "delete_budget": {

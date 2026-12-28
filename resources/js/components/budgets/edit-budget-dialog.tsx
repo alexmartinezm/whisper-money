@@ -1,7 +1,6 @@
 import { update } from '@/actions/App/Http/Controllers/BudgetController';
 import { BudgetExpenseTypeField } from '@/components/budgets/budget-expense-type-field';
-import { CategoryBadge } from '@/components/shared/category-combobox';
-import { LabelBadge } from '@/components/shared/label-combobox';
+import InputError from '@/components/input-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { AmountInput } from '@/components/ui/amount-input';
 import { Badge } from '@/components/ui/badge';
@@ -16,6 +15,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { MultiSelect } from '@/components/ui/multi-select';
 import {
     Select,
     SelectContent,
@@ -27,6 +27,7 @@ import {
     Budget,
     BUDGET_PERIOD_TYPES,
     BudgetExpenseType,
+    BudgetPeriod,
     BudgetPeriodType,
     getBudgetPeriodTypeLabel,
     getRolloverTypeLabel,
@@ -34,14 +35,35 @@ import {
     ROLLOVER_TYPES,
     RolloverType,
 } from '@/types/budget';
+import { Category } from '@/types/category';
+import { isArchivedLabel, Label as LabelType } from '@/types/label';
 import { __ } from '@/utils/i18n';
 import { router } from '@inertiajs/react';
 import { Info } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import {
+    categoryTrackingOptions,
+    labelTrackingOptions,
+} from './tracking-options';
+
+function idsOf(tracked: { id: string }[] | undefined): string[] {
+    return tracked?.map(({ id }) => id) ?? [];
+}
+
+function sameIds(left: string[], right: string[]): boolean {
+    return (
+        left.length === right.length && left.every((id) => right.includes(id))
+    );
+}
 
 interface Props {
     budget: Budget;
-    currentPeriod: { allocated_amount: number };
+    currentPeriod: Pick<
+        BudgetPeriod,
+        'allocated_amount' | 'regular_allocated_amount'
+    >;
+    categories: Category[];
+    labels: LabelType[];
     currencyCode?: string;
     open: boolean;
     onOpenChange: (open: boolean) => void;
@@ -50,10 +72,15 @@ interface Props {
 export function EditBudgetDialog({
     budget,
     currentPeriod,
+    categories,
+    labels,
     currencyCode = 'USD',
     open,
     onOpenChange,
 }: Props) {
+    const regularAmount =
+        currentPeriod.regular_allocated_amount ??
+        currentPeriod.allocated_amount;
     const [name, setName] = useState(budget.name);
     const [periodType, setPeriodType] = useState<BudgetPeriodType>(
         budget.period_type as BudgetPeriodType,
@@ -61,48 +88,87 @@ export function EditBudgetDialog({
     const [periodStartDay, setPeriodStartDay] = useState<number>(
         budget.period_start_day || 1,
     );
-    const [allocatedAmount, setAllocatedAmount] = useState<number>(
-        currentPeriod.allocated_amount,
-    );
+    const [allocatedAmount, setAllocatedAmount] =
+        useState<number>(regularAmount);
     const [rolloverType, setRolloverType] = useState<RolloverType>(
         budget.rollover_type as RolloverType,
+    );
+    const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>(
+        idsOf(budget.categories),
+    );
+    const [selectedLabelIds, setSelectedLabelIds] = useState<string[]>(
+        idsOf(budget.labels),
     );
     const [expenseType, setExpenseType] = useState<BudgetExpenseType>(
         budget.expense_type,
     );
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const [errors, setErrors] = useState<Record<string, string>>({});
 
     useEffect(() => {
         if (open && budget) {
             setName(budget.name);
             setPeriodType(budget.period_type as BudgetPeriodType);
             setPeriodStartDay(budget.period_start_day || 1);
-            setAllocatedAmount(currentPeriod.allocated_amount);
+            setAllocatedAmount(regularAmount);
             setRolloverType(budget.rollover_type as RolloverType);
+            setSelectedCategoryIds(idsOf(budget.categories));
+            setSelectedLabelIds(idsOf(budget.labels));
             setExpenseType(budget.expense_type);
+            setErrors({});
         }
-    }, [open, budget, currentPeriod]);
+    }, [open, budget, regularAmount]);
+
+    // An archived label can't be newly tracked, but one the budget already
+    // tracks may stay (the server keeps it) and is removed like any other.
+    const trackedLabelIds = new Set(idsOf(budget.labels));
+    const trackableLabels = labels.filter(
+        (label) => !isArchivedLabel(label) || trackedLabelIds.has(label.id),
+    );
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
+        setErrors({});
+
+        if (
+            !budget.is_catch_all &&
+            selectedCategoryIds.length === 0 &&
+            selectedLabelIds.length === 0
+        ) {
+            setErrors({
+                selection: __(
+                    'You must select at least one category or label.',
+                ),
+            });
+            return;
+        }
+
         setIsSubmitting(true);
 
         router.patch(
             update({ budget: budget.id }).url,
             {
-                name,
-                period_type: periodType,
-                period_start_day: periodTypeHasStartDay(periodType)
-                    ? periodStartDay
-                    : 1,
-                allocated_amount: allocatedAmount,
-                rollover_type: rolloverType,
-                ...(budget.is_catch_all ? {} : { expense_type: expenseType }),
+                // Only what the user changed: the page may show the amount of a
+                // past period, or the budget as it was before another tab's edit.
+                ...(name !== budget.name && { name }),
+                ...(allocatedAmount !== regularAmount && {
+                    allocated_amount: allocatedAmount,
+                }),
+                ...(!sameIds(selectedCategoryIds, idsOf(budget.categories)) && {
+                    category_ids: selectedCategoryIds,
+                }),
+                ...(!sameIds(selectedLabelIds, idsOf(budget.labels)) && {
+                    label_ids: selectedLabelIds,
+                }),
+                ...(expenseType !== budget.expense_type && {
+                    expense_type: expenseType,
+                }),
             },
             {
                 onSuccess: () => {
                     onOpenChange(false);
                 },
+                onError: (responseErrors) => setErrors(responseErrors),
                 onFinish: () => setIsSubmitting(false),
             },
         );
@@ -115,9 +181,7 @@ export function EditBudgetDialog({
                     <DialogHeader>
                         <DialogTitle>{__('Edit Budget')}</DialogTitle>
                         <DialogDescription>
-                            {__(
-                                'Update your budget settings. To change the allocated\n                            amount or tracking, use the budget page directly.',
-                            )}
+                            {__('Update the budget name and what it tracks.')}
                         </DialogDescription>
                     </DialogHeader>
 
@@ -160,25 +224,58 @@ export function EditBudgetDialog({
                                 </>
                             ) : (
                                 <>
-                                    <div className="flex flex-wrap items-center gap-1">
-                                        {budget.categories?.map((category) => (
-                                            <CategoryBadge
-                                                key={category.id}
-                                                category={category}
-                                            />
-                                        ))}
-                                        {budget.labels?.map((label) => (
-                                            <LabelBadge
-                                                key={label.id}
-                                                label={label}
-                                            />
-                                        ))}
+                                    {errors.selection && (
+                                        <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+                                            {errors.selection}
+                                        </div>
+                                    )}
+
+                                    <div className="space-y-2">
+                                        <Label htmlFor="categories">
+                                            {__('Categories')}
+                                        </Label>
+                                        <MultiSelect
+                                            id="categories"
+                                            options={categoryTrackingOptions(
+                                                categories,
+                                            )}
+                                            selected={selectedCategoryIds}
+                                            onChange={setSelectedCategoryIds}
+                                            placeholder={__(
+                                                'Select categories',
+                                            )}
+                                            searchPlaceholder={__(
+                                                'Search categories…',
+                                            )}
+                                            emptyText={__(
+                                                'No categories found.',
+                                            )}
+                                        />
                                     </div>
-                                    <p className="text-sm text-muted-foreground">
-                                        {__(
-                                            'Tracked categories and labels cannot be changed after creation.',
-                                        )}
-                                    </p>
+
+                                    <div className="space-y-2">
+                                        <Label htmlFor="labels">
+                                            {__('Labels')}
+                                        </Label>
+                                        <MultiSelect
+                                            id="labels"
+                                            options={labelTrackingOptions(
+                                                trackableLabels,
+                                            )}
+                                            selected={selectedLabelIds}
+                                            onChange={setSelectedLabelIds}
+                                            placeholder={__('Select labels')}
+                                            searchPlaceholder={__(
+                                                'Search labels…',
+                                            )}
+                                            emptyText={__('No labels found.')}
+                                        />
+                                        <p className="text-sm text-muted-foreground">
+                                            {__(
+                                                'Tracking changes recalculate the active period. Closed periods stay unchanged.',
+                                            )}
+                                        </p>
+                                    </div>
                                 </>
                             )}
                         </div>
@@ -264,6 +361,7 @@ export function EditBudgetDialog({
                                 currencyCode={currencyCode}
                                 required
                             />
+                            <InputError message={errors.allocated_amount} />
 
                             <p className="text-sm text-muted-foreground">
                                 {__(

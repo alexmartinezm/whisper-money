@@ -13,6 +13,7 @@ import {
 } from '@/types/budget';
 import { formatDate } from '@/utils/date';
 import { __ } from '@/utils/i18n';
+import { Link } from '@inertiajs/react';
 import { Archive, Calendar } from 'lucide-react';
 import { useMemo } from 'react';
 
@@ -103,6 +104,25 @@ export function BudgetListCard({ budget, currencyCode }: Props) {
                     )}
                     {periodLabel}
                 </>
+            }
+            subtitle={
+                budget.next_planning_period && !archivedAt ? (
+                    <Link
+                        href={
+                            show(
+                                { budget: budget.id },
+                                {
+                                    query: {
+                                        period: budget.next_planning_period.id,
+                                    },
+                                },
+                            ).url
+                        }
+                        className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                    >
+                        {__('Plan next period')}
+                    </Link>
+                ) : null
             }
             footerStart={
                 <div className="flex flex-wrap items-center gap-1">

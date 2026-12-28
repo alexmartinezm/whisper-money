@@ -1,0 +1,51 @@
+import { LabelIcon } from '@/components/shared/label-icon';
+import { type MultiSelectOption } from '@/components/ui/multi-select';
+import { buildCategoryTree, flattenCategoryTree } from '@/lib/category-tree';
+import * as Icons from '@/lib/lucide-icons';
+import { cn } from '@/lib/utils';
+import { getCategoryColorClasses, type Category } from '@/types/category';
+import {
+    getLabelColorClasses,
+    isArchivedLabel,
+    type Label,
+} from '@/types/label';
+
+export function categoryTrackingOptions(
+    categories: Category[],
+): MultiSelectOption[] {
+    return flattenCategoryTree(buildCategoryTree(categories)).map(
+        (category) => {
+            const colorClasses = getCategoryColorClasses(category.color);
+            const IconComponent = Icons[category.icon as keyof typeof Icons] as
+                Icons.LucideIcon | undefined;
+
+            return {
+                value: category.id,
+                label: category.name,
+                depth: category.depth,
+                parentValue: category.parent_id,
+                icon: IconComponent ? (
+                    <IconComponent className="h-3 w-3 opacity-80" />
+                ) : undefined,
+                badgeClassName: cn(colorClasses.bg, colorClasses.text),
+            };
+        },
+    );
+}
+
+export function labelTrackingOptions(labels: Label[]): MultiSelectOption[] {
+    return labels.map((label) => {
+        const colorClasses = getLabelColorClasses(label.color);
+
+        return {
+            value: label.id,
+            label: label.name,
+            icon: <LabelIcon label={label} className="h-3 w-3 opacity-80" />,
+            badgeClassName: cn(
+                colorClasses.bg,
+                colorClasses.text,
+                isArchivedLabel(label) && 'opacity-60',
+            ),
+        };
+    });
+}

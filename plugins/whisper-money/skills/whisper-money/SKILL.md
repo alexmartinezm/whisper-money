@@ -81,9 +81,13 @@ period covers today, and treat `spent_amount` as provisional while
 `processing_historical` is true.
 
 **"Track my X spending"** — `create_budget` over the categories that matter.
-Period length, start day, rollover and tracked categories are frozen after
-creation, so get them right the first time: confirm them with the user before
-creating, because changing them later means deleting and recreating the budget.
+Period length, start day and rollover are frozen after creation, so get them
+right the first time: confirm them with the user before creating, because
+changing them later means deleting and recreating the budget. The limit and the
+tracked categories and labels can change later with `update_budget`.
+
+**"This month I need more for X"** — `update_budget_period` sets the limit of
+that one period and leaves the others alone; `reset: true` puts it back.
 
 **"Save €300 a month" / "How did my savings go?"** — a `monthly` savings goal
 (`create_savings_goal`): a fixed `amount` or an `income_rate` share of income,

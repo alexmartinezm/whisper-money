@@ -1,0 +1,132 @@
+use laravel::db;
+use laravel::model::update;
+use laravel::prelude::*;
+use laravel::str::Uuid;
+use laravel::time::ToSpan;
+use laravel::time::civil::Date;
+use laravel::validation::invalid;
+
+use crate::models::concerns::{Archivable, SoftDeletes};
+use crate::models::{Budget, BudgetPeriod};
+use crate::services::{budget_notifications, budget_periods};
+
+const ONE_OFF_HORIZON_MONTHS: i64 = 12;
+
+#[derive(Clone, Debug)]
+pub struct PeriodAllocation {
+    pub period: BudgetPeriod,
+    pub following: BudgetPeriod,
+}
+
+pub async fn change_regular(budget: &mut Budget, amount: i64) -> laravel::Result<()> {
+    budget.load_missing(Budget::user).await?;
+    let open = BudgetPeriod::budget_id.eq(budget.id) & BudgetPeriod::end_date.ge(budget.owner_today());
+    let regular = BudgetPeriod::regular_allocated_amount.is_null();
+    let one_off = BudgetPeriod::regular_allocated_amount.is_not_null();
+
+    BudgetPeriod::query()
+        .filter(open.clone() & regular)
+        .update()
+        .allocated_amount(amount)
+        .await?;
+    BudgetPeriod::query()
+        .filter(open.clone() & one_off.clone() & BudgetPeriod::allocated_amount.ne(amount))
+        .update()
+        .regular_allocated_amount(Some(amount))
+        .await?;
+    BudgetPeriod::query()
+        .filter(open & one_off & BudgetPeriod::allocated_amount.eq(amount))
+        .update()
+        .regular_allocated_amount(None::<i64>)
+        .await?;
+
+    Ok(())
+}
+
+pub async fn allocate_period(budget: &mut Budget, day: Date, amount: Option<i64>) -> laravel::Result<PeriodAllocation> {
+    db::transaction(async |_| {
+        lock_running(budget).await?;
+        let today = owner_today(budget).await?;
+        let current = match budget.current_period().await? {
+            Some(current) => current,
+            None => budget_periods::generate_period(budget, None, Some(today), false).await?,
+        };
+        if day < current.start_date {
+            invalid!(date => "That period has already closed; only the period in progress and future ones can change.");
+        }
+        if day > today.saturating_add(ONE_OFF_HORIZON_MONTHS.months()) {
+            invalid!(date => format!(
+                "A one-off allocation can be set at most {ONE_OFF_HORIZON_MONTHS} months ahead."
+            ));
+        }
+
+        let mut period = current.clone();
+        while period.end_date < day {
+            let successor = budget_periods::ensure_successor(budget, &period).await?;
+            // Not every stored chain tiles cleanly: one that doesn't advance would loop forever.
+            if successor.end_date <= period.end_date {
+                invalid!(date => "The budget periods leading to that date could not be resolved.");
+            }
+            period = successor;
+        }
+
+        let allocation = write_one_off(budget, period, amount).await?;
+        if allocation.period.id == current.id {
+            budget_notifications::settle_limit_alerts(&allocation.period).await?;
+        }
+
+        Ok(allocation)
+    })
+    .await
+}
+
+pub async fn plan_next_period(budget: &mut Budget, period_id: Uuid, amount: i64) -> laravel::Result<BudgetPeriod> {
+    db::transaction(async |_| {
+        lock_running(budget).await?;
+        let current = budget.current_period().await?.or_abort(404)?;
+        let next = budget_periods::ensure_successor(budget, &current).await?;
+        if next.id != period_id {
+            laravel::abort!(404);
+        }
+
+        Ok(write_one_off(budget, next, Some(amount)).await?.period)
+    })
+    .await
+}
+
+async fn write_one_off(
+    budget: &mut Budget,
+    mut period: BudgetPeriod,
+    amount: Option<i64>,
+) -> laravel::Result<PeriodAllocation> {
+    let regular = period.regular_allocation();
+    let following = budget_periods::ensure_successor(budget, &period).await?;
+    let allocated_amount = amount.unwrap_or(regular);
+    update!(period {
+        allocated_amount,
+        regular_allocated_amount: (allocated_amount != regular).then_some(regular),
+    })
+    .await?;
+
+    Ok(PeriodAllocation { period, following })
+}
+
+async fn owner_today(budget: &mut Budget) -> laravel::Result<Date> {
+    budget.load_missing(Budget::user).await?;
+
+    Ok(budget.owner_today())
+}
+
+pub(super) async fn lock_running(budget: &Budget) -> laravel::Result<()> {
+    let locked = Budget::query()
+        .filter(Budget::id.eq(budget.id) & Budget::not_deleted())
+        .lock_for_update()
+        .first()
+        .await?
+        .or_abort(404)?;
+    if locked.is_archived() {
+        invalid!(budget => "An archived budget cannot be changed.");
+    }
+
+    Ok(())
+}

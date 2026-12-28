@@ -10,10 +10,11 @@ use laravel::time::civil::Date;
 use laravel::validation::invalid;
 
 use crate::enums::{BudgetExpenseType, BudgetPeriodType, RolloverType};
+use crate::jobs::budgets::RecountBudget;
 use crate::jobs::{AssignHistoricalTransactionsToBudget, RebuildCatchAllBudgetPeriods};
 use crate::models::{Budget, BudgetPeriod, Label, User, UserSetting};
-use crate::services::budget_periods;
 use crate::services::budget_transactions::BudgetTransactions;
+use crate::services::{budget_allocations, budget_periods, budget_tracking};
 
 /// The plain fields of a new budget; the categories and labels it tracks come apart.
 #[derive(Clone, Debug)]
@@ -35,6 +36,8 @@ pub struct BudgetChanges {
     pub period_start_day: Option<Option<i32>>,
     pub rollover_type: Option<RolloverType>,
     pub expense_type: Option<BudgetExpenseType>,
+    pub category_ids: Option<Vec<Uuid>>,
+    pub label_ids: Option<Vec<Uuid>>,
 }
 
 /// Creates a budget with its current and previous period, then backfills both with the transactions
@@ -113,7 +116,11 @@ pub async fn create(
 ///
 /// Fails when the database can't be read or written.
 pub async fn update(budget: &mut Budget, changes: BudgetChanges, allocated_amount: Option<i64>) -> laravel::Result<()> {
-    db::transaction(async |_| {
+    let retracked = db::transaction(async |_| {
+        budget_allocations::lock_running(budget).await?;
+        let retracked =
+            budget_tracking::replace(budget, changes.category_ids.as_deref(), changes.label_ids.as_deref()).await?;
+
         // Only what differs: an edit changing nothing writes nothing, `updated_at` included.
         let name = changes.name.filter(|name| *name != budget.name);
         let period_type = changes.period_type.filter(|kind| *kind != budget.period_type);
@@ -157,17 +164,19 @@ pub async fn update(budget: &mut Budget, changes: BudgetChanges, allocated_amoun
         }
 
         if let Some(allocated_amount) = allocated_amount {
-            budget.load_missing(Budget::user).await?;
-            BudgetPeriod::query()
-                .filter(BudgetPeriod::budget_id.eq(budget.id) & BudgetPeriod::end_date.ge(budget.owner_today()))
-                .update()
-                .allocated_amount(allocated_amount)
-                .await?;
+            budget_allocations::change_regular(budget, allocated_amount).await?;
         }
 
-        Ok(())
+        Ok(retracked)
     })
-    .await
+    .await?;
+
+    // The edit is saved and its flag is up: `budgets:recount-overdue` queues what couldn't be.
+    if retracked && let Err(error) = RecountBudget::ask(budget.id).await {
+        laravel::report(error);
+    }
+
+    Ok(())
 }
 
 /// Soft-deletes a budget; the catch-all takes back what it used to claim.

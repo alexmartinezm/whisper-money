@@ -42,6 +42,8 @@ mod auth;
 mod billing;
 #[path = "../billing_parity.rs"]
 mod billing_parity;
+#[path = "../budget_edits_api.rs"]
+mod budget_edits_api;
 #[path = "../cache_store.rs"]
 mod cache_store;
 #[path = "../cancellation.rs"]

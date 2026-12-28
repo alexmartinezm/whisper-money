@@ -103,6 +103,7 @@ Prueba:
 
 - «¿Cómo voy de presupuesto?»
 - «Créame un presupuesto de 300 al mes para comer fuera.»
+- «Sube el presupuesto del súper a 500 solo en diciembre.»
 
 </div>
 
@@ -393,9 +394,10 @@ de confianza. Son las reglas que sigue la propia app:
   porcentaje de propiedad.** El tipo, la divisa y el banco vienen de la
   conexión, y una cuenta conectada tampoco se puede crear desde aquí: esas las
   [conectas tú en la app](/documentation/accounts/bank-connections).
-- **El periodo de un presupuesto, su día de inicio, el arrastre y las categorías
-  que sigue quedan fijos al crearlo.** Para cambiar cualquiera de esas cosas hay
-  que eliminar el presupuesto y crearlo de nuevo.
+- **El periodo de un presupuesto, su día de inicio y el arrastre quedan fijos al
+  crearlo.** Para cambiarlos hay que eliminar el presupuesto y crearlo de nuevo.
+  Su importe, sus categorías y sus etiquetas sí se pueden cambiar, y también el
+  importe de un solo periodo.
 - **El [tipo de gasto](/documentation/budgets#tipo-de-gasto) de un presupuesto
   se elige en la app.** Un presupuesto que crea el asistente empieza como
   Variable. Para hacerlo Fijo, edítalo en Whisper Money.

@@ -7,17 +7,19 @@ use laravel::inertia::{self, Page, props};
 use laravel::model::ModelList;
 use laravel::prelude::*;
 use laravel::str::Uuid;
+use laravel::time::civil::Date;
 use laravel::validation::{InvalidInput, Rule, Rules, Sometimes, ValidatesRequest, ValidationError};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::enums::BudgetPeriodType;
 use crate::http::handlers::transactions::{Lists, owned_ids, with_split_sibling_columns};
 use crate::http::handlers::{boolean_input, is_empty_value, list_items};
 use crate::models::concerns::{Archivable, SoftDeletes};
 use crate::models::{Account, Budget, BudgetPeriod, BudgetPolicy, BudgetTransaction, SavingsGoal, Transaction, User};
-use crate::services::budget_periods;
+use crate::services::budget_summary::{self, Standing};
 use crate::services::budgets::{self, BudgetChanges, NewBudget};
 use crate::services::savings_goals::{self, monthly};
+use crate::services::{budget_allocations, budget_periods};
 
 /// The form of a new budget. The enums are text so the start day's range, which depends on the
 /// period type, is still checked when the type is not a valid one (monthly is assumed then); the
@@ -49,7 +51,7 @@ impl ValidatesRequest for StoreBudget {
     async fn rules(&self, _request: &Request, rules: Rules) -> laravel::Result<Rules> {
         let period_type = choice(&self.period_type).unwrap_or(BudgetPeriodType::Monthly);
 
-        Ok(start_day_rules(rules, period_type))
+        Ok(amount_limit(start_day_rules(rules, period_type)))
     }
 }
 
@@ -68,6 +70,8 @@ pub struct UpdateBudget {
     expense_type: Sometimes<String>,
     #[validate(min_value(0))]
     allocated_amount: Sometimes<i64>,
+    category_ids: Sometimes<Vec<String>>,
+    label_ids: Sometimes<Vec<String>>,
 }
 
 impl ValidatesRequest for UpdateBudget {
@@ -83,7 +87,23 @@ impl ValidatesRequest for UpdateBudget {
             .and_then(|period_type| choice(period_type))
             .unwrap_or(budget.period_type);
 
-        Ok(start_day_rules(rules, period_type))
+        Ok(amount_limit(start_day_rules(rules, period_type)))
+    }
+}
+
+#[laravel::input]
+pub struct UpdateBudgetPeriod {
+    #[validate(required, min_value(0))]
+    allocated_amount: i64,
+}
+
+impl ValidatesRequest for UpdateBudgetPeriod {
+    async fn authorize(request: &Request) -> laravel::Result<bool> {
+        request.authenticated().await
+    }
+
+    async fn rules(&self, _request: &Request, rules: Rules) -> laravel::Result<Rules> {
+        Ok(amount_limit(rules))
     }
 }
 
@@ -109,12 +129,19 @@ pub async fn index(Authenticated(mut user): Authenticated<User>) -> laravel::Res
         .order_by(Budget::name)
         .get()
         .await?;
-    let periods = current_periods(&budgets, &user).await?;
+    let CurrentPeriods {
+        rows,
+        standings,
+        last_days,
+    } = current_periods(&budgets, &user).await?;
+    let summary = budget_summary::of(&budgets, &standings);
+    let next_periods = next_planning_periods(&budgets, &last_days).await?;
     let budgets = budgets
         .iter_mut()
         .map(|budget| {
             let mut array = serde_json::to_value(&*budget)?;
-            array["periods"] = Value::Array(periods.get(&budget.id).cloned().unwrap_or_default());
+            array["periods"] = Value::Array(rows.get(&budget.id).cloned().unwrap_or_default());
+            array["next_planning_period"] = next_periods.get(&budget.id).cloned().unwrap_or_default();
             Ok(array)
         })
         .collect::<laravel::Result<Vec<_>>>()?;
@@ -153,6 +180,7 @@ pub async fn index(Authenticated(mut user): Authenticated<User>) -> laravel::Res
         "budgets/index",
         props! {
             budgets => budgets,
+            budgetSummary => summary,
             savingsGoals => one_off,
             monthlySavingsGoals => monthly_goals,
             monthlySavingsLastMonth => last_month,
@@ -222,8 +250,18 @@ pub async fn show(
     user.authorize(BudgetPolicy::view, &budget).await?;
     budget.load_missing(Budget::user).await?;
 
-    let viewed = period_to_view(&mut budget, query.period.as_deref()).await?;
+    let current = budget.current_period().await?;
+    let next_planning = next_planning_period(&budget, current.as_ref()).await?;
+    let is_current = |period: &BudgetPeriod| current.as_ref().is_some_and(|current| current.id == period.id);
+    let viewed = period_to_view(
+        &mut budget,
+        query.period.as_deref(),
+        current.as_ref(),
+        next_planning.as_ref(),
+    )
+    .await?;
     let today = budget.owner_today();
+    let is_planning_period = next_planning.as_ref().is_some_and(|next| next.id == viewed.id);
     let viewed_json = period_json(&viewed, true).await?;
 
     let previous = BudgetPeriod::query()
@@ -235,15 +273,21 @@ pub async fn show(
         Some(period) => period_json(&period, false).await?,
         None => Value::Null,
     };
-    let next = BudgetPeriod::query()
-        .filter(
-            BudgetPeriod::budget_id.eq(budget.id)
-                & BudgetPeriod::start_date.gt(viewed.end_date)
-                & BudgetPeriod::start_date.le(today),
-        )
-        .order_by(BudgetPeriod::start_date)
-        .first()
-        .await?;
+    let next = if is_planning_period {
+        None
+    } else if is_current(&viewed) {
+        next_planning
+    } else {
+        BudgetPeriod::query()
+            .filter(
+                BudgetPeriod::budget_id.eq(budget.id)
+                    & BudgetPeriod::start_date.gt(viewed.end_date)
+                    & BudgetPeriod::start_date.le(today),
+            )
+            .order_by(BudgetPeriod::start_date)
+            .first()
+            .await?
+    };
 
     std::slice::from_mut(&mut budget)
         .load((Budget::categories, Budget::labels))
@@ -257,6 +301,7 @@ pub async fn show(
             currentPeriod => viewed_json,
             previousPeriod => previous,
             nextPeriod => next,
+            is_planning_period => is_planning_period,
             categories => lists.categories,
             accounts => lists.accounts,
             banks => lists.banks,
@@ -274,6 +319,13 @@ pub async fn update(
 ) -> laravel::Result<Redirect> {
     user.authorize(BudgetPolicy::update, &budget).await?;
 
+    let mut errors = InvalidInput::new();
+    let category_ids = owned_when_sent(&mut errors, &user, "categories", "category_ids", &form.category_ids).await?;
+    let label_ids = owned_when_sent(&mut errors, &user, "labels", "label_ids", &form.label_ids).await?;
+    if !errors.is_empty() {
+        return Err(errors.into());
+    }
+
     let changes = BudgetChanges {
         name: form.name.present().cloned(),
         period_type: form.period_type.present().and_then(|kind| choice(kind)),
@@ -283,10 +335,27 @@ pub async fn update(
             .map(|day| day.and_then(|day| i32::try_from(day).ok())),
         rollover_type: form.rollover_type.present().and_then(|kind| choice(kind)),
         expense_type: form.expense_type.present().and_then(|kind| choice(kind)),
+        category_ids,
+        label_ids,
     };
     budgets::update(&mut budget, changes, form.allocated_amount.present().copied()).await?;
 
     Ok(to_show(budget.id))
+}
+
+pub async fn update_period(
+    Authenticated(user): Authenticated<User>,
+    Params((budget_id, period_id)): Params<(Uuid, Uuid)>,
+    Valid(form): Valid<UpdateBudgetPeriod>,
+) -> laravel::Result<Redirect> {
+    let mut budget = Budget::find_or_fail(budget_id).await?;
+    user.authorize(BudgetPolicy::update, &budget).await?;
+    let period = budget_allocations::plan_next_period(&mut budget, period_id, form.allocated_amount).await?;
+
+    Ok(Redirect::to(laravel::url::to(&format!(
+        "/budgets/{}?period={}",
+        budget.id, period.id
+    ))))
 }
 
 pub async fn destroy(Authenticated(user): Authenticated<User>, mut budget: Budget) -> laravel::Result<Redirect> {
@@ -304,13 +373,33 @@ pub async fn archive(Authenticated(user): Authenticated<User>, mut budget: Budge
     Ok(to_show(budget.id))
 }
 
-/// The period the page shows: the one asked for (of this budget, already started), or the one
-/// covering today. An archived budget falls back to its last period rather than minting one, and a
-/// running one without a current period gets it, anchored on today.
-async fn period_to_view(budget: &mut Budget, asked: Option<&str>) -> laravel::Result<BudgetPeriod> {
+async fn next_planning_period(
+    budget: &Budget,
+    current: Option<&BudgetPeriod>,
+) -> laravel::Result<Option<BudgetPeriod>> {
+    let Some(current) = current.filter(|_| !budget.is_archived()) else {
+        return Ok(None);
+    };
+
+    budget
+        .periods()
+        .filter(BudgetPeriod::start_date.eq(current.end_date.tomorrow()?))
+        .first()
+        .await
+}
+
+async fn period_to_view(
+    budget: &mut Budget,
+    asked: Option<&str>,
+    current: Option<&BudgetPeriod>,
+    next_planning: Option<&BudgetPeriod>,
+) -> laravel::Result<BudgetPeriod> {
     let today = budget.owner_today();
     if let Some(asked) = asked.filter(|id| !id.is_empty() && *id != "0") {
         let id: Uuid = asked.parse().ok().or_abort(404)?;
+        if let Some(next) = next_planning.filter(|next| next.id == id) {
+            return Ok(next.clone());
+        }
         return BudgetPeriod::query()
             .filter(
                 BudgetPeriod::id.eq(id) & BudgetPeriod::budget_id.eq(budget.id) & BudgetPeriod::start_date.le(today),
@@ -319,8 +408,8 @@ async fn period_to_view(budget: &mut Budget, asked: Option<&str>) -> laravel::Re
             .await;
     }
 
-    if let Some(current) = budget.current_period().await? {
-        return Ok(current);
+    if let Some(current) = current {
+        return Ok(current.clone());
     }
     if budget.is_archived()
         && let Some(last) = budget
@@ -335,8 +424,14 @@ async fn period_to_view(budget: &mut Budget, asked: Option<&str>) -> laravel::Re
     budget_periods::generate_period(budget, None, Some(today), false).await
 }
 
+struct CurrentPeriods {
+    rows: HashMap<Uuid, Vec<Value>>,
+    standings: HashMap<Uuid, Standing>,
+    last_days: HashMap<Uuid, Date>,
+}
+
 /// Each budget's periods covering the user's today, latest start first, with their rows.
-async fn current_periods(budgets: &[Budget], user: &User) -> laravel::Result<HashMap<Uuid, Vec<Value>>> {
+async fn current_periods(budgets: &[Budget], user: &User) -> laravel::Result<CurrentPeriods> {
     let periods = BudgetPeriod::query()
         .filter(
             BudgetPeriod::budget_id.is_in(budgets.iter().map(|budget| budget.id).collect::<Vec<_>>())
@@ -346,19 +441,28 @@ async fn current_periods(budgets: &[Budget], user: &User) -> laravel::Result<Has
         .get()
         .await?;
     let mut rows: HashMap<Uuid, Vec<Value>> = HashMap::new();
+    let mut spent: HashMap<Uuid, i64> = HashMap::new();
     for row in BudgetTransaction::query()
         .filter(BudgetTransaction::budget_period_id.is_in(periods.iter().map(|period| period.id).collect::<Vec<_>>()))
         .order_by(BudgetTransaction::id)
         .get()
         .await?
     {
+        *spent.entry(row.budget_period_id).or_default() += row.amount;
         rows.entry(row.budget_period_id)
             .or_default()
             .push(serde_json::to_value(&row)?);
     }
 
     let mut by_budget: HashMap<Uuid, Vec<Value>> = HashMap::new();
+    let mut standings = HashMap::new();
+    let mut last_days = HashMap::new();
     for period in &periods {
+        standings.entry(period.budget_id).or_insert_with(|| Standing {
+            allocated: period.allocated_amount,
+            spent: spent.get(&period.id).copied().unwrap_or_default(),
+        });
+        last_days.entry(period.budget_id).or_insert(period.end_date);
         let rows = rows.remove(&period.id).unwrap_or_default();
         by_budget
             .entry(period.budget_id)
@@ -366,7 +470,43 @@ async fn current_periods(budgets: &[Budget], user: &User) -> laravel::Result<Has
             .push(with_rows(period, rows)?);
     }
 
-    Ok(by_budget)
+    Ok(CurrentPeriods {
+        rows: by_budget,
+        standings,
+        last_days,
+    })
+}
+
+async fn next_planning_periods(
+    budgets: &[Budget],
+    last_days: &HashMap<Uuid, Date>,
+) -> laravel::Result<HashMap<Uuid, Value>> {
+    let mut starts = Vec::new();
+    for budget in budgets.iter().filter(|budget| !budget.is_archived()) {
+        if let Some(last_day) = last_days.get(&budget.id) {
+            starts.push(BudgetPeriod::budget_id.eq(budget.id) & BudgetPeriod::start_date.eq(last_day.tomorrow()?));
+        }
+    }
+    if starts.is_empty() {
+        return Ok(HashMap::new());
+    }
+
+    Ok(BudgetPeriod::query()
+        .filter(laravel::db::any(starts))
+        .get()
+        .await?
+        .into_iter()
+        .map(|period| {
+            let shown = json!({
+                "id": period.id,
+                "start_date": period.start_date.to_string(),
+                "end_date": period.end_date.to_string(),
+                "allocated_amount": period.allocated_amount,
+            });
+
+            (period.budget_id, shown)
+        })
+        .collect())
 }
 
 /// The period with its rows, each with its transaction (`null` once deleted); with what a
@@ -411,6 +551,7 @@ async fn period_json(period: &BudgetPeriod, detailed: bool) -> laravel::Result<V
 
 fn with_rows(period: &BudgetPeriod, rows: Vec<Value>) -> laravel::Result<Value> {
     let mut array = serde_json::to_value(period)?;
+    array["regular_allocated_amount"] = json!(period.regular_allocation());
     array["budget_transactions"] = Value::Array(rows);
 
     Ok(array)
@@ -463,6 +604,19 @@ async fn owned(
     Ok(valid)
 }
 
+async fn owned_when_sent(
+    errors: &mut InvalidInput,
+    user: &User,
+    table: &str,
+    field: &str,
+    ids: &Sometimes<Vec<String>>,
+) -> laravel::Result<Option<Vec<Uuid>>> {
+    match ids.present() {
+        Some(ids) => owned(errors, user, table, field, Some(&json!(ids))).await.map(Some),
+        None => Ok(None),
+    }
+}
+
 /// The tracking checks, on the input as sent: something to watch, and one running catch-all at
 /// most.
 async fn check_tracking(
@@ -487,6 +641,10 @@ async fn check_tracking(
     }
 
     Ok(())
+}
+
+fn amount_limit(rules: Rules) -> Rules {
+    rules.field("allocated_amount", [Rule::max_value(Budget::MAX_ALLOCATED_AMOUNT)])
 }
 
 /// `period_start_day`'s range for the period type.
