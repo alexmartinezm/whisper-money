@@ -337,7 +337,7 @@ describe('AccountBalancesWidget', () => {
     });
 
     it('does not let the answer to a first click undo a second one', () => {
-        render(widget({ main: {} }));
+        const { rerender } = render(widget({ main: {} }));
         openManager();
         fireEvent.click(
             screen.getByRole('button', { name: 'Exclude from net worth' }),
@@ -346,6 +346,7 @@ describe('AccountBalancesWidget', () => {
         fireEvent.click(
             screen.getByRole('button', { name: 'Include in net worth' }),
         );
+        rerender(widget({ main: { include_in_net_worth: false } }));
         act(() => first.onFinish?.({ interrupted: false }));
 
         expect(

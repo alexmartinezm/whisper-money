@@ -17,7 +17,6 @@ export interface NetWorthEvolutionAccount {
     invested_amount?: number | null;
     linked_loan_account_id?: string | null;
     hidden_on_dashboard?: boolean;
-    /** Only sent, as false, for an account the user left out of net worth. */
     include_in_net_worth?: boolean;
     archived_at?: string | null;
     /**
@@ -51,7 +50,6 @@ export interface AccountWithMetrics extends Account {
     }>;
     investedAmount: number | null;
     hidden_on_dashboard: boolean;
-    /** Unset reads as true. */
     include_in_net_worth?: boolean;
     archived_at: string | null;
     /**

@@ -211,7 +211,6 @@ function AccountBalances({ data }: Pick<SystemWidgetProps, 'data'>) {
                     onSuccess: () => refreshShownPage(),
                     onFinish: () =>
                         setNetWorthOverrides((prev) => {
-                            // Clicked again since: that answer settles it.
                             if (prev[id] !== included) {
                                 return prev;
                             }
