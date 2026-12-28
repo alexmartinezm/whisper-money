@@ -1,5 +1,3 @@
-//! `list_balances`: the balance snapshots the assistant reads.
-
 use app::models::{Account, AccountBalance, BankingConnection, Space, User};
 use laravel::model::create;
 use laravel::testing::prelude::*;

@@ -1,5 +1,3 @@
-//! Whether an account counts in the net worth.
-
 use laravel::model::update;
 use laravel::prelude::*;
 use laravel::validation::{ValidRequest, ValidatesRequest};

@@ -1,5 +1,3 @@
-//! Leaving one account out of the net worth: the switch, and every figure that follows it.
-
 use app::enums::AccountType;
 use app::models::{Account, AccountBalance, PersonalAccessToken, RealEstateDetail, User, UserSetting};
 use app::services::monthly_summary::builder;

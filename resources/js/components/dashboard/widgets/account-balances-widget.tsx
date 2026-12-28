@@ -200,20 +200,26 @@ function AccountBalances({ data }: Pick<SystemWidgetProps, 'data'>) {
                 updateNetWorthInclusion.url(id),
                 { include_in_net_worth: included },
                 {
+                    // Not interrupted by the next change made in the dialog,
+                    // so this one always gets its answer.
+                    async: true,
                     preserveScroll: true,
                     preserveState: true,
                     only: ['netWorthEvolution'],
                     // A partial answer leaves the stored pages and the widgets
                     // of the user's own as they were.
                     onSuccess: () => refreshShownPage(),
-                    onFinish: ({ interrupted }) => {
-                        // The server may have saved it all the same.
-                        if (interrupted) {
-                            refreshShownPage();
-                        } else {
-                            setNetWorthOverrides({});
-                        }
-                    },
+                    onFinish: () =>
+                        setNetWorthOverrides((prev) => {
+                            // Clicked again since: that answer settles it.
+                            if (prev[id] !== included) {
+                                return prev;
+                            }
+                            const next = { ...prev };
+                            delete next[id];
+
+                            return next;
+                        }),
                 },
             );
         },

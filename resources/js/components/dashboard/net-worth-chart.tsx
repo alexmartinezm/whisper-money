@@ -435,13 +435,21 @@ export function NetWorthChart({
             ),
             historySpan: netWorthHistorySpan(chartDataArray, allIncludedIds),
             totalAmount: total,
-            hiddenIncludedCount: countHiddenIncludedAccounts(includedAccounts),
+            // The daily figures don't say which accounts are hidden.
+            hiddenIncludedCount: countHiddenIncludedAccounts(
+                Object.fromEntries(
+                    Object.entries(monthlyData.accounts ?? {}).filter(
+                        ([id]) => id in includedAccounts,
+                    ),
+                ),
+            ),
             accountCurrencies: currencies,
             accountsForHook: allHookAccounts,
             hasLiabilities: hasLiabs,
         };
     }, [
         activeData,
+        monthlyData,
         includeLoansInNetWorthChart,
         includeRealEstateInNetWorthChart,
     ]);

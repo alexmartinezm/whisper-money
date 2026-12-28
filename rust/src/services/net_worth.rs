@@ -145,8 +145,8 @@ pub async fn totals(user: &User, period: Period) -> laravel::Result<Value> {
     Ok(json!({ "current": ends[0], "previous": ends[1], "currency_code": currency }))
 }
 
-/// The balance of every account the user counts at the end of each month (each day, when `daily`) of
-/// the period, in the user's currency. With `unknown_as_null`, a period an account has no figure for reads `null`, as
+/// Every account's balance at the end of each month (each day, when `daily`) of the period, in the
+/// user's currency. With `unknown_as_null`, a period an account has no figure for reads `null`, as
 /// the dashboard chart draws it.
 ///
 /// # Errors

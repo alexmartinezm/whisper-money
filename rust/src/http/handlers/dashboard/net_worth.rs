@@ -15,8 +15,7 @@ pub async fn show(Authenticated(user): Authenticated<User>, request: Request) ->
     Ok(Json(net_worth::totals(&user, period).await?))
 }
 
-/// The balance of every account in the net worth at the end of each month of the range, `null` where
-/// it has no figure. `include_excluded` adds the accounts the user left out.
+/// Every account's balance at the end of each month of the range, `null` where it has no figure.
 pub async fn monthly(Authenticated(user): Authenticated<User>, request: Request) -> laravel::Result<Json<Value>> {
     evolution(&user, &request, false).await
 }

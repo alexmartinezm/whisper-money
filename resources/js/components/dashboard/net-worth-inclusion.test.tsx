@@ -13,9 +13,9 @@ import { NetWorthChart } from './net-worth-chart';
 import { AccountBalancesWidget } from './widgets/account-balances-widget';
 
 interface VisitOptions {
-    only: string[];
+    async?: boolean;
     onSuccess: () => void;
-    onFinish: (visit: { interrupted: boolean }) => void;
+    onFinish?: (visit: { interrupted: boolean }) => void;
 }
 
 const { patch, refreshShownPage, fetchJson } = vi.hoisted(() => ({
@@ -164,6 +164,27 @@ describe('NetWorthChart', () => {
         ).toBeInTheDocument();
     });
 
+    it('says it in the daily view too', async () => {
+        fetchJson.mockResolvedValueOnce({
+            ...evolution({ main: {}, second: {} }, BALANCES),
+            data: [{ date: '2026-11-24', main: 100000, second: 26000 }],
+        });
+        render(
+            <NetWorthChart
+                data={evolution(
+                    { main: {}, second: { hidden_on_dashboard: true } },
+                    BALANCES,
+                )}
+            />,
+        );
+        fireEvent.click(screen.getByText('Daily'));
+        await waitFor(() => expect(total()).toBe('126000'));
+
+        expect(
+            screen.getByText('Includes 1 hidden account'),
+        ).toBeInTheDocument();
+    });
+
     it('asks for the daily figures again once the monthly ones change', async () => {
         const daily = (balances: Record<string, number>) => ({
             ...evolution({ main: {}, second: {} }, balances),
@@ -259,7 +280,7 @@ describe('AccountBalancesWidget', () => {
         rerender(widget({ main: { include_in_net_worth: false } }));
         act(() => {
             lastVisit().onSuccess();
-            lastVisit().onFinish({ interrupted: false });
+            lastVisit().onFinish?.({ interrupted: false });
         });
 
         expect(refreshShownPage).toHaveBeenCalledOnce();
@@ -274,7 +295,7 @@ describe('AccountBalancesWidget', () => {
         fireEvent.click(
             screen.getByRole('button', { name: 'Exclude from net worth' }),
         );
-        act(() => lastVisit().onFinish({ interrupted: false }));
+        act(() => lastVisit().onFinish?.({ interrupted: false }));
 
         expect(
             screen.getByRole('button', { name: 'Exclude from net worth' }),
@@ -282,18 +303,54 @@ describe('AccountBalancesWidget', () => {
         expect(refreshShownPage).not.toHaveBeenCalled();
     });
 
-    it('keeps the choice and asks the server when another change interrupts it', () => {
+    it('shows what the server kept once it answers, whatever else changed meanwhile', () => {
+        let interruptible: VisitOptions | null = null;
+        const interrupted = new Set<VisitOptions>();
+        patch.mockImplementation((_url, _data, options: VisitOptions) => {
+            if (options.async) {
+                return;
+            }
+            if (interruptible) {
+                interrupted.add(interruptible);
+                interruptible.onFinish?.({ interrupted: true });
+            }
+            interruptible = options;
+        });
         render(widget({ main: {} }));
         openManager();
         fireEvent.click(
             screen.getByRole('button', { name: 'Exclude from net worth' }),
         );
-        act(() => lastVisit().onFinish({ interrupted: true }));
+        const toggle = lastVisit();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Hide from dashboard' }),
+        );
+        act(() => {
+            if (!interrupted.has(toggle)) {
+                toggle.onFinish?.({ interrupted: false });
+            }
+        });
 
         expect(
+            screen.getByRole('button', { name: 'Exclude from net worth' }),
+        ).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('does not let the answer to a first click undo a second one', () => {
+        render(widget({ main: {} }));
+        openManager();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Exclude from net worth' }),
+        );
+        const first = lastVisit();
+        fireEvent.click(
             screen.getByRole('button', { name: 'Include in net worth' }),
+        );
+        act(() => first.onFinish?.({ interrupted: false }));
+
+        expect(
+            screen.getByRole('button', { name: 'Exclude from net worth' }),
         ).toBeInTheDocument();
-        expect(refreshShownPage).toHaveBeenCalledOnce();
     });
 
     it('offers no switch on a credit card', () => {
