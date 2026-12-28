@@ -66,6 +66,8 @@ mod env_settings_parity;
 mod error_tracking;
 #[path = "../features.rs"]
 mod features;
+#[path = "../fork_schema.rs"]
+mod fork_schema;
 #[path = "../hashing.rs"]
 mod hashing;
 #[path = "../label_budget_reassignment.rs"]

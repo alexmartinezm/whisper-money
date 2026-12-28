@@ -17,6 +17,8 @@ pub struct BudgetPeriod {
     pub end_date: Date,
     #[default]
     pub allocated_amount: i64,
+    #[serde(skip)]
+    pub regular_allocated_amount: Option<i64>,
     #[default]
     pub processing_historical: bool,
     #[default]

@@ -33,6 +33,7 @@ mod forecast_recurring_kind;
 mod forecast_recurring_view;
 mod forecast_review_completion;
 mod forecast_snapshot;
+mod forecast_transfer_adjustment;
 mod import;
 mod integration_request;
 mod label;
@@ -105,6 +106,9 @@ pub use forecast_recurring_kind::ForecastRecurringKind;
 pub use forecast_recurring_view::{ForecastRecurringView, ForecastRecurringViewFactory};
 pub use forecast_review_completion::{ForecastReviewCompletion, ForecastReviewCompletionFactory};
 pub use forecast_snapshot::{ForecastSnapshot, ForecastSnapshotFactory, ForecastSnapshotPolicy};
+pub use forecast_transfer_adjustment::{
+    ForecastTransferAdjustment, ForecastTransferAdjustmentFactory, ForecastTransferAdjustmentPolicy,
+};
 pub use import::{Import, ImportChunk, ImportFactory, ImportPolicy};
 pub use integration_request::{
     IntegrationRequest, IntegrationRequestFactory, IntegrationRequestVote, IntegrationRequestVoteFactory,

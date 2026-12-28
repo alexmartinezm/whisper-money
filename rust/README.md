@@ -530,7 +530,7 @@ Server and HTML ready are the fair columns. Compare "Fully loaded" with care: th
 ## The database schema
 
 The schema is a baseline dump, `database/schema/mysql-schema.sql` (embedded in the binary by
-`src/app.rs`), plus the migrations in `database/migrations` for what comes after it (none yet). The dump
+`src/app.rs`), plus the migrations in `database/migrations` for what comes after it. The dump
 is the PHP app's last one.
 
 **The `migrations` table.** The dump creates the tables, then inserts the names of the PHP app's
