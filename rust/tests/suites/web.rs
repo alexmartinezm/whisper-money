@@ -76,6 +76,8 @@ mod hashing;
 mod label_budget_reassignment;
 #[path = "../mcp.rs"]
 mod mcp;
+#[path = "../mcp_balances.rs"]
+mod mcp_balances;
 #[path = "../mcp_parity.rs"]
 mod mcp_parity;
 #[path = "../mcp_read_tools_parity.rs"]
@@ -84,6 +86,8 @@ mod mcp_read_tools_parity;
 mod mcp_write_tools_parity;
 #[path = "../mysql_date_parity.rs"]
 mod mysql_date_parity;
+#[path = "../net_worth_inclusion.rs"]
+mod net_worth_inclusion;
 #[path = "../oauth_access_tokens_parity.rs"]
 mod oauth_access_tokens_parity;
 #[path = "../oauth_cookie_parity.rs"]

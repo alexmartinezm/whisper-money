@@ -1,5 +1,6 @@
 import {
     reorder,
+    updateNetWorthInclusion,
     updateVisibility,
 } from '@/actions/App/Http/Controllers/AccountController';
 import { AccountBalanceCard } from '@/components/dashboard/account-balance-card';
@@ -12,6 +13,7 @@ import {
     type AccountWithMetrics,
 } from '@/hooks/use-dashboard-data';
 import { useLocale } from '@/hooks/use-locale';
+import { refreshShownPage } from '@/lib/offline/install-offline-page-cache';
 import { __ } from '@/utils/i18n';
 import { Deferred, router } from '@inertiajs/react';
 import { Pencil } from 'lucide-react';
@@ -94,13 +96,12 @@ function AccountBalances({ data }: Pick<SystemWidgetProps, 'data'>) {
     );
 
     // Archived accounts stay in the payload so the chart keeps their history,
-    // but they are off the dashboard itself: no card, no row in the manager.
+    // but they are off the dashboard itself: no card, no row in the manager. A
+    // folded mortgage has its row, as it counts in net worth apart from its
+    // property.
     const manageableAccounts = useMemo(
-        () =>
-            accountMetrics.filter(
-                (a) => !linkedLoanAccountIds.has(a.id) && !a.archived_at,
-            ),
-        [accountMetrics, linkedLoanAccountIds],
+        () => accountMetrics.filter((a) => !a.archived_at),
+        [accountMetrics],
     );
 
     const [editOpen, setEditOpen] = useState(false);
@@ -131,9 +132,23 @@ function AccountBalances({ data }: Pick<SystemWidgetProps, 'data'>) {
         [hiddenOverrides],
     );
 
+    const [netWorthOverrides, setNetWorthOverrides] = useState<
+        Record<string, boolean>
+    >({});
+    const isIncludedInNetWorth = useCallback(
+        (account: AccountWithMetrics) =>
+            netWorthOverrides[account.id] ??
+            account.include_in_net_worth ??
+            true,
+        [netWorthOverrides],
+    );
+
     const gridAccounts = useMemo(
-        () => orderedAccounts.filter((a) => !isHidden(a)),
-        [orderedAccounts, isHidden],
+        () =>
+            orderedAccounts.filter(
+                (a) => !linkedLoanAccountIds.has(a.id) && !isHidden(a),
+            ),
+        [orderedAccounts, linkedLoanAccountIds, isHidden],
     );
 
     const handleReorder = useCallback(
@@ -172,6 +187,38 @@ function AccountBalances({ data }: Pick<SystemWidgetProps, 'data'>) {
                             ...prev,
                             [id]: !hidden,
                         })),
+                },
+            );
+        },
+        [],
+    );
+
+    const handleToggleNetWorth = useCallback(
+        (id: string, included: boolean) => {
+            setNetWorthOverrides((prev) => ({ ...prev, [id]: included }));
+            router.patch(
+                updateNetWorthInclusion.url(id),
+                { include_in_net_worth: included },
+                {
+                    // Not interrupted by the next change made in the dialog,
+                    // so this one always gets its answer.
+                    async: true,
+                    preserveScroll: true,
+                    preserveState: true,
+                    only: ['netWorthEvolution'],
+                    // A partial answer leaves the stored pages and the widgets
+                    // of the user's own as they were.
+                    onSuccess: () => refreshShownPage(),
+                    onFinish: () =>
+                        setNetWorthOverrides((prev) => {
+                            if (prev[id] !== included) {
+                                return prev;
+                            }
+                            const next = { ...prev };
+                            delete next[id];
+
+                            return next;
+                        }),
                 },
             );
         },
@@ -250,8 +297,10 @@ function AccountBalances({ data }: Pick<SystemWidgetProps, 'data'>) {
                 onOpenChange={setEditOpen}
                 accounts={orderedAccounts}
                 isHidden={isHidden}
+                isIncludedInNetWorth={isIncludedInNetWorth}
                 onReorder={handleReorder}
                 onToggleVisibility={handleToggleVisibility}
+                onToggleNetWorth={handleToggleNetWorth}
             />
         </>
     );

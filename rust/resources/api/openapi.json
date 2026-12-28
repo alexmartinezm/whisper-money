@@ -3743,7 +3743,7 @@
         "/analytics/net-worth": {
             "get": {
                 "operationId": "v1.analytics.net-worth",
-                "description": "Your net worth at the end of a date range against the end of the\nprevious period, and every account's balance over the range, monthly or\ndaily. A monthly range can touch at most 120 calendar months, a daily\none cover at most 366 days.",
+                "description": "Your net worth at the end of a date range against the end of the\nprevious period, and every account's balance over the range, monthly or\ndaily. The accounts you left out of your net worth are not in either. A monthly range can touch at most 120 calendar months, a daily\none cover at most 366 days.",
                 "summary": "Retrieve the net worth",
                 "tags": [
                     "Analytics"
@@ -6793,7 +6793,7 @@
                     },
                     "accounts": {
                         "type": "array",
-                        "description": "Every account the evolution covers, archived ones and the ones left out of `net_worth` included: its id, name, type, own currency, and whether it is part of `net_worth`.",
+                        "description": "Every account the evolution covers, archived ones and those whose type your settings leave out of `net_worth` included, but not the ones you left out of your net worth one by one: its id, name, type, own currency, and whether it is part of `net_worth`.",
                         "examples": [
                             [
                                 {

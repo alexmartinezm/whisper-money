@@ -5,6 +5,7 @@ import {
     computeMoMPercent,
     computeNetWorthBarScaling,
     computeNetWorthSeries,
+    countHiddenIncludedAccounts,
     formatPercentValue,
     getAccountSign,
     isLiabilityType,
@@ -101,6 +102,32 @@ describe('netWorthContribution', () => {
     it('lets a negative asset balance reduce net worth', () => {
         // Regression: an overdrawn checking account must subtract, not add.
         expect(netWorthContribution('checking', -23528)).toBe(-23528);
+    });
+});
+
+describe('countHiddenIncludedAccounts', () => {
+    it('counts hidden accounts that still contribute to net worth', () => {
+        const hidden = {
+            type: 'savings',
+            currency_code: 'EUR',
+            hidden_on_dashboard: true,
+        } as const;
+        const accounts: Record<string, AccountInfo> = {
+            visible: { ...hidden, id: 'visible', hidden_on_dashboard: false },
+            hiddenIncluded: { ...hidden, id: 'hiddenIncluded' },
+            hiddenExcluded: {
+                ...hidden,
+                id: 'hiddenExcluded',
+                include_in_net_worth: false,
+            },
+            hiddenArchived: {
+                ...hidden,
+                id: 'hiddenArchived',
+                archived_at: '2026-01-10T00:00:00Z',
+            },
+        };
+
+        expect(countHiddenIncludedAccounts(accounts)).toBe(1);
     });
 });
 
@@ -216,6 +243,40 @@ describe('computeNetWorthSeries', () => {
         });
 
         expect(result[0].value).toBe(10000);
+    });
+
+    it('excludes accounts opted out of net worth', () => {
+        const data = [{ month: '2025-01', checking: 10000, savings: 25000 }];
+        const accounts = createAccounts({
+            checking: 'checking',
+            savings: 'savings',
+        });
+        accounts.savings.include_in_net_worth = false;
+
+        const result = computeNetWorthSeries(data, accounts);
+
+        expect(result[0].value).toBe(10000);
+    });
+
+    it('does not let dashboard visibility alter net worth inclusion', () => {
+        const data = [
+            { month: '2025-01', visible: 100, hidden: 50, excluded: 200 },
+        ];
+        const accounts = createAccounts({
+            visible: 'checking',
+            hidden: 'savings',
+            excluded: 'checking',
+        });
+        accounts.hidden.hidden_on_dashboard = true;
+        accounts.excluded.include_in_net_worth = false;
+
+        const hiddenResult = computeNetWorthSeries(data, accounts);
+
+        accounts.hidden.hidden_on_dashboard = false;
+        const visibleResult = computeNetWorthSeries(data, accounts);
+
+        expect(hiddenResult[0].value).toBe(150);
+        expect(visibleResult[0].value).toBe(150);
     });
 
     it('preserves timestamp if present', () => {

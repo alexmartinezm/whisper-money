@@ -18,7 +18,7 @@ mod widgets;
 use super::tool::Tool;
 
 /// In the order `WhisperMoneyServer` lists them.
-pub const ALL: [&Tool; 53] = [
+pub const ALL: [&Tool; 54] = [
     &transactions::SEARCH,
     &analytics::SPENDING_BY_CATEGORY,
     &analytics::SPENDING_BY_LABEL,
@@ -29,6 +29,7 @@ pub const ALL: [&Tool; 53] = [
     &analytics::CREDIT_CARD_USAGE,
     &analytics::MONTHLY_SAVINGS,
     &listings::ACCOUNTS,
+    &listings::BALANCES,
     &listings::CATEGORIES,
     &listings::LABELS,
     &planning::BUDGETS,

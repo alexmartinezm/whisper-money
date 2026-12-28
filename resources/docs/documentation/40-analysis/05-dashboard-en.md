@@ -69,7 +69,8 @@ Net worth adds up your accounts' balances, converted to your currency:
 The [Accounts page](/documentation/accounts#net-worth) has the same rules, and
 [Credit cards](/documentation/accounts/credit-cards) explains why cards are left
 out. Accounts hidden from the dashboard still count: hiding only takes the card
-away.
+away. To keep one account out,
+[leave it out of your net worth](#leaving-an-account-out-of-net-worth).
 
 ### Including loans and real estate
 
@@ -134,12 +135,24 @@ update their balance on their own, so theirs is not clickable.
 Press the pencil next to **Accounts** to open **Edit accounts**:
 
 - The eye on each row hides that account from the dashboard, or brings it back.
+- The chart icon leaves that account out of your net worth, or counts it again.
 - The handle on the right drags it to a new position.
 
 The order is shared with the Accounts page. Hiding only affects the dashboard:
 the account still counts towards net worth and appears everywhere else. To put
 away an account you no longer use,
 [archive it](/documentation/accounts#archiving-an-account) instead.
+
+### Leaving an account out of net worth
+
+In **Edit accounts**, press the chart icon on an account to leave it out. Its
+card stays on the dashboard, and your net worth stops counting it everywhere:
+the chart with its past months, the achievements, the monthly summary, the API
+and the AI Connector.
+
+A loan or a real estate account counts only when its type is included in the
+chart's settings and its own icon is on. A property and its mortgage have an
+icon each. Credit cards have none, as they never count.
 
 ## Spending blocks
 
@@ -240,8 +253,9 @@ turning privacy mode off and on hides every block again.
 ### Why doesn't my net worth match the sum of my account cards?
 
 The cards include accounts that net worth leaves out: credit cards always, and
-loans and real estate unless you include them. A real estate card with a
-mortgage also shows equity rather than market value.
+loans and real estate unless you include them, and any account you left out
+yourself. A real estate card with a mortgage also shows equity rather than
+market value.
 
 ### Why is my loan or my flat missing from net worth?
 
@@ -251,7 +265,9 @@ Loans and real estate start off for new users. Switch on **Include loans** or
 ### I hid an account. Why is it still in the chart?
 
 Hiding takes the card off the dashboard and nothing else. The account still
-counts towards net worth. Archive it if you no longer use it.
+counts towards net worth.
+[Leave it out](#leaving-an-account-out-of-net-worth) if you don't want it to, or
+archive it if you no longer use it.
 
 ### Why is the Top labels card missing?
 

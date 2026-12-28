@@ -4,6 +4,7 @@
 pub mod archive;
 pub mod credit_card_detail;
 pub mod loan_detail;
+pub mod net_worth_inclusion;
 pub mod order;
 pub mod real_estate_detail;
 pub mod show;

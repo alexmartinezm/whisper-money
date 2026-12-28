@@ -97,7 +97,7 @@ pub(crate) async fn record(account: &Account, input: &ApiInput) -> laravel::Resu
     Ok((data, created))
 }
 
-fn resource(balance: &AccountBalance) -> Value {
+pub(crate) fn resource(balance: &AccountBalance) -> Value {
     json!({
         "id": balance.id,
         "account_id": balance.account_id,

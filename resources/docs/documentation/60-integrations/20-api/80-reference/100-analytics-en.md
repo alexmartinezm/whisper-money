@@ -219,7 +219,7 @@ curl "https://whisper.money/api/v1/analytics/cashflow?from=2026-10-01&to=2026-10
 
 `GET /api/v1/analytics/net-worth`
 
-Your net worth at the end of a date range against the end of the previous period, and every account's balance over the range, monthly or daily. A monthly range can touch at most 120 calendar months, a daily one cover at most 366 days.
+Your net worth at the end of a date range against the end of the previous period, and every account's balance over the range, monthly or daily. The accounts you left out of your net worth are not in either. A monthly range can touch at most 120 calendar months, a daily one cover at most 366 days.
 
 **Scope:** read. A personal token needs `api:read`; an OAuth token needs `api:use`.
 
@@ -242,7 +242,7 @@ Your net worth at the end of a date range against the end of the previous period
 | `data.granularity` | "monthly" \| "daily" | `monthly` or `daily`, as requested. |
 | `data.net_worth` | integer | Your net worth on `to`: the balances of the accounts with `counts_in_net_worth`, converted to `currency`, a loan's debt counting against it. Credit cards are never part of it, and loans and real estate only when your net worth settings include them. |
 | `data.previous_net_worth` | integer | Your net worth at the end of the previous period: the same number of days right before `from`, or the same number of whole months when the range is whole months. |
-| `data.accounts` | array of object | Every account the evolution covers, archived ones and the ones left out of `net_worth` included: its id, name, type, own currency, and whether it is part of `net_worth`. |
+| `data.accounts` | array of object | Every account the evolution covers, archived ones and those whose type your settings leave out of `net_worth` included, but not the ones you left out of your net worth one by one: its id, name, type, own currency, and whether it is part of `net_worth`. |
 | `data.accounts[].id` | string |  |
 | `data.accounts[].name` | string |  |
 | `data.accounts[].type` | string |  |

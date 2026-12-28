@@ -194,6 +194,11 @@ monthly summary email follow it too. Both start off for new users, so your first
 chart shows money you can use rather than a mortgage or a flat. Users who were
 already here keep the setting they had.
 
+You can also
+[leave a single account out](/documentation/dashboard#leaving-an-account-out-of-net-worth)
+from the dashboard. An account counts only when its type counts and you have not
+left it out.
+
 ## Connected and manual accounts
 
 You can keep an account up to date by hand, or connect it so it updates itself.
@@ -277,7 +282,9 @@ chart settings to leave it out.
 ### Why don't my loan or my flat show up in net worth?
 
 Loans and real estate start off for new users. Switch on **Include loans** or
-**Include real estate** in the net worth chart settings.
+**Include real estate** in the net worth chart settings, and check that you have
+not
+[left the account out](/documentation/dashboard#leaving-an-account-out-of-net-worth).
 
 ### Why is my credit card not reducing net worth?
 

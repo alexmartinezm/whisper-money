@@ -17,6 +17,7 @@ export interface NetWorthEvolutionAccount {
     invested_amount?: number | null;
     linked_loan_account_id?: string | null;
     hidden_on_dashboard?: boolean;
+    include_in_net_worth?: boolean;
     archived_at?: string | null;
     /**
      * The first day the account's balance is known for (`YYYY-MM-DD`), or
@@ -49,6 +50,7 @@ export interface AccountWithMetrics extends Account {
     }>;
     investedAmount: number | null;
     hidden_on_dashboard: boolean;
+    include_in_net_worth?: boolean;
     archived_at: string | null;
     /**
      * False when no balance was ever recorded, so the card asks for one
@@ -174,6 +176,7 @@ export function deriveAccountMetrics(
             balanceSince: account.balance_since ?? null,
             investedAmount: account.invested_amount ?? null,
             hidden_on_dashboard: account.hidden_on_dashboard ?? false,
+            include_in_net_worth: account.include_in_net_worth ?? true,
             archived_at: account.archived_at ?? null,
         } as AccountWithMetrics;
     });

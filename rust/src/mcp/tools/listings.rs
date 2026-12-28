@@ -3,10 +3,14 @@
 
 use serde_json::{Map, Value, json};
 
+use super::accounts::balance_row;
+use crate::http::handlers::api_v1::balances::resource as snapshot_resource;
 use crate::http::handlers::api_v1::enum_value;
+use crate::http::handlers::api_v1::input::{Rule, Validator, int_value, lenient_day};
+use crate::http::handlers::api_v1::transactions::date_rules;
 use crate::mcp::tool::{READ, Tool, ToolCall};
 use crate::models::concerns::{Archivable, SoftDeletes};
-use crate::models::{Account, AutomationRule, Category, Label, User, model_date};
+use crate::models::{Account, AccountBalance, AutomationRule, Category, Label, User, model_date};
 use crate::services::achievements::progress;
 use crate::services::credit_cards::CreditCardStatements;
 use crate::space_resolver::owned_in_space;
@@ -70,6 +74,64 @@ async fn accounts(mut call: ToolCall) -> laravel::Result<Value> {
     }
 
     Ok(json!({ "space_id": space.id, "accounts": shown }))
+}
+
+const DEFAULT_BALANCES: i64 = 100;
+
+pub static BALANCES: Tool = Tool {
+    name: "list_balances",
+    description: "List account balance snapshots in a space, newest first, in each account currency's minor units. Covers bank-connected accounts as well as manual ones: a bank balance can be read, not written.",
+    arguments: || {
+        json!({
+            "account_id": { "type": "string", "description": "Only snapshots of this account. Defaults to every account in the space." },
+            "from": { "type": "string", "description": "Earliest snapshot date, YYYY-MM-DD." },
+            "to": { "type": "string", "description": "Latest snapshot date, YYYY-MM-DD." },
+            "limit": { "type": "integer", "minimum": 1, "description": "Maximum number of snapshots to return. Defaults to 100." },
+            "space": { "type": "string", "description": "Space id to query. Defaults to the personal space." },
+        })
+    },
+    respond: |call| Box::pin(balances(call)),
+    ..READ
+};
+
+async fn balances(mut call: ToolCall) -> laravel::Result<Value> {
+    Validator::new(&call.arguments)
+        .field("from", &date_rules())
+        .field("to", &date_rules())
+        .field("limit", &[Rule::Sometimes, Rule::Integer, Rule::Min(1)])
+        .finish()?;
+    let space = call.space().await?;
+
+    let account_ids = if call.filled("account_id") {
+        vec![call.account(&space, "account_id").await?.id]
+    } else {
+        Account::query()
+            .filter(owned_in_space::<Account>(&call.user, &space) & Account::not_deleted())
+            .pluck(Account::id)
+            .await?
+    };
+    let mut wanted = AccountBalance::account_id.is_in(account_ids);
+    let day = |field: &str| call.arguments.get(field).and_then(lenient_day);
+    if let Some(from) = day("from") {
+        wanted &= AccountBalance::balance_date.ge(from);
+    }
+    if let Some(to) = day("to") {
+        wanted &= AccountBalance::balance_date.le(to);
+    }
+
+    let limit = call.arguments.get("limit").map_or(DEFAULT_BALANCES, int_value);
+    let shown: Vec<Value> = AccountBalance::query()
+        .filter(wanted)
+        .order_by(AccountBalance::balance_date.desc())
+        .order_by(AccountBalance::account_id)
+        .limit(limit.unsigned_abs())
+        .get()
+        .await?
+        .iter()
+        .map(|balance| balance_row(snapshot_resource(balance)))
+        .collect();
+
+    Ok(json!({ "space_id": space.id, "balances": shown }))
 }
 
 /// `PresentsAccounts`: a credit card also carries its limit, its statement and what is in use of

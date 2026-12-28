@@ -68,13 +68,15 @@ Try:
 ### Accounts and balances
 
 List your accounts with their balances, create new manual accounts, edit the
-ones you have, and record a new balance on an account you track by value.
+ones you have, read the balances recorded over time, and record a new one on an
+account you track by value.
 
 Try:
 
 - "Which accounts do I have, and what is in them?"
 - "Create a savings account with 3,000 euros in it."
 - "My broker account is at 12,400 today."
+- "What was in my savings account at the end of each month this year?"
 
 </div>
 

@@ -301,13 +301,18 @@ fn keyed_by_id(accounts: &[Account], entry: impl Fn(&Account) -> Value) -> Value
 /// What the chart's legend shows of an account, with its bank as the evolution loads it
 /// (`bank:id,name,logo`).
 fn chart_config(account: &Account) -> Value {
-    json!({
+    let mut config = json!({
         "id": account.id,
         "name": account.name,
         "type": account.r#type.as_str(),
         "currency_code": account.currency_code,
         "bank": bank_of(account),
-    })
+    });
+    if !account.include_in_net_worth {
+        config["include_in_net_worth"] = json!(false);
+    }
+
+    config
 }
 
 /// The account's bank as the evolution loads it, `bank:id,name,logo`.
