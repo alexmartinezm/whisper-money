@@ -51,7 +51,7 @@ impl ValidatesRequest for StoreBudget {
     async fn rules(&self, _request: &Request, rules: Rules) -> laravel::Result<Rules> {
         let period_type = choice(&self.period_type).unwrap_or(BudgetPeriodType::Monthly);
 
-        Ok(start_day_rules(rules, period_type))
+        Ok(amount_limit(start_day_rules(rules, period_type)))
     }
 }
 
@@ -87,15 +87,24 @@ impl ValidatesRequest for UpdateBudget {
             .and_then(|period_type| choice(period_type))
             .unwrap_or(budget.period_type);
 
-        Ok(start_day_rules(rules, period_type))
+        Ok(amount_limit(start_day_rules(rules, period_type)))
     }
 }
 
 #[laravel::input]
-#[validate(authenticated)]
 pub struct UpdateBudgetPeriod {
     #[validate(required, min_value(0))]
     allocated_amount: i64,
+}
+
+impl ValidatesRequest for UpdateBudgetPeriod {
+    async fn authorize(request: &Request) -> laravel::Result<bool> {
+        request.authenticated().await
+    }
+
+    async fn rules(&self, _request: &Request, rules: Rules) -> laravel::Result<Rules> {
+        Ok(amount_limit(rules))
+    }
 }
 
 #[laravel::query]
@@ -379,8 +388,6 @@ async fn next_planning_period(
         .await
 }
 
-/// An archived budget falls back to its last period rather than minting one, and a running one
-/// without a current period gets it, anchored on today.
 async fn period_to_view(
     budget: &mut Budget,
     asked: Option<&str>,
@@ -634,6 +641,10 @@ async fn check_tracking(
     }
 
     Ok(())
+}
+
+fn amount_limit(rules: Rules) -> Rules {
+    rules.field("allocated_amount", [Rule::max_value(Budget::MAX_ALLOCATED_AMOUNT)])
 }
 
 /// `period_start_day`'s range for the period type.

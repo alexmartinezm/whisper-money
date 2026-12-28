@@ -801,9 +801,6 @@ async fn historical_transaction_ids(budget: &Budget, period: &BudgetPeriod) -> l
         .collect())
 }
 
-/// Writes planned assignments so each transaction ends up with a snapshot in exactly its periods.
-/// Call it in a transaction. Returns the periods each transaction was newly added to,
-/// which the budget emails announce.
 async fn apply_assignments(assignments: &[Assignment]) -> laravel::Result<HashMap<Uuid, Vec<Uuid>>> {
     if assignments.is_empty() {
         return Ok(HashMap::new());

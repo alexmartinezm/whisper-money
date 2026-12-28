@@ -1,5 +1,6 @@
 import { update } from '@/actions/App/Http/Controllers/BudgetController';
 import { BudgetExpenseTypeField } from '@/components/budgets/budget-expense-type-field';
+import InputError from '@/components/input-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { AmountInput } from '@/components/ui/amount-input';
 import { Badge } from '@/components/ui/badge';
@@ -368,6 +369,7 @@ export function EditBudgetDialog({
                                 currencyCode={currencyCode}
                                 required
                             />
+                            <InputError message={errors.allocated_amount} />
 
                             <p className="text-sm text-muted-foreground">
                                 {__(

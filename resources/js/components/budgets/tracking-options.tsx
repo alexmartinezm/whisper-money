@@ -10,13 +10,6 @@ import {
     type Label,
 } from '@/types/label';
 
-/**
- * The tracking pickers shared by the create and edit budget dialogs.
- *
- * Both need the same flattened, indented, colour-coded options, and the two
- * copies had already started to drift in how they named their inputs. Keeping
- * one builder means a category renders identically wherever it is chosen.
- */
 export function categoryTrackingOptions(
     categories: Category[],
 ): MultiSelectOption[] {

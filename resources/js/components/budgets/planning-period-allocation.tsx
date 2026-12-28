@@ -1,4 +1,5 @@
 import { updatePeriod } from '@/actions/App/Http/Controllers/BudgetController';
+import InputError from '@/components/input-error';
 import { AmountInput } from '@/components/ui/amount-input';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -22,6 +23,7 @@ export function PlanningPeriodAllocation({
 }: PlanningPeriodAllocationProps) {
     const [allocation, setAllocation] = useState(allocatedAmount);
     const [isSaving, setIsSaving] = useState(false);
+    const [error, setError] = useState<string>();
 
     useEffect(() => {
         setAllocation(allocatedAmount);
@@ -30,10 +32,14 @@ export function PlanningPeriodAllocation({
     const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         setIsSaving(true);
+        setError(undefined);
         router.patch(
             updatePeriod({ budget: budgetId, period: periodId }).url,
             { allocated_amount: allocation },
-            { onFinish: () => setIsSaving(false) },
+            {
+                onError: (errors) => setError(errors.allocated_amount),
+                onFinish: () => setIsSaving(false),
+            },
         );
     };
 
@@ -53,6 +59,7 @@ export function PlanningPeriodAllocation({
                             currencyCode={currencyCode}
                             required
                         />
+                        <InputError message={error} />
                     </div>
                     <Button type="submit" disabled={isSaving}>
                         {isSaving ? __('Saving...') : __('Save allocation')}

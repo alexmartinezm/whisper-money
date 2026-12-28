@@ -1,4 +1,5 @@
 use app::enums::CategoryType;
+use app::jobs::budgets::RecountBudget;
 use app::models::{Account, Budget, BudgetPeriod, BudgetTransaction, Category, Transaction, User};
 use app::services::budget_transactions::BudgetTransactions;
 use app::services::budgets::{self, BudgetChanges};
@@ -30,7 +31,7 @@ fn racing() -> Application {
             ("FEATURE_STORE", "memory"),
             ("MAIL_MAILER", "log"),
             ("OTEL_SDK_DISABLED", "true"),
-            ("QUEUE_CONNECTION", "sync"),
+            ("QUEUE_CONNECTION", "database"),
             ("SESSION_DRIVER", "memory"),
         ])
         .create()
@@ -107,6 +108,12 @@ impl World {
         budgets::update(&mut self.budget.clone(), changes, None).await
     }
 
+    fn recount(&self) -> RecountBudget {
+        RecountBudget {
+            budget_id: self.budget.id,
+        }
+    }
+
     async fn counted(&self) -> laravel::Result<Vec<laravel::str::Uuid>> {
         BudgetTransaction::query()
             .filter(BudgetTransaction::budget_period_id.eq(self.period.id))
@@ -119,7 +126,6 @@ impl World {
     }
 }
 
-/// Another session's hold on the transaction, which stops whoever writes a snapshot of it.
 async fn held_for(transaction: &Transaction, milliseconds: i64) -> laravel::Result<()> {
     db::transaction(async |_| {
         Transaction::query()
@@ -160,20 +166,26 @@ async fn edits_and_the_counting_under_way_agree_on_the_last_tracking(app: Applic
         after(500, one.track(&travel)),
     );
     held.and(assigned).and(edited)?;
+    app.job(one.recount()).await.assert_succeeded();
     let after_the_assignment = (one.counted().await?, one.is_processing().await?);
 
     let (two, _) = world().await?;
     let (second, third) = (two.category().await?, two.category().await?);
     let (blocked, wanted) = (two.spend(&second).await?, two.spend(&third).await?);
-    let (held, first_edit, last_edit) = task::join!(
+    two.track(&second).await?;
+    let (held, counted, edited) = task::join!(
         held_for(&blocked, 1_000),
-        after(200, two.track(&second)),
+        after(200, async { app.job(two.recount()).await }),
         after(500, two.track(&third)),
     );
-    held.and(first_edit).and(last_edit)?;
+    held.and(edited)?;
+    counted.assert_succeeded();
+    let still_processing = two.is_processing().await?;
+    app.job(two.recount()).await.assert_succeeded();
     let after_two_edits = (two.counted().await?, two.is_processing().await?);
     on_the_server(format!("DROP DATABASE {}", committed())).await?;
 
+    assert!(still_processing, "the first run ended over the older tracking");
     assert_eq!(after_two_edits, (vec![wanted.id], false), "a recount under way");
     assert_eq!(after_the_assignment, (vec![], false), "an assignment under way");
 

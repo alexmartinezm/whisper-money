@@ -171,14 +171,9 @@ pub async fn update(budget: &mut Budget, changes: BudgetChanges, allocated_amoun
     })
     .await?;
 
-    if let Some(retracked) = retracked
-        && let Err(error) = (RecountBudget { budget_id: budget.id }).dispatch().await
-    {
-        if let Err(undoing) = retracked.undo(budget).await {
-            laravel::report(undoing);
-        }
-
-        return Err(error);
+    // The edit is saved and its flag is up: `budgets:recount-overdue` queues what couldn't be.
+    if retracked && let Err(error) = RecountBudget::ask(budget.id).await {
+        laravel::report(error);
     }
 
     Ok(())

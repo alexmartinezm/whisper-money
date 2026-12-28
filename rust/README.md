@@ -335,7 +335,8 @@ command at 04:00 in Madrid (the framework evaluates schedules in UTC only),
 one. They are:
 
 `budgets:generate-periods`, `savings-goals:generate-periods` and `forecast:refresh` (hourly,
-without overlapping for 60 minutes),
+without overlapping for 60 minutes), `budgets:recount-overdue` (every ten minutes, without
+overlapping for 10 minutes: it queues again the recounts still owed after 30),
 `achievements:sweep` (04:30 Madrid), `banking:health --email` (09:30 Madrid), `email:inactive-no-bank` (09:45 Madrid), `email:inactive-banked`
 (09:47 Madrid), `email:connection-expiring` (09:50 Madrid), `email:bank-reconnect` (09:52 Madrid), `email:subscription-resuming` (09:55 Madrid), `email:paywall-follow-up` (10:00 Madrid),
 `email:payment-failed-reminders` (10:05 Madrid),

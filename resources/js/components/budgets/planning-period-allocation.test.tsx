@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { PlanningPeriodAllocation } from './planning-period-allocation';
 
@@ -39,5 +39,12 @@ describe('PlanningPeriodAllocation', () => {
             { allocated_amount: 25000 },
             expect.objectContaining({ onFinish: expect.any(Function) }),
         );
+
+        act(() =>
+            patch.mock.lastCall?.[2].onError({
+                allocated_amount: 'Too much.',
+            }),
+        );
+        expect(screen.getByText('Too much.')).toBeInTheDocument();
     });
 });

@@ -153,7 +153,6 @@ async fn new_tracking_flags_the_open_periods_until_the_recount_ends(app: Applica
         assert!(!processing(&world.july).await?);
         queue.assert_pushed_times::<RecountBudget>(1);
     }
-    // August ends before a worker gets to it.
     app.travel_to("2026-09-01T12:00:00Z".parse::<Timestamp>()?);
     let queue = laravel::queue::fake();
 
@@ -218,7 +217,7 @@ async fn one_run_counts_the_last_of_two_edits(app: Application) -> laravel::Resu
         world.track(&[third.id]).await?;
         let travel = world.travel.id;
         world.track(&[travel]).await?;
-        queue.assert_pushed_times::<RecountBudget>(2);
+        queue.assert_pushed_times::<RecountBudget>(1);
     }
 
     for _ in 0..2 {

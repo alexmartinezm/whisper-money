@@ -1,5 +1,5 @@
 use app::enums::{BudgetPeriodType, RolloverType};
-use app::models::{Budget, BudgetPeriod, BudgetTransaction, Transaction, User};
+use app::models::{Budget, BudgetPeriod, BudgetTransaction, Category, Transaction, User};
 use app::services::budget_allocations::{allocate_period, plan_next_period};
 use app::services::budget_periods;
 use app::services::budgets::{self, BudgetChanges};
@@ -407,6 +407,61 @@ async fn the_pages_show_and_plan_only_the_next_period(app: Application) -> larav
         .await
         .assert_forbidden();
     assert_eq!(amounts(&budget).await?[1].1, 45_000);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_pages_refuse_the_amounts_the_api_refuses(app: Application) -> laravel::Result<()> {
+    on(&app, "2026-07-30");
+    let user = planner().await?;
+    let category = create!(Category::factory() { user_id: user.id }).await?;
+    let largest = Budget::MAX_ALLOCATED_AMOUNT;
+    let send = async |method: &str, url: String, amount: i64| {
+        let request = match method {
+            "post" => app.post(url),
+            _ => app.patch(url),
+        };
+        request
+            .acting_as(&user)
+            .json(json!({
+                "name": "Groceries",
+                "period_type": "monthly",
+                "period_start_day": 1,
+                "rollover_type": "reset",
+                "category_ids": [category.id],
+                "allocated_amount": amount,
+            }))
+            .await
+    };
+
+    for _ in 0..2 {
+        send("post", "/budgets".to_owned(), largest).await.assert_redirect();
+    }
+    let budget = Budget::query()
+        .filter(Budget::user_id.eq(user.id))
+        .first()
+        .await?
+        .expect("a budget");
+    let august = month(&budget, "2026-08-01", largest).await?;
+    for (method, url) in [
+        ("post", "/budgets".to_owned()),
+        ("patch", format!("/budgets/{}", budget.id)),
+        ("patch", format!("/budgets/{}/periods/{}", budget.id, august.id)),
+    ] {
+        send(method, url, largest + 1)
+            .await
+            .assert_invalid(&["allocated_amount"]);
+    }
+
+    app.get("/budgets")
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .satisfies("budgetSummary", |summary: Value| {
+            summary["total_allocated"] == json!(2 * largest)
+        });
 
     Ok(())
 }

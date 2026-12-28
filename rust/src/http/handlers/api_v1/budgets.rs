@@ -16,14 +16,11 @@ use super::{Owned, enum_from, found_among, sent_ids};
 use crate::enums::{BudgetExpenseType, BudgetPeriodType, RolloverType};
 use crate::http::handlers::boolean_input;
 use crate::models::concerns::{Archivable, SoftDeletes};
-use crate::models::{Budget, BudgetPeriod, BudgetTransaction, SavingsGoal, User, model_date};
+use crate::models::{Budget, BudgetPeriod, BudgetTransaction, User, model_date};
 use crate::rules::laravel_uuid;
 use crate::services::budget_allocations::{self, PeriodAllocation};
 use crate::services::budget_summary::LimitStatus;
 use crate::services::budgets::{self, BudgetChanges, NewBudget};
-
-/// `Budget::MAX_ALLOCATED_AMOUNT`, the same as a savings goal's.
-const MAX_ALLOCATED_AMOUNT: i64 = SavingsGoal::MAX_AMOUNT;
 
 pub(crate) const PERIOD_TYPES: [&str; 5] = ["monthly", "weekly", "biweekly", "yearly", "quarterly"];
 pub(crate) const ROLLOVER_TYPES: [&str; 2] = ["carry_over", "reset"];
@@ -332,7 +329,12 @@ async fn answer(user: &User, budget: &Budget) -> laravel::Result<Json<Value>> {
 
 /// `allocated_amount`'s rules, after `required` or `sometimes`.
 fn allocated_amount_rules(presence: Rule<'static>) -> [Rule<'static>; 4] {
-    [presence, Rule::Integer, Rule::Min(0), Rule::Max(MAX_ALLOCATED_AMOUNT)]
+    [
+        presence,
+        Rule::Integer,
+        Rule::Min(0),
+        Rule::Max(Budget::MAX_ALLOCATED_AMOUNT),
+    ]
 }
 
 /// A new budget needs something to watch, and only one running catch-all is allowed. The field

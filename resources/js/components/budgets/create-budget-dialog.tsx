@@ -1,5 +1,6 @@
 import { store } from '@/actions/App/Http/Controllers/BudgetController';
 import { BudgetExpenseTypeField } from '@/components/budgets/budget-expense-type-field';
+import InputError from '@/components/input-error';
 import { CreatePlaceholderCard } from '@/components/shared/create-placeholder-card';
 import { AmountInput } from '@/components/ui/amount-input';
 import { Button } from '@/components/ui/button';
@@ -343,6 +344,7 @@ export function CreateBudgetDialog({
                                     currencyCode={currencyCode}
                                     required
                                 />
+                                <InputError message={errors.allocated_amount} />
 
                                 <p className="text-sm text-muted-foreground">
                                     {__(
