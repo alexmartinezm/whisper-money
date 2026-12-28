@@ -150,17 +150,21 @@ pub struct TransferEstimate {
     pub date: Date,
     pub income_share_ppm: Option<i64>,
     pub income_pending: i64,
-    /// What moves on each day, the earliest first.
     pub landings: Vec<Landing>,
-    /// Whether the user set its figure, stopped it or moved it to other accounts this month.
     pub adjusted: bool,
-    /// Whether the user stopped it this month: nothing moves.
     pub stopped: bool,
     /// The accounts its history is on, once the user moved it to others.
     pub learnt_between: Option<Pair>,
+    /// The part of `moved` that went between the accounts the user moved it to.
+    pub counted_after_move: i64,
 }
 
-/// What a transfer that follows income moves on one day.
+#[derive(Default)]
+pub struct UsualTransfers {
+    pub estimates: Vec<TransferEstimate>,
+    pub moved_this_month: HashMap<Pair, i64>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Landing {
     pub date: Date,
@@ -181,7 +185,6 @@ impl TransferEstimate {
         }
     }
 
-    /// The accounts its history is on: the pair the user's adjustments are kept under.
     #[must_use]
     pub fn learnt_pair(&self) -> Pair {
         self.learnt_between
@@ -211,8 +214,6 @@ impl TransferEstimate {
         })
     }
 
-    /// The estimate at the figure the user set for the month, of which only what has not moved yet is
-    /// left to move; zero stops it.
     #[must_use]
     pub fn set_to(self, planned: i64) -> Self {
         Self {
@@ -224,7 +225,6 @@ impl TransferEstimate {
         }
     }
 
-    /// The estimate moving between other accounts, with all it learnt.
     #[must_use]
     pub fn moved_to(self, (from, to): Pair, from_name: String, to_name: String) -> Self {
         Self {
@@ -238,12 +238,12 @@ impl TransferEstimate {
         }
     }
 
-    /// The estimate with part of what it had left to move already moved.
     #[must_use]
     pub fn paid(self, already_moved: i64) -> Self {
         Self {
             amount: (self.amount - already_moved).max(0),
             moved: self.moved + already_moved,
+            counted_after_move: self.counted_after_move + already_moved,
             ..self
         }
     }
@@ -325,14 +325,14 @@ pub async fn estimate(
     included: &[Account],
     start: Date,
     horizon_months: i32,
-) -> laravel::Result<Vec<TransferEstimate>> {
+) -> laravel::Result<UsualTransfers> {
     let transactions =
         history::estimable_transactions(user_id, space_id, month_start(start, -MEDIAN_MONTHS), start).await?;
     let included: HashSet<Uuid> = included.iter().map(|account| account.id).collect();
     let movements = movements(&transactions, &included);
     let mut moves = moves_by_pair(&movements, &HashMap::new());
     if moves.is_empty() {
-        return Ok(Vec::new());
+        return Ok(UsualTransfers::default());
     }
 
     let mut account_ids: Vec<Uuid> = Vec::new();
@@ -416,13 +416,31 @@ pub async fn estimate(
                         adjusted: false,
                         stopped: false,
                         learnt_between: None,
+                        counted_after_move: 0,
                     });
                 }
             }
         }
     }
 
-    Ok(estimates)
+    let month_begins = transactions.partition_point(|row| row.transaction_date < month_start(start, 0));
+
+    Ok(UsualTransfers {
+        estimates,
+        moved_this_month: moved_by_pair(&transactions[month_begins..]),
+    })
+}
+
+fn moved_by_pair(transactions: &[Transaction]) -> HashMap<Pair, i64> {
+    let legs = pair(transactions);
+    let mut moved = HashMap::new();
+    for transaction in transactions.iter().filter(|transaction| transaction.amount < 0) {
+        if let Some(destination) = legs.get(&transaction.id).and_then(|leg| leg.counterpart_account_id) {
+            *moved.entry((transaction.account_id, destination)).or_default() -= transaction.amount;
+        }
+    }
+
+    moved
 }
 
 /// The pairs whose transfers follow income, learnt from the complete months before the start and

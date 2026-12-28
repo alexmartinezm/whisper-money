@@ -55,15 +55,11 @@ pub const fn share_of(amount: i64, share_ppm: i64) -> i64 {
     amount / MILLION * share_ppm + (amount % MILLION) * share_ppm / MILLION
 }
 
-/// What [`derive`] works out.
 pub struct Derived<'a> {
-    /// The input's occurrences, with those of its following transfers worked out again.
     pub occurrences: Cow<'a, [Occurrence]>,
-    /// The estimated income those transfers moved on, by account id, then `Y-m` month.
     pub estimated: HashMap<String, HashMap<String, i64>>,
 }
 
-/// The income landing in an account on one day.
 #[derive(Clone, Copy, Default)]
 struct Landed {
     lines: i64,
@@ -72,7 +68,6 @@ struct Landed {
 
 type LandedByDay = BTreeMap<Date, Landed>;
 
-/// The input's occurrences with its following transfers worked out from its income.
 #[must_use]
 pub fn derive(input: &ProjectionInput) -> Derived<'_> {
     if input.following_transfers.is_empty() {
@@ -121,7 +116,6 @@ pub fn derive(input: &ProjectionInput) -> Derived<'_> {
     }
 }
 
-/// The income landing in each of the accounts the following transfers leave.
 fn income_by_day<'a>(
     input: &ProjectionInput,
     occurrences: &[Occurrence],
@@ -151,7 +145,6 @@ fn income_by_day<'a>(
     income
 }
 
-/// The day an income estimate lands, where the projector puts it.
 fn landing_date(estimate: &MonthlyEstimate, start: Date) -> Date {
     let first = if estimate.month == month_key(start) {
         start

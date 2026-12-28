@@ -36,10 +36,16 @@ import {
     type TransferEdit,
     withTransferEdit,
 } from '@/lib/forecast/transfer-edits';
-import { type ForecastData, type ForecastLine } from '@/types/forecast';
+import {
+    type ForecastData,
+    type ForecastLine,
+    type ForecastUncountedMove,
+} from '@/types/forecast';
 import { __ } from '@/utils/i18n';
 import { ArrowDownIcon } from 'lucide-react';
 import { useState } from 'react';
+
+const RELOAD_UNCOUNTED = { alsoReload: ['uncountedMoves'] };
 
 interface AccountOption {
     id: string;
@@ -111,7 +117,6 @@ function AccountSelect({
     );
 }
 
-/** What the transfer plans for the month now, positive. */
 function plannedIn(line: ForecastLine, month: string, current: boolean) {
     return Math.abs(
         current ? (line.current.planned ?? 0) : (line.amounts[month] ?? 0),
@@ -129,10 +134,15 @@ function plannedIn(line: ForecastLine, month: string, current: boolean) {
 export function ForecastTransferSheet({
     forecast,
     projectionInput,
+    uncountedMoves = [],
     onClose,
     line,
     month,
-}: ForecastSheetProps & { line: ForecastLine; month: string }) {
+}: ForecastSheetProps & {
+    line: ForecastLine;
+    month: string;
+    uncountedMoves?: ForecastUncountedMove[];
+}) {
     const locale = useLocale();
     const { formatAmount } = useFormatAmount();
     const { save, processing, errors } = useForecastSave();
@@ -154,11 +164,8 @@ export function ForecastTransferSheet({
     const nameOf = (id: string) =>
         forecast.accountChoices.find((account) => account.id === id)?.name ??
         '';
-    const format = (value: number) =>
-        formatAmount(value, currencyCode, { fractionDigits: 0 });
 
     const moved = accounts.from !== from || accounts.to !== to;
-    // Stopped: zero. Resumed with no figure typed: back to the estimate's own. Else the figure, when it changed.
     const resumes =
         wasStopped && !stopped && (transfer.followsIncome || amount === 0);
     const figure = stopped
@@ -170,7 +177,6 @@ export function ForecastTransferSheet({
           : amount;
     const unchanged = figure === null && !resumes && !moved;
     const sameAccount = accounts.from === accounts.to;
-    // A field left empty or at zero is not a way to stop a transfer that is running: the switch is.
     const noFigure = figure === 0 && !stopped;
     const invalid = sameAccount || noFigure;
     const edit: TransferEdit = {
@@ -179,7 +185,13 @@ export function ForecastTransferSheet({
         amount: figure,
         accounts: moved ? accounts : null,
     };
-    const edited = withTransferEdit(projectionInput, line, edit, visible);
+    const edited = withTransferEdit(
+        projectionInput,
+        line,
+        edit,
+        visible,
+        uncountedMoves,
+    );
     const impact = resumes
         ? null
         : impactOn(
@@ -214,9 +226,11 @@ export function ForecastTransferSheet({
                       itemIds: transfer.followsIncome ? [] : [line.id],
                   },
             onClose,
+            RELOAD_UNCOUNTED,
         );
 
-    const backToEstimate = () => save(destroy(), pair, null, onClose);
+    const backToEstimate = () =>
+        save(destroy(), pair, null, onClose, RELOAD_UNCOUNTED);
 
     return (
         <ForecastSheet
@@ -293,7 +307,10 @@ export function ForecastTransferSheet({
                                       'Leave it at zero to go back to the amount your history gives.',
                                   )
                                 : __('Before: :amount', {
-                                      amount: format(original),
+                                      amount: formatAmount(
+                                          original,
+                                          currencyCode,
+                                      ),
                                   })
                         }
                         error={

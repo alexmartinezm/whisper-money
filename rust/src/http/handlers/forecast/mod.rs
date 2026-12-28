@@ -100,6 +100,7 @@ pub async fn index(
             forecast => page.forecast,
             projectionInput => page.projection_input,
             simulation => simulation,
+            uncountedMoves => page.uncounted_moves,
             reviewPrompt => serde_json::json!({ "hasLines": has_lines, "reviewed": reviewed }),
             newSuggestionCount => inertia::defer({
                 let user = user.clone();

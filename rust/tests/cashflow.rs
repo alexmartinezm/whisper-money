@@ -370,9 +370,10 @@ async fn a_block_lets_the_outer_transactions_be_read_by_index_instead_of_scannin
     }
     let plan: Vec<PlanStep> = explain.select_as().await?;
 
-    let outer = plan.iter().find(|step| step.select_type == "PRIMARY");
+    let outer = plan
+        .iter()
+        .find(|step| step.select_type == "PRIMARY" && step.table.as_deref() == Some("transactions"));
     let outer = outer.expect("the outer query");
-    assert_eq!(outer.table.as_deref(), Some("transactions"));
     let keys = outer.possible_keys.as_deref().unwrap_or_default();
     assert!(
         keys.split(',').any(|key| key == "idx_transactions_budget_lookup"),

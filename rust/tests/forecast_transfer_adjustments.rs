@@ -30,7 +30,6 @@ use crate::support::forecast_transfers::{
 
 const SHOWN: [&str; 4] = ["2026-12", "2027-01", "2027-02", "2027-03"];
 
-/// The body of a request about `from` → `to` from December on, with `data` over it.
 fn body(from: &Account, to: &Account, data: &Value) -> Value {
     let mut body = json!({
         "from_account_id": from.id,
@@ -63,7 +62,6 @@ async fn undo(app: &Application, user: &User, from: &Account, to: &Account, mont
         .await
 }
 
-/// The forecast page of one account over the month in progress and the three after it.
 async fn page(user: &User, account: &Account) -> laravel::Result<presenter::ForecastPage> {
     presenter::present(user, space_of(user), Some(&account.id.to_string()), 3, &[]).await
 }
@@ -496,6 +494,43 @@ async fn counts_in_the_month_in_progress_what_already_went_between_the_accounts_
 }
 
 #[laravel::test]
+async fn tells_the_page_what_went_between_two_accounts_this_month_that_no_usual_transfer_counts(
+    app: Application,
+) -> laravel::Result<()> {
+    let world = contribution(&app).await?;
+    let other = world.other_fund().await?;
+    // Older than the three months, so one transfer in November is not yet a usual one.
+    charge(&other, "2026-08-01", -100, None).await?;
+    move_between(&world.cash, &other, "2026-11-28", 9000).await?;
+    move_between(&world.cash, &other, "2026-12-04", 30_000).await?;
+    move_between(&world.cash, &world.fund, "2026-12-05", 6000).await?;
+    let uncounted = async || {
+        app.get("/forecast")
+            .acting_as(&world.user)
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .prop("uncountedMoves")
+            .cloned()
+    };
+    let left =
+        |amount: i64| Some(json!([{ "fromAccountId": world.cash.id, "toAccountId": other.id, "amount": amount }]));
+
+    assert_eq!(uncounted().await, left(30_000));
+
+    world.adjusted(&app, json!({ "new_to_account_id": other.id })).await;
+
+    // 60 had gone to the old fund: 140 of the 200 were left for the payment to cover.
+    assert_eq!(uncounted().await, left(16_000));
+    let forecast = page(&world.user, &world.cash).await?.forecast;
+    let row = &forecast["plan"]["transfers"][0];
+    assert_eq!(row["current"]["real"], -20_000);
+    assert_eq!(row["transfer"]["countedAfterMove"], 14_000);
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn counts_a_payment_between_the_new_accounts_once_when_two_transfers_were_moved_to_them(
     app: Application,
 ) -> laravel::Result<()> {
@@ -818,7 +853,6 @@ async fn routine(app: &Application) -> laravel::Result<Routine> {
     })
 }
 
-/// The same amount on the same day of each month shown.
 fn monthly(day: &str, amount: i64) -> Vec<(String, i64)> {
     SHOWN.iter().map(|month| (format!("{month}-{day}"), amount)).collect()
 }

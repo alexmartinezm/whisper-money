@@ -76,6 +76,9 @@ pub struct TransferDetails {
     pub follows_income: bool,
     pub adjusted_months: Vec<String>,
     pub stopped_months: Vec<String>,
+    /// The part of the month's `real` that went between the accounts the user moved it to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub counted_after_move: Option<i64>,
 }
 
 /// A line, or a usual transfer between two accounts, with what its edit sheet needs.
@@ -812,6 +815,10 @@ fn transfer_details(estimates: &[&TransferEstimate]) -> Option<TransferDetails> 
         follows_income: first.follows_income(),
         adjusted_months: months_where(|estimate| estimate.adjusted),
         stopped_months: months_where(|estimate| estimate.stopped),
+        counted_after_move: estimates
+            .iter()
+            .map(|estimate| estimate.counted_after_move)
+            .find(|counted| *counted > 0),
     };
 
     (details.follows_income || !details.adjusted_months.is_empty()).then_some(details)

@@ -151,6 +151,15 @@ export interface ForecastTransferEstimate {
     adjustedMonths: string[];
     /** The months shown it is stopped in: nothing moves. */
     stoppedMonths: string[];
+    /** The part of the month's `real` that went between the accounts the user moved it to; left out when none. */
+    countedAfterMove?: number;
+}
+
+/** What went from one account to another this month and no usual transfer counts (fork-only). */
+export interface ForecastUncountedMove {
+    fromAccountId: string;
+    toAccountId: string;
+    amount: number;
 }
 
 export interface ForecastLine {
@@ -530,6 +539,7 @@ export interface ForecastPageProps {
     projectionInput: ProjectionInput | null;
     /** Null unless the user is simulating a line. */
     simulation: ForecastSimulation | null;
+    uncountedMoves?: ForecastUncountedMove[];
     reviewPrompt: ForecastReviewPrompt;
     /** Suggestions not answered yet; deferred, so undefined at first. */
     newSuggestionCount?: number;

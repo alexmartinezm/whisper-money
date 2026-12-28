@@ -18,7 +18,7 @@ use crate::services::forecast::estimates::{self, CategoryEstimate};
 use crate::services::forecast::income_following;
 use crate::services::forecast::occurrences::{ExpandableItem, Occurrence, expand};
 use crate::services::forecast::projector::{ProjectionAccount, ProjectionInput};
-use crate::services::forecast::transfer_adjustments;
+use crate::services::forecast::transfer_adjustments::{self, UncountedMove};
 use crate::services::forecast::transfers::{self, TransferEstimate};
 use crate::services::forecast::trend::{self, BalanceTrend};
 
@@ -226,6 +226,7 @@ pub struct ForecastPlan {
     pub category_estimates: Vec<CategoryEstimate>,
     pub items: Vec<PlanItem>,
     pub transfer_estimates: Vec<TransferEstimate>,
+    pub uncounted_moves: Vec<UncountedMove>,
     pub trends: HashMap<Uuid, BalanceTrend>,
 }
 
@@ -325,8 +326,8 @@ pub async fn build_simulating(
     let selected_ids: HashSet<Uuid> = selected.iter().map(|account| account.id).collect();
     let selected_strings: HashSet<String> = selected_ids.iter().map(Uuid::to_string).collect();
     let trends = balance_trends(&selected, start).await?;
-    let transfers = transfers::estimate(user.id, space_id, &included, start, horizon_months).await?;
-    let transfers = transfer_adjustments::apply(user.id, space_id, transfers, start).await?;
+    let usual_transfers = transfers::estimate(user.id, space_id, &included, start, horizon_months).await?;
+    let (transfers, uncounted_moves) = transfer_adjustments::apply(user.id, space_id, usual_transfers, start).await?;
     // Read before the months with nothing to move are dropped, so an income added on the page is
     // followed too; and only where the account the money leaves is projected, with its income.
     let following_transfers = income_following::definitions(
@@ -375,6 +376,7 @@ pub async fn build_simulating(
         category_estimates,
         items,
         transfer_estimates,
+        uncounted_moves,
         trends,
     })
 }

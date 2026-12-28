@@ -37,7 +37,12 @@ vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));
 
 vi.mock('@/hooks/use-format-amount', () => ({
     useFormatAmount: () => ({
-        formatAmount: (amount: number) => `€${amount / 100}`,
+        formatAmount: (
+            amount: number,
+            _currencyCode: string,
+            options?: { fractionDigits?: number },
+        ) =>
+            `€${options?.fractionDigits === undefined ? amount / 100 : (amount / 100).toFixed(options.fractionDigits)}`,
     }),
 }));
 
@@ -228,6 +233,52 @@ describe('ForecastTransferSheet', () => {
         expect(
             screen.queryByRole('button', { name: 'Back to the estimate' }),
         ).not.toBeInTheDocument();
+    });
+
+    it('shows the amount before with its cents', () => {
+        renderSheet(
+            transfer({
+                current: {
+                    planned: -12549,
+                    real: null,
+                    date: '2026-12-18',
+                    status: 'pending',
+                },
+            }),
+        );
+
+        expect(screen.getByText('Before: €125.49')).toBeInTheDocument();
+    });
+
+    it("previews nothing pending when the new accounts already had this month's payment, and reloads what is left to count", () => {
+        render(
+            <ForecastTransferSheet
+                forecast={forecast}
+                projectionInput={input}
+                uncountedMoves={[
+                    {
+                        fromAccountId: 'cash',
+                        toAccountId: 'other',
+                        amount: 20000,
+                    },
+                ]}
+                onClose={() => {}}
+                line={transfer()}
+                month="2026-12"
+            />,
+        );
+
+        fireEvent.change(toSelect(), { target: { value: 'other' } });
+        fireEvent.click(save());
+
+        expect(
+            saved().edit.input.occurrences.map(
+                (occurrence: { date: string }) => occurrence.date,
+            ),
+        ).toEqual(['2027-01-18', '2027-02-18']);
+        expect(saveState.save.mock.calls[0][4]).toEqual({
+            alsoReload: ['uncountedMoves'],
+        });
     });
 
     it('stops it from the month on, under the pair its history is on', () => {

@@ -491,6 +491,7 @@ function isEmpty(
 function EditorBoundary({
     forecast,
     projectionInput,
+    uncountedMoves,
     children,
 }: ForecastPageProps & { children: ReactNode }) {
     if (isEmpty(forecast)) {
@@ -501,6 +502,7 @@ function EditorBoundary({
         <ForecastEditorProvider
             forecast={forecast}
             projectionInput={projectionInput}
+            uncountedMoves={uncountedMoves}
         >
             {children}
         </ForecastEditorProvider>
@@ -515,6 +517,7 @@ export default function ForecastPage({
     forecast,
     projectionInput,
     simulation,
+    uncountedMoves,
     reviewPrompt,
     newSuggestionCount,
     review,
@@ -532,6 +535,7 @@ export default function ForecastPage({
                 forecast={forecast}
                 projectionInput={projectionInput}
                 simulation={simulation}
+                uncountedMoves={uncountedMoves}
                 reviewPrompt={reviewPrompt}
             >
                 <div className="mx-auto flex w-full max-w-page flex-col gap-5 p-4">

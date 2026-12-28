@@ -68,15 +68,12 @@ fn is_income(transaction: &Transaction, legs: &HashMap<Uuid, TransferLeg>) -> bo
         && !legs.get(&transaction.id).is_some_and(TransferLeg::is_internal)
 }
 
-/// Consecutive months one following transfer moves in.
 struct Run {
     transfer: FollowingTransfer,
     from: String,
     until: String,
 }
 
-/// The transfers that follow income, as both engines work them out: one for each run of months it
-/// moves in, bounded only where the run does not reach the first or the last month projected.
 #[must_use]
 pub fn definitions<'a>(
     transfers: impl IntoIterator<Item = &'a TransferEstimate>,

@@ -8,6 +8,7 @@ import {
 import {
     type ForecastLine,
     type ForecastTransferEstimate,
+    type ForecastUncountedMove,
 } from '@/types/forecast';
 
 /**
@@ -18,10 +19,6 @@ import {
  * the sheet makes; the server's answer replaces it when it lands.
  */
 
-/**
- * What a cell of a usual transfer opens: its sheet, in every month it has a
- * figure in, a stopped one included.
- */
 export function transferTarget(
     line: ForecastLine,
     month: string,
@@ -49,13 +46,11 @@ export function transferDetails(line: ForecastLine): ForecastTransferEstimate {
 }
 
 export interface TransferEdit {
-    /** The first `Y-m` month the edit covers. */
     month: string;
     /** The months the figure covers; the accounts always change from the month on. */
     scope: EstimateScope;
     /** The month's figure, positive; zero stops the transfer, null leaves it as it is. */
     amount: number | null;
-    /** The accounts it moves between instead, or null to leave them. */
     accounts: { from: string; to: string } | null;
 }
 
@@ -64,12 +59,10 @@ const previousMonth = (month: string) =>
 
 const nextMonth = (month: string) => monthKey(monthStart(`${month}-01`, 1));
 
-/** Whether the figure of an edit covers a month. */
 function setsFigureIn(edit: TransferEdit, month: string): boolean {
     return edit.scope === 'month' ? month === edit.month : month >= edit.month;
 }
 
-/** The part of a following transfer's months inside `from`–`until` (both inclusive, null open), or null when none is. */
 function clipped(
     transfer: FollowingTransfer,
     from: string | null,
@@ -91,7 +84,6 @@ function clipped(
     return { ...transfer, fromMonth, untilMonth };
 }
 
-/** A following transfer outside the months `from`–`until` of an edit: what is left of it before and after them. */
 function without(
     transfer: FollowingTransfer,
     from: string,
@@ -103,11 +95,6 @@ function without(
     ].filter((part): part is FollowingTransfer => part !== null);
 }
 
-/**
- * The definitions of a transfer that follows income after an edit: the
- * months the user stops leave them, and from the month the accounts change
- * the share of each income moves on to the new one.
- */
 function editedFollowing(
     transfers: FollowingTransfer[],
     itemId: string,
@@ -140,14 +127,12 @@ function editedFollowing(
                   )
                 : rerouted;
 
-        // A part that ends before the first month shown moves nothing.
         return parts.filter(
             (part) => (part.untilMonth ?? '9999-99') >= firstMonth,
         );
     });
 }
 
-/** One occurrence of the transfer in a month it had none in, on its usual day. */
 function occurrenceIn(
     line: ForecastLine,
     month: string,
@@ -167,55 +152,74 @@ function occurrenceIn(
     };
 }
 
-/**
- * The occurrences of a transfer with a day and a figure of its own after an
- * edit. In the month in progress only what the figure has left after what
- * already moved is still to move.
- */
+function leftThisMonth(
+    line: ForecastLine,
+    edit: TransferEdit,
+    uncounted: ForecastUncountedMove[],
+): number {
+    const { fromAccountId, toAccountId, countedAfterMove } =
+        transferDetails(line);
+    const current = {
+        from: line.definition.accountId,
+        to: line.definition.destinationAccountId ?? '',
+    };
+    const route = edit.accounts ?? current;
+    const counted = countedAfterMove ?? 0;
+    const planned = edit.amount ?? Math.abs(line.current.planned ?? 0);
+    const left = Math.max(
+        planned - (Math.abs(line.current.real ?? 0) - counted),
+        0,
+    );
+
+    if (route.from === fromAccountId && route.to === toAccountId) {
+        return left;
+    }
+
+    const alreadyThere =
+        uncounted.find(
+            (move) =>
+                move.fromAccountId === route.from &&
+                move.toAccountId === route.to,
+        )?.amount ?? 0;
+    // What this transfer already counted there is no longer in the server's list.
+    const itsOwn =
+        route.from === current.from && route.to === current.to ? counted : 0;
+
+    return Math.max(left - alreadyThere - itsOwn, 0);
+}
+
 function editedOccurrences(
     occurrences: ForecastOccurrence[],
     line: ForecastLine,
     edit: TransferEdit,
     months: string[],
     startDate: string,
+    uncounted: ForecastUncountedMove[],
 ): ForecastOccurrence[] {
-    const moved = Math.abs(line.current.real ?? 0);
+    const isRefigured = (month: string) =>
+        (edit.amount !== null && setsFigureIn(edit, month)) ||
+        (edit.accounts !== null && month === months[0] && month === edit.month);
     const leftIn = (month: string) =>
         month === months[0]
-            ? Math.max((edit.amount ?? 0) - moved, 0)
+            ? leftThisMonth(line, edit, uncounted)
             : (edit.amount ?? 0);
     const own = occurrences.filter(
         (occurrence) => occurrence.itemId === line.id,
     );
-    const figured =
-        edit.amount === null
-            ? own
-            : [
-                  ...own.filter(
-                      (occurrence) =>
-                          !setsFigureIn(edit, monthKey(occurrence.date)),
-                  ),
-                  ...months
-                      .filter(
-                          (month) =>
-                              setsFigureIn(edit, month) && leftIn(month) > 0,
-                      )
-                      .map((month) => {
-                          const existing = own.find(
-                              (occurrence) =>
-                                  monthKey(occurrence.date) === month,
-                          );
+    const figured = [
+        ...own.filter((occurrence) => !isRefigured(monthKey(occurrence.date))),
+        ...months
+            .filter((month) => isRefigured(month) && leftIn(month) > 0)
+            .map((month) => {
+                const existing = own.find(
+                    (occurrence) => monthKey(occurrence.date) === month,
+                );
 
-                          return existing
-                              ? { ...existing, amount: -leftIn(month) }
-                              : occurrenceIn(
-                                    line,
-                                    month,
-                                    leftIn(month),
-                                    startDate,
-                                );
-                      }),
-              ];
+                return existing
+                    ? { ...existing, amount: -leftIn(month) }
+                    : occurrenceIn(line, month, leftIn(month), startDate);
+            }),
+    ];
     const accounts = edit.accounts;
 
     return [
@@ -232,15 +236,12 @@ function editedOccurrences(
     ];
 }
 
-/**
- * The projection input after an edit of a usual transfer. `months` are the
- * `Y-m` months shown, the month in progress first.
- */
 export function withTransferEdit(
     input: ProjectionInput,
     line: ForecastLine,
     edit: TransferEdit,
     months: string[],
+    uncounted: ForecastUncountedMove[] = [],
 ): ProjectionInput {
     const following = (input.followingTransfers ?? []).some(
         (transfer) => transfer.itemId === line.id,
@@ -255,13 +256,13 @@ export function withTransferEdit(
                 edit,
                 months,
                 input.startDate,
+                uncounted,
             ),
         };
     }
 
     return {
         ...input,
-        // The engine works a following transfer's occurrences out from its definitions.
         occurrences: input.occurrences.filter(
             (occurrence) =>
                 !(occurrence.followsIncome && occurrence.itemId === line.id),

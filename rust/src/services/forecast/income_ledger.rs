@@ -31,7 +31,6 @@ pub const MAX_DAYS_AFTER_INCOME: i64 = 10;
 
 const MILLION: i64 = 1_000_000;
 
-/// Two accounts, from first.
 pub type Pair = (Uuid, Uuid);
 
 /// The share of its account's income a transfer moves on, in millionths, and what it still has to
@@ -45,9 +44,7 @@ pub struct IncomeShare {
 #[derive(Default)]
 struct AccountIncome {
     landed: BTreeMap<Date, i64>,
-    /// What is still there to take.
     left: BTreeMap<Date, i64>,
-    /// What it received over the months learnt from.
     received: i64,
 }
 
@@ -64,7 +61,6 @@ struct PairMoves {
     /// What it took of the months' income in the first days after them.
     covered_late: i64,
     last_moved: Option<Date>,
-    /// What it took, by the day the income landed.
     taken: HashMap<Date, i64>,
 }
 

@@ -16,7 +16,6 @@ use crate::services::forecast::income_ledger::Pair;
 use crate::services::forecast::plan;
 use crate::services::forecast::transfers::{self, TransferEstimate};
 
-/// Which adjustments of a transfer to go through.
 #[derive(Clone, Copy)]
 pub enum Kept {
     Figure,
@@ -24,7 +23,6 @@ pub enum Kept {
     Both,
 }
 
-/// A usual transfer of the user's in one space, under the pair its history is on.
 pub struct AdjustableTransfer {
     user_id: Uuid,
     space_id: Uuid,
@@ -42,9 +40,10 @@ pub async fn learnt(user: &User, space_id: Uuid, pair: Pair) -> laravel::Result<
     let settings = plan::settings(user.id, space_id).await?;
     let included = plan::included(user.id, space_id, &settings).await?;
     // Two months: the one in progress drops a transfer with nothing left to move, the next never does.
-    let estimates = transfers::estimate(user.id, space_id, &included, user.local_today(), 2).await?;
+    let usual = transfers::estimate(user.id, space_id, &included, user.local_today(), 2).await?;
 
-    Ok(estimates
+    Ok(usual
+        .estimates
         .into_iter()
         .find(|estimate| estimate.learnt_pair() == pair)
         .map(|learnt| AdjustableTransfer {
@@ -69,8 +68,6 @@ impl AdjustableTransfer {
         }
     }
 
-    /// Its figure for a `Y-m` month, or from it on; zero stops it.
-    ///
     /// # Errors
     ///
     /// Fails when the rows can't be written.
@@ -101,9 +98,6 @@ impl AdjustableTransfer {
         Ok(())
     }
 
-    /// The accounts it moves between in a `Y-m` month: the ones the user moved it to, else the pair
-    /// it was learnt on.
-    ///
     /// # Errors
     ///
     /// Fails when the rows can't be read.
@@ -168,9 +162,6 @@ impl AdjustableTransfer {
         Ok(())
     }
 
-    /// From a `Y-m` month on it is what the history says again: what the user set from then on is
-    /// deleted, and what they set earlier ends the month before.
-    ///
     /// # Errors
     ///
     /// Fails when the rows can't be written.

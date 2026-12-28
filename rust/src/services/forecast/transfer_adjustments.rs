@@ -20,48 +20,47 @@ use std::collections::{HashMap, HashSet};
 
 use laravel::str::Uuid;
 use laravel::time::civil::Date;
+use serde::Serialize;
 
 use crate::models::concerns::{BelongsToSpace, SoftDeletes};
 use crate::models::{Account, ForecastTransferAdjustment};
-use crate::services::forecast::calendar::{month_key, month_start};
-use crate::services::forecast::history;
+use crate::services::forecast::calendar::month_key;
 use crate::services::forecast::income_ledger::Pair;
-use crate::services::forecast::transfers::{self, TransferEstimate};
+use crate::services::forecast::transfers::{TransferEstimate, UsualTransfers};
 
-/// The user's adjustments by the pair they are kept under, the latest start first.
 type ByPair = HashMap<Pair, Vec<ForecastTransferAdjustment>>;
 
-/// The estimates as the user adjusted them.
-///
+/// What went from one account to another this month and no usual transfer counts, for the sheet's
+/// preview of moving one there.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UncountedMove {
+    pub from_account_id: Uuid,
+    pub to_account_id: Uuid,
+    pub amount: i64,
+}
+
 /// # Errors
 ///
-/// Fails when the adjustments, the accounts or the history can't be read.
+/// Fails when the adjustments or the accounts can't be read.
 pub async fn apply(
     user_id: Uuid,
     space_id: Uuid,
-    estimates: Vec<TransferEstimate>,
+    usual: UsualTransfers,
     start: Date,
-) -> laravel::Result<Vec<TransferEstimate>> {
+) -> laravel::Result<(Vec<TransferEstimate>, Vec<UncountedMove>)> {
+    let UsualTransfers {
+        estimates,
+        moved_this_month,
+    } = usual;
     if estimates.is_empty() {
-        return Ok(estimates);
+        return Ok((estimates, Vec::new()));
     }
+
+    let mut already = AlreadyMoved::new(month_key(start), moved_this_month, &estimates);
     let by_pair = adjustments_by_pair(user_id, space_id).await?;
-    if by_pair.is_empty() {
-        return Ok(estimates);
-    }
-
     let names = new_account_names(user_id, space_id, &by_pair).await?;
-    let mut already = AlreadyMoved {
-        month: month_key(start),
-        counted: pairs_counted_in(&estimates, &month_key(start)),
-        left: if names.is_empty() {
-            HashMap::new()
-        } else {
-            moved_since(user_id, space_id, month_start(start, 0), start).await?
-        },
-    };
-
-    Ok(estimates
+    let adjusted = estimates
         .into_iter()
         .map(|estimate| {
             let rows = by_pair
@@ -81,7 +80,9 @@ pub async fn apply(
                 }
             }
         })
-        .collect())
+        .collect();
+
+    Ok((adjusted, already.into_uncounted()))
 }
 
 async fn adjustments_by_pair(user_id: Uuid, space_id: Uuid) -> laravel::Result<ByPair> {
@@ -102,8 +103,7 @@ async fn adjustments_by_pair(user_id: Uuid, space_id: Uuid) -> laravel::Result<B
     Ok(by_pair)
 }
 
-/// The names of the accounts the adjustments move a transfer to: the user's own, in the space. One
-/// that is gone, or left the space, takes its adjustment with it.
+/// An account that is gone, or left the space, takes its adjustment with it.
 async fn new_account_names(user_id: Uuid, space_id: Uuid, by_pair: &ByPair) -> laravel::Result<HashMap<Uuid, String>> {
     let ids: HashSet<Uuid> = by_pair
         .values()
@@ -129,8 +129,6 @@ async fn new_account_names(user_id: Uuid, space_id: Uuid, by_pair: &ByPair) -> l
         .collect())
 }
 
-/// The adjustment that counts for a month, among those that change the accounts or those that set
-/// the figure.
 fn covering<'a>(
     adjustments: &'a [ForecastTransferAdjustment],
     month: &str,
@@ -178,13 +176,22 @@ fn figured(estimate: TransferEstimate, figure: Option<i64>) -> TransferEstimate 
 /// moved there takes what it has left to move, so the same payment never pays two.
 struct AlreadyMoved {
     month: String,
-    counted: HashSet<Pair>,
     left: HashMap<Pair, i64>,
 }
 
 impl AlreadyMoved {
+    fn new(month: String, mut left: HashMap<Pair, i64>, estimates: &[TransferEstimate]) -> Self {
+        for estimate in estimates.iter().filter(|estimate| estimate.month == month) {
+            let (from, to) = (estimate.from_account_id, estimate.to_account_id);
+            left.remove(&(from, to));
+            left.remove(&(to, from));
+        }
+
+        Self { month, left }
+    }
+
     fn take(&mut self, estimate: &TransferEstimate, route: Pair) -> i64 {
-        if estimate.month != self.month || self.counted.contains(&route) {
+        if estimate.month != self.month {
             return 0;
         }
         let Some(left) = self.left.get_mut(&route) else {
@@ -195,32 +202,20 @@ impl AlreadyMoved {
 
         taken
     }
-}
 
-/// The pairs with an estimate of their own in the month, either way: it already counts what moved
-/// between them.
-fn pairs_counted_in(estimates: &[TransferEstimate], month: &str) -> HashSet<Pair> {
-    estimates
-        .iter()
-        .filter(|estimate| estimate.month == month)
-        .flat_map(|estimate| {
-            let (from, to) = (estimate.from_account_id, estimate.to_account_id);
-            [(from, to), (to, from)]
-        })
-        .collect()
-}
+    fn into_uncounted(self) -> Vec<UncountedMove> {
+        let mut uncounted: Vec<UncountedMove> = self
+            .left
+            .into_iter()
+            .filter(|(_, amount)| *amount > 0)
+            .map(|((from_account_id, to_account_id), amount)| UncountedMove {
+                from_account_id,
+                to_account_id,
+                amount,
+            })
+            .collect();
+        uncounted.sort_unstable();
 
-/// What went from each account to each other one between two days, as the estimates read the
-/// history.
-async fn moved_since(user_id: Uuid, space_id: Uuid, from: Date, to: Date) -> laravel::Result<HashMap<Pair, i64>> {
-    let transactions = history::estimable_transactions(user_id, space_id, from, to).await?;
-    let legs = transfers::pair(&transactions);
-    let mut moved = HashMap::new();
-    for transaction in transactions.iter().filter(|transaction| transaction.amount < 0) {
-        if let Some(destination) = legs.get(&transaction.id).and_then(|leg| leg.counterpart_account_id) {
-            *moved.entry((transaction.account_id, destination)).or_default() -= transaction.amount;
-        }
+        uncounted
     }
-
-    Ok(moved)
 }

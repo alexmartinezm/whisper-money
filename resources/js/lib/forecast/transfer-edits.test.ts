@@ -191,6 +191,111 @@ describe('a usual transfer with a day and a figure of its own', () => {
         expect(closes(edited, 'cash')).toEqual(closes(input, 'cash'));
     });
 
+    describe('what already went this month between the accounts it is moved to', () => {
+        const toOther = edit({ accounts: { from: 'cash', to: 'other' } });
+        const paid = (to: string, amount: number) => [
+            { fromAccountId: 'cash', toAccountId: to, amount },
+        ];
+        /** What December still moves after the edit. */
+        const leftInDecember = (
+            line: ForecastLine,
+            change: TransferEdit,
+            uncounted: ReturnType<typeof paid>,
+            before = input,
+        ) =>
+            moves(
+                withTransferEdit(before, line, change, MONTHS, uncounted),
+            ).filter((move) => move.startsWith('2026-12'));
+        const settled = {
+            ...input,
+            occurrences: [moving('2027-01'), moving('2027-02')],
+        };
+        const movedToOther = (countedAfterMove: number, real: number | null) =>
+            contribution({
+                current: {
+                    planned: -20000,
+                    real,
+                    date: '2026-12-18',
+                    status: 'pending',
+                },
+                definition: {
+                    ...contribution().definition,
+                    destinationAccountId: 'other',
+                },
+                transfer: {
+                    fromAccountId: 'cash',
+                    toAccountId: 'fund',
+                    followsIncome: false,
+                    adjustedMonths: MONTHS,
+                    stoppedMonths: [],
+                    countedAfterMove,
+                },
+            });
+
+        it('leaves nothing pending when it covers the month, as the server does', () => {
+            const edited = withTransferEdit(
+                input,
+                contribution(),
+                toOther,
+                MONTHS,
+                paid('other', 20000),
+            );
+
+            expect(moves(edited)).toEqual([
+                '2027-01-18 cash>other 20000',
+                '2027-02-18 cash>other 20000',
+            ]);
+            expect(closes(edited, 'cash')).toEqual([3000, -17000, -37000]);
+        });
+
+        it('leaves the rest when it falls short, against the figure of the same edit', () => {
+            expect(
+                leftInDecember(
+                    contribution(),
+                    { ...toOther, amount: 40000 },
+                    paid('other', 30000),
+                ),
+            ).toEqual(['2026-12-18 cash>other 10000']);
+        });
+
+        it('counts only what went to those accounts, and only from the month in progress', () => {
+            expect(
+                leftInDecember(contribution(), toOther, paid('savings', 20000)),
+            ).toEqual(['2026-12-18 cash>other 20000']);
+            expect(
+                leftInDecember(
+                    contribution(),
+                    { ...toOther, month: '2027-01' },
+                    paid('other', 20000),
+                ),
+            ).toEqual(['2026-12-18 cash>fund 20000']);
+        });
+
+        it('stops counting it once the transfer goes elsewhere or back', () => {
+            for (const to of ['savings', 'fund']) {
+                expect(
+                    leftInDecember(
+                        movedToOther(20000, -20000),
+                        edit({ accounts: { from: 'cash', to } }),
+                        [],
+                        settled,
+                    ),
+                ).toEqual([`2026-12-18 cash>${to} 20000`]);
+            }
+        });
+
+        it('counts more of the same payment when the figure is raised', () => {
+            expect(
+                leftInDecember(
+                    movedToOther(20000, -20000),
+                    edit({ amount: 40000 }),
+                    paid('other', 10000),
+                    settled,
+                ),
+            ).toEqual(['2026-12-18 cash>other 10000']);
+        });
+    });
+
     it('leaves every other line of the input alone', () => {
         const rent: ForecastOccurrence = {
             itemId: 'rent',

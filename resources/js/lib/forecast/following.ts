@@ -37,7 +37,6 @@ interface Landed {
 
 export interface FollowingResult {
     occurrences: ForecastOccurrence[];
-    /** The estimated income moved on, by account id, then `Y-m` month. */
     estimated: Map<string, Map<string, number>>;
 }
 
@@ -52,7 +51,6 @@ function shareOf(amount: number, sharePpm: number): number {
     );
 }
 
-/** The day an income estimate lands, where the projector puts it. */
 function landingDate(estimate: MonthlyEstimate, startDate: string): string {
     const first =
         estimate.month === monthKey(startDate)
@@ -65,10 +63,6 @@ function landingDate(estimate: MonthlyEstimate, startDate: string): string {
     return formatDate(year, month, day);
 }
 
-/**
- * The income landing in each account a following transfer leaves, by day: its
- * lines' and its estimates', apart.
- */
 function incomeByDay(
     input: ProjectionInput,
     occurrences: ForecastOccurrence[],
@@ -116,7 +110,6 @@ function incomeByDay(
     return income;
 }
 
-/** Whether a transfer moves anything in a `Y-m` month: both ends of its months are inclusive. */
 function movesIn(transfer: FollowingTransfer, month: string): boolean {
     return (
         (transfer.fromMonth == null || month >= transfer.fromMonth) &&
@@ -171,10 +164,6 @@ function moved(
     return { occurrences, estimated };
 }
 
-/**
- * The input's occurrences, with those of its following transfers worked out
- * again from its income, and the estimated income they moved on.
- */
 export function followingOccurrences(input: ProjectionInput): FollowingResult {
     const transfers = input.followingTransfers ?? [];
     const estimated = new Map<string, Map<string, number>>();

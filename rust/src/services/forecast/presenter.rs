@@ -24,6 +24,7 @@ use crate::services::forecast::plan::{self, ForecastPlan, PlanItem};
 use crate::services::forecast::projector::ProjectedMonth;
 use crate::services::forecast::rows;
 use crate::services::forecast::simulation_verdict::{self, Verdict};
+use crate::services::forecast::transfer_adjustments::UncountedMove;
 use crate::services::forecast::trend::BalanceTrend;
 
 /// The `account` query value of the view of every account together.
@@ -49,6 +50,7 @@ pub struct ForecastPage {
     pub projection_input: Option<Value>,
     /// What the line being simulated does, if any.
     pub simulation: Option<Value>,
+    pub uncounted_moves: Vec<UncountedMove>,
 }
 
 /// One pill per account, marked when it has a problem.
@@ -118,6 +120,7 @@ pub async fn present(
             forecast,
             projection_input: None,
             simulation: None,
+            uncounted_moves: Vec::new(),
         });
     }
 
@@ -156,6 +159,7 @@ pub async fn present(
             forecast,
             simulation,
             projection_input: Some(projection_input(&context.plan, None, today, context.visible_count)),
+            uncounted_moves: context.plan.uncounted_moves.clone(),
         });
     }
 
@@ -206,6 +210,7 @@ pub async fn present(
             today,
             context.visible_count,
         )),
+        uncounted_moves: context.plan.uncounted_moves.clone(),
     })
 }
 

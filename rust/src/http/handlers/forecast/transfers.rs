@@ -23,7 +23,6 @@ use crate::services::forecast::transfer_adjustment_writer::{self as writer, Adju
 const NEW_FROM: &str = "new_from_account_id";
 const NEW_TO: &str = "new_to_account_id";
 
-/// The transfer a request names, as it was sent.
 struct Named {
     from: String,
     to: String,
@@ -45,8 +44,6 @@ impl Named {
         })
     }
 
-    /// The transfer as the history has it: a 404 when the user moves nothing between the two
-    /// accounts, a 422 when its month can't change any more.
     async fn find(&self, user: &User, space_id: Uuid) -> laravel::Result<AdjustableTransfer> {
         let pair = laravel_uuid(&self.from).zip(laravel_uuid(&self.to));
         let transfer = match pair {
@@ -80,9 +77,6 @@ fn text(input: &mut RawInput, field: &str, value: &Value) -> Option<String> {
     text
 }
 
-/// What the user says about the transfer: its figure (zero stops it; `is_estimate` puts back the
-/// one the history gives, from the month on), the accounts it moves between instead (always from the
-/// month on, either side on its own), or both.
 struct Edit {
     from_here: bool,
     amount: Option<i64>,
@@ -117,7 +111,6 @@ impl Edit {
         })
     }
 
-    /// The sides sent, by field, the destination last.
     fn sent_accounts(&self) -> Vec<(&'static str, &str)> {
         [(NEW_FROM, &self.new_from), (NEW_TO, &self.new_to)]
             .into_iter()
@@ -153,8 +146,6 @@ impl Edit {
         Ok(input.validated(Some(()))?)
     }
 
-    /// What is wrong with the accounts sent: each must be one the forecast includes, or one of the
-    /// transfer's own two, in the same currency. A side that was not sent stays as it is in force.
     async fn account_errors(
         &self,
         user: &User,
@@ -239,7 +230,6 @@ pub async fn store(Authenticated(mut user): Authenticated<User>, request: Reques
     Ok(back(&request))
 }
 
-/// Back to the estimate: what the user set from the month on goes.
 pub async fn destroy(Authenticated(mut user): Authenticated<User>, request: Request) -> laravel::Result<Redirect> {
     let body = scope::body(&request)?;
     let space_id = user.active_space().await?.id;

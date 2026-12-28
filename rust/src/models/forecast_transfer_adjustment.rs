@@ -44,13 +44,11 @@ pub struct ForecastTransferAdjustment {
 }
 
 impl ForecastTransferAdjustment {
-    /// Whether the row moves the transfer to other accounts; else it sets its figure.
     #[must_use]
     pub const fn changes_accounts(&self) -> bool {
         self.new_from_account_id.is_some() && self.new_to_account_id.is_some()
     }
 
-    /// Whether it covers a `Y-m` month.
     #[must_use]
     pub fn covers(&self, month: &str) -> bool {
         month_key(self.starts_on).as_str() <= month

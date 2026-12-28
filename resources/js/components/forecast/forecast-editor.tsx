@@ -15,6 +15,7 @@ import {
     type ForecastGroup,
     type ForecastLine,
     type ForecastSimulationChange,
+    type ForecastUncountedMove,
 } from '@/types/forecast';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 
@@ -100,10 +101,12 @@ function targetAccountId(
 export function ForecastEditorProvider({
     forecast: page,
     projectionInput,
+    uncountedMoves,
     children,
 }: {
     forecast: ForecastData | ForecastAllData;
     projectionInput: ProjectionInput | null;
+    uncountedMoves?: ForecastUncountedMove[];
     children: ReactNode;
 }) {
     const [target, setTarget] = useState<ForecastEditTarget | null>(null);
@@ -152,6 +155,7 @@ export function ForecastEditorProvider({
                 <ForecastTransferSheet
                     key={sequence}
                     {...sheet}
+                    uncountedMoves={uncountedMoves}
                     line={target.line}
                     month={target.month}
                 />

@@ -26,7 +26,6 @@ pub fn space_of(user: &User) -> Uuid {
     user.current_space_id.expect("a current space")
 }
 
-/// An account in euros, holding `balance` on `on`.
 pub async fn account(user: &User, name: &str, kind: AccountType, on: &str, balance: i64) -> laravel::Result<Account> {
     let account = create!(Account::factory() {
         user_id: user.id,
@@ -73,7 +72,6 @@ pub async fn charge(
     .await
 }
 
-/// What leaves `from` and lands in `to`, as two bank rows.
 pub async fn move_between(from: &Account, to: &Account, on: &str, amount: i64) -> laravel::Result<()> {
     charge(from, on, -amount, None).await?;
     charge(to, on, amount, None).await?;
@@ -81,7 +79,6 @@ pub async fn move_between(from: &Account, to: &Account, on: &str, amount: i64) -
     Ok(())
 }
 
-/// The plan of every account from the user's today.
 pub async fn plan_over(user: &User, horizon_months: i32) -> laravel::Result<ForecastPlan> {
     plan::build(user, space_of(user), None, horizon_months, user.local_today()).await
 }
@@ -102,7 +99,6 @@ pub fn moves(plan: &ForecastPlan, from: &Account, to: &Account) -> Vec<(String, 
     moves
 }
 
-/// The moves of one `Y-m` month.
 pub fn moves_in(plan: &ForecastPlan, from: &Account, to: &Account, month: &str) -> Vec<(String, i64)> {
     let mut moves = moves(plan, from, to);
     moves.retain(|(date, _)| date.starts_with(month));
@@ -117,7 +113,6 @@ pub fn dated(moves: &[(&str, i64)]) -> Vec<(String, i64)> {
         .collect()
 }
 
-/// The account's projected months.
 pub fn months_of(plan: &ForecastPlan, account: &Account) -> Vec<ProjectedMonth> {
     let id = account.id.to_string();
 
