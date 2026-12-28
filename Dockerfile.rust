@@ -61,7 +61,6 @@ FROM packages AS assets
 ARG SENTRY_RELEASE
 # Fails the build when the source maps can't be uploaded (vite.config.ts).
 ARG SENTRY_UPLOAD_REQUIRED=false
-# Where the source maps go (vite.config.ts): without both, nothing is uploaded.
 ARG SENTRY_ORG
 ARG SENTRY_PROJECT
 ARG SENTRY_URL

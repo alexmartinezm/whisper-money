@@ -3,7 +3,6 @@ import { router } from '@inertiajs/react';
 import posthog, { type PostHogConfig } from 'posthog-js';
 import { getStorage } from './safe-storage';
 
-/** The server's telemetry switched off (`TELEMETRY_ENABLED`, its default), which the root view turns into this tag. */
 const isTelemetryOff = (): boolean =>
     typeof document !== 'undefined' &&
     document.querySelector('meta[name="telemetry"][content="off"]') !== null;

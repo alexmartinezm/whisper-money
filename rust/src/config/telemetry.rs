@@ -8,7 +8,6 @@ pub struct Telemetry {
 }
 
 impl Telemetry {
-    /// `TELEMETRY_ENABLED`, off unless set. Anything but a clear yes (`off`, `no`, a typo) leaves it off.
     #[must_use]
     pub fn from_env_values(env: &EnvValues) -> Self {
         Self {

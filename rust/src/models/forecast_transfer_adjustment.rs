@@ -1,5 +1,3 @@
-//! The `forecast_transfer_adjustments` table.
-
 use laravel::model::{BelongsTo, Draft, Faker, Hooks, IntoCreate, create, factory, model};
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
@@ -8,12 +6,6 @@ use laravel::time::civil::Date;
 use crate::models::concerns::{self, BelongsToSpace};
 use crate::models::{Account, User, model_date};
 
-/// A row of `forecast_transfer_adjustments`: the user's own word on a usual transfer between two of
-/// their accounts, from `starts_on` until `ends_on` (open-ended when null). The pair is the one the
-/// transfer's history is on. A row says one thing: the month's figure (`amount`, zero stops the
-/// transfer), or the accounts it moves between instead (`new_from_account_id` and
-/// `new_to_account_id`). It only changes the forecast, never a transaction. Serializes without
-/// `space_id`.
 #[model(hooks)]
 pub struct ForecastTransferAdjustment {
     pub id: Uuid,
@@ -34,10 +26,8 @@ pub struct ForecastTransferAdjustment {
 
     #[belongs_to]
     pub user: BelongsTo<User>,
-    /// The account, deleted or not, as a required relation always has its row.
     #[belongs_to]
     pub from_account: BelongsTo<Account>,
-    /// Deleted or not, like `from_account`.
     #[belongs_to]
     pub to_account: BelongsTo<Account>,
 }
@@ -55,8 +45,6 @@ impl BelongsToSpace for ForecastTransferAdjustment {
 
 concerns::handles_forecast_ownership!(ForecastTransferAdjustmentPolicy for ForecastTransferAdjustment, owner: |row| Some(row.user_id));
 
-/// The transfer stopped from this month on. Pass the owner with `.recycle(&user)` so the accounts
-/// are theirs too.
 #[factory(ForecastTransferAdjustment)]
 pub struct ForecastTransferAdjustmentFactory;
 

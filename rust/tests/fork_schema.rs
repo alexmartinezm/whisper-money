@@ -1,5 +1,3 @@
-//! What the fork's own features add to the schema dump, and the models that read it.
-
 use app::models::{Account, BudgetPeriod, ForecastTransferAdjustment, ForecastTransferAdjustmentPolicy, Space, User};
 use laravel::db::{self, col};
 use laravel::model::{create, update};
@@ -61,7 +59,6 @@ async fn definitions() -> laravel::Result<Vec<String>> {
     Ok(definitions)
 }
 
-/// A test database starts empty, and `migrate` builds it.
 #[laravel::test]
 async fn migrating_an_empty_database_adds_the_forks_columns_and_table(_app: Application) -> laravel::Result<()> {
     let definitions = definitions().await?;

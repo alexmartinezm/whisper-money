@@ -61,9 +61,6 @@ function sentryOptions(): Record<string, unknown> {
     return sentryVitePlugin.mock.calls[0][0];
 }
 
-/**
- * What a build that uploads has in its environment.
- */
 function stubUploadEnvironment(): void {
     vi.stubEnv('SENTRY_AUTH_TOKEN', 'token');
     vi.stubEnv('SENTRY_ORG', 'my-org');
@@ -106,7 +103,6 @@ describe('vite.config.ts and Sentry source maps', () => {
     beforeEach(() => {
         sentryVitePlugin.mockClear();
         SENTRY_VARIABLES.forEach((name) => vi.stubEnv(name, ''));
-        // Unset, as in a build that does not name it; restored afterwards.
         vi.stubEnv('SENTRY_CLI_NO_TELEMETRY', undefined);
         warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     });

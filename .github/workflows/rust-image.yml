@@ -1,12 +1,6 @@
 name: Rust Image
 
-# Builds Dockerfile.rust for the fork's one server, which is amd64, and publishes it to the fork's own
-# registry:
-#
-# - A push to feat/rust or main: `rust-<commit>` (its first 7 characters). From main, `latest` too.
-# - A PR that changes how the image is built: builds it and publishes nothing.
-#
-# Nothing here deploys: the owner does, by hand.
+# amd64 only, for the fork's one server. Nothing here deploys: the owner does, by hand.
 on:
   push:
     branches:
@@ -20,7 +14,6 @@ on:
       - 'docker/rust/**'
 
 env:
-  # Only main and feat/rust publish an image and upload source maps.
   PUBLISH: ${{ github.event_name == 'push' }}
 
 # Only the newest commit of a branch is worth building.
@@ -39,9 +32,7 @@ jobs:
     outputs:
       sentry: ${{ env.SENTRY_UPLOAD }}
     env:
-      # main and feat/rust keep the cargo cache, one each: their PRs can read it.
       SAVE_CARGO_CACHE: ${{ github.event_name == 'push' }}
-      # Sentry is optional: without its three secrets the image builds the same and uploads nothing.
       SENTRY_UPLOAD: ${{ github.event_name == 'push' && secrets.SENTRY_AUTH_TOKEN != '' && secrets.SENTRY_ORG != '' && secrets.SENTRY_PROJECT != '' }}
     steps:
       - name: Checkout

@@ -88,7 +88,6 @@ export default defineConfig({
         ...(sentryUpload
             ? [
                   sentryVitePlugin({
-                      // The EU region unless the build names another one.
                       url: process.env.SENTRY_URL || 'https://de.sentry.io/',
                       telemetry: false,
                       authToken: sentryAuthToken,
