@@ -66,8 +66,6 @@ pub struct Payment {
     pub real: i64,
 }
 
-/// What the sheet of a usual transfer needs beyond its row: the pair its history is on, which the
-/// user's adjustments are kept under, and the months shown they adjusted or stopped it in.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TransferDetails {
@@ -76,7 +74,6 @@ pub struct TransferDetails {
     pub follows_income: bool,
     pub adjusted_months: Vec<String>,
     pub stopped_months: Vec<String>,
-    /// The part of the month's `real` that went between the accounts the user moved it to.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub counted_after_move: Option<i64>,
 }
@@ -106,8 +103,6 @@ pub struct LineRow {
     pub amount_tolerance: i64,
     pub date_window_days: i64,
     pub payments: Vec<Payment>,
-    /// Only for a usual transfer that follows income or that the user adjusted: any other is on the
-    /// two accounts of its row.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transfer: Option<TransferDetails>,
 }

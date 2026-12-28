@@ -322,7 +322,6 @@ function pendingLabel(date: string | null, today: string): string | undefined {
         : __('arrives on the :day', { day: dayOf(date) });
 }
 
-/** A month the user stopped a usual transfer in (fork-only). */
 function StoppedCell() {
     return (
         <PlanCell className="text-muted-foreground italic">
@@ -343,7 +342,6 @@ function LineCurrentCell({
     const number = useNumber(currencyCode);
     const { real, planned, status, date } = line.current;
 
-    // A usual transfer the user stopped this month, with nothing moved yet (fork-only).
     if (
         real === null &&
         line.transfer?.stoppedMonths.includes(date?.slice(0, 7) ?? '')

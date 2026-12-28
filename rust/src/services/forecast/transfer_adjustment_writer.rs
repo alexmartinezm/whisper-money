@@ -1,8 +1,5 @@
-//! Stores what the user says about a usual transfer between their accounts (see
-//! [`transfer_adjustments`](super::transfer_adjustments), which reads it). A figure and the accounts
-//! are kept apart, each over its own months, so stopping a transfer for one month leaves where it
-//! goes alone. Setting the same month again replaces what was set, and "from this month on" replaces
-//! what started later too. Run a write inside a transaction.
+//! A figure and the accounts are kept apart, so stopping a month keeps the destination.
+//! Run a write inside a transaction.
 
 use laravel::db::Condition;
 use laravel::model::create;
@@ -29,9 +26,7 @@ pub struct AdjustableTransfer {
     pub learnt: TransferEstimate,
 }
 
-/// The usual transfer the history has from one account to the other, as the forecast works it out
-/// now; `None` when it has none, so only a transfer between the user's own accounts in the space can
-/// be adjusted.
+/// `None` without such a transfer in the history, so only the user's own can be adjusted.
 ///
 /// # Errors
 ///
@@ -115,9 +110,7 @@ impl AdjustableTransfer {
         Ok(moved.unwrap_or_else(|| self.learnt.learnt_pair()))
     }
 
-    /// Either side of the accounts it moves between from a `Y-m` month on; a side left `None` stays
-    /// as it is in force that month. It takes the transfer's edits one at a time, so two sent at the
-    /// same moment, one for each side, both count.
+    /// A `None` side stays as in force; edits are serialised, so one per side both count.
     ///
     /// # Errors
     ///

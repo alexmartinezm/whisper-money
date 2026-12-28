@@ -1,14 +1,4 @@
-//! The transfers that follow income: money that leaves an account because income landed in it (a
-//! salary moved on to savings the day it is paid, an account every payment passes through). Landed
-//! whole on one day at the median of its months, such a transfer can fall before the income it moves
-//! and draw a shortfall that never happens.
-//!
-//! A pair of accounts follows income when, over the complete months the median is taken over, its
-//! transfers from the first to the second were income that had just landed in the first, moved on
-//! (see [`income_ledger`](super::income_ledger)). Its share is the part of the first account's
-//! income that went on to the second over those months. It is then projected as it behaves: each day
-//! income lands in the account that share of it moves on (see [`following`](super::following)), so
-//! an income that does not come is not swept, and the account stays level.
+//! Landed whole on one median day, a transfer can precede the income it moves and draw a false shortfall.
 
 use std::collections::{HashMap, HashSet};
 
@@ -25,16 +15,13 @@ use crate::services::forecast::occurrences::Occurrence;
 use crate::services::forecast::projector::ProjectionInput;
 use crate::services::forecast::transfers::{Landing, TransferEstimate, TransferLeg};
 
-/// Whether a transfer into an account of this type is owed, whatever the income.
+/// A card or a loan is owed whether or not the income arrives.
 #[must_use]
 pub const fn is_owed_to(destination: AccountType) -> bool {
     matches!(destination, AccountType::CreditCard | AccountType::Loan)
 }
 
-/// The pairs whose transfers follow income. `history` is every transaction from twice
-/// `MAX_DAYS_AFTER_INCOME` days before the months learnt from up to `start`, oldest first, so no
-/// income is moved twice; only the transfers the median is learnt from (`teaching`) teach what a
-/// pair does.
+/// `history` reaches before the months learnt from, oldest first, so no income is moved twice.
 #[must_use]
 pub fn pairs(
     history: &[Transaction],
@@ -122,11 +109,7 @@ fn next_month(month: &str) -> String {
     month_key(month_start(month_from_key(month), 1))
 }
 
-/// The transfers with the ones that follow income moved onto the days their account's income lands.
-/// One the month's income leaves nothing for, and that moved nothing yet, is dropped, unless the
-/// user adjusted it: its row then stays on the page, where the adjustment can be undone.
-///
-/// `estimates` and `occurrences` are those of every account the forecast includes.
+/// An adjusted transfer keeps its row even with nothing to move, so the user can undo it.
 #[must_use]
 pub fn schedule(
     transfers: &[TransferEstimate],

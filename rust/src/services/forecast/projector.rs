@@ -91,7 +91,6 @@ pub struct ProjectionInput {
     pub estimates: Vec<MonthlyEstimate>,
     pub start_date: Date,
     pub horizon_months: i32,
-    /// The transfers worked out from the input's income.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub following_transfers: Vec<FollowingTransfer>,
 }

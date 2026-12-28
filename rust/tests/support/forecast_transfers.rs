@@ -1,5 +1,3 @@
-//! A user whose accounts move money between them, for the tests of the usual transfers.
-
 use app::enums::{AccountType, CategoryType};
 use app::features;
 use app::models::{Account, AccountBalance, Category, Transaction, User};
@@ -83,7 +81,6 @@ pub async fn plan_over(user: &User, horizon_months: i32) -> laravel::Result<Fore
     plan::build(user, space_of(user), None, horizon_months, user.local_today()).await
 }
 
-/// What the plan moves from one account to the other, by date.
 pub fn moves(plan: &ForecastPlan, from: &Account, to: &Account) -> Vec<(String, i64)> {
     let mut moves: Vec<(String, i64)> = plan
         .input

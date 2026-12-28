@@ -52,11 +52,7 @@ interface AccountOption {
     name: string;
 }
 
-/**
- * The currency a transfer moves in: its own accounts', which is not the
- * page's when the view shows another account (a transfer only pairs within
- * one currency).
- */
+/** The accounts' currency, not the page's: the view may show another account. */
 function currencyOf(forecast: ForecastData, own: string[]): string {
     return (
         forecast.accounts.find((account) => own.includes(account.id))
@@ -64,11 +60,7 @@ function currencyOf(forecast: ForecastData, own: string[]): string {
     );
 }
 
-/**
- * The accounts a transfer can be moved to: the ones the forecast covers in
- * the transfer's currency, and its own two, which may be ones it leaves out
- * (a loan the transfer pays).
- */
+/** The transfer's own two accounts may be ones the forecast leaves out. */
 function accountOptions(
     forecast: ForecastData,
     own: string[],
@@ -123,14 +115,6 @@ function plannedIn(line: ForecastLine, month: string, current: boolean) {
     );
 }
 
-/**
- * Adjusts one of the usual transfers between the user's accounts, which the
- * forecast learns from their history (fork-only): stops it, sets its figure
- * or moves it to other accounts, for one month or from it on, and puts it
- * back to what the history says. One that follows income has no figure of
- * its own, so it can only be stopped or sent to another account. Only the
- * forecast changes.
- */
 export function ForecastTransferSheet({
     forecast,
     projectionInput,
@@ -212,8 +196,7 @@ export function ForecastTransferSheet({
                 scope,
                 amount: figure,
                 estimate: resumes,
-                // Only the side that changed: the server keeps the other as it is in force,
-                // so a sheet opened before another edit does not undo it.
+                // The other side is left out so a stale sheet does not undo another edit.
                 new_from_account_id:
                     accounts.from !== from ? accounts.from : null,
                 new_to_account_id: accounts.to !== to ? accounts.to : null,

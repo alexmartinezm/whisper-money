@@ -6,8 +6,6 @@ import { type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ForecastTransferSheet } from './forecast-transfer-sheet';
 
-// Fork-only: the sheet of a usual transfer between the user's accounts.
-
 const saveState = vi.hoisted(() => ({
     errors: {} as Record<string, string>,
     save: vi.fn(),
@@ -206,7 +204,6 @@ const [fromSelect, toSelect] = [0, 1].map(
         screen.getAllByRole('combobox')[index] as HTMLSelectElement,
 );
 
-/** The route, the body and the optimistic edit of the only save. */
 function saved() {
     expect(saveState.save).toHaveBeenCalledTimes(1);
 
@@ -300,7 +297,6 @@ describe('ForecastTransferSheet', () => {
             new_from_account_id: null,
             new_to_account_id: null,
         });
-        // The page answers at once: nothing moves any more.
         expect(edit.input.occurrences).toEqual([]);
         expect(edit.itemIds).toEqual([ID]);
     });
@@ -377,7 +373,6 @@ describe('ForecastTransferSheet', () => {
 
         fireEvent.change(toSelect(), { target: { value: 'other' } });
 
-        // No figure changes, so there are no months to choose.
         expect(
             screen.queryByText('Which months does it affect?'),
         ).not.toBeInTheDocument();

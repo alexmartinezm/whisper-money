@@ -1,8 +1,3 @@
-//! The user's own word on the usual transfers between their accounts: stopped, another figure or
-//! other accounts, for one month or from it on, and back to what the history says. Without it, a
-//! transfer the user stopped, or now makes from another account, kept being projected for the three
-//! months its history takes to forget it.
-//!
 //! The clock is fixed on 10 Dec 2026.
 
 use std::sync::Arc;
@@ -105,12 +100,6 @@ fn travel(app: &Application, to: &str) {
     app.travel_to(to.parse::<Timestamp>().expect("an instant"));
 }
 
-// ---------------------------------------------------------------------------------------------
-// A usual transfer the user stopped
-// ---------------------------------------------------------------------------------------------
-
-/// A contribution of 200 on the 18th of each month, from a broker's cash account that holds 30.00
-/// to an index fund, which the user has stopped for good.
 struct Contribution {
     user: User,
     cash: Account,
@@ -153,7 +142,6 @@ impl Contribution {
         account(&self.user, "Other fund", AccountType::Investment, "2026-12-09", 0).await
     }
 
-    /// A second routine out of the same account, 300 on the 11th, still to come this month.
     async fn pension(&self) -> laravel::Result<Account> {
         let pension = account(&self.user, "Pension", AccountType::Retirement, "2026-12-09", 0).await?;
         for on in ["2026-09-11", "2026-10-11", "2026-11-11"] {
@@ -411,7 +399,6 @@ async fn moves_it_to_another_account_from_a_month_on_keeping_its_day_and_its_fig
         moves(&plan, &world.cash, &other),
         dated(&[("2027-02-18", 20_000), ("2027-03-18", 20_000)])
     );
-    // Two rows: the pair it was learnt on until January, the accounts it moves between after.
     assert_eq!(rows.len(), 2);
     assert!(rows.iter().any(|row| row["id"] == learnt));
     let row = rows.iter().find(|row| row["id"] == moved).expect("the moved row");
@@ -419,7 +406,6 @@ async fn moves_it_to_another_account_from_a_month_on_keeping_its_day_and_its_fig
     assert_eq!(row["amounts"], json!({ "2027-02": -20_000, "2027-03": -20_000 }));
     assert_eq!(row["definition"]["accountId"], json!(world.cash.id));
     assert_eq!(row["definition"]["destinationAccountId"], json!(other.id));
-    // Its adjustments stay under the pair the history is on.
     assert_eq!(row["transfer"]["fromAccountId"], json!(world.cash.id));
     assert_eq!(row["transfer"]["toAccountId"], json!(world.fund.id));
     assert_eq!(row["transfer"]["adjustedMonths"], json!(["2027-02", "2027-03"]));
@@ -591,8 +577,7 @@ async fn takes_either_side_of_the_accounts_on_its_own_the_other_staying_as_it_is
     Ok(())
 }
 
-/// Two edits sent at the same moment, one for each side, both count: the second waits on the lock
-/// and reads what the first wrote, not what it was validated against.
+/// The second edit waits on the lock and reads what the first wrote.
 #[laravel::test]
 async fn takes_the_transfers_edits_one_at_a_time_before_reading_the_side_left_alone(
     app: Application,
@@ -770,7 +755,6 @@ async fn refuses_what_cannot_be_saved_and_writes_nothing(app: Application) -> la
 
     assert!(stored().await?.is_empty());
 
-    // The largest figure an edit takes.
     world.adjusted(&app, json!({ "amount": 100_000_000_000_000_i64 })).await;
     assert_eq!(only_one_stored().await?.amount, Some(100_000_000_000_000));
 
@@ -810,10 +794,6 @@ async fn does_nothing_with_an_adjustment_whose_pair_the_history_no_longer_moves(
 
     Ok(())
 }
-
-// ---------------------------------------------------------------------------------------------
-// A routine that moved to another account
-// ---------------------------------------------------------------------------------------------
 
 /// Every salary lands in a business account and is moved on to a broker's cash account the same
 /// day; from there a monthly budget goes to the joint account on the 25th and a smaller one comes
@@ -862,7 +842,6 @@ impl Routine {
         plan_over(&self.user, 4).await
     }
 
-    /// The three transfers through the new broker account from the month on.
     async fn move_from(&self, app: &Application, month: &str) {
         for (from, to, new_from, new_to) in [
             (&self.business, &self.broker, &self.business, &self.new_broker),
@@ -894,7 +873,6 @@ fn touches(plan: &ForecastPlan, account: &Account) -> bool {
         .any(|occurrence| occurrence.account_id == id || occurrence.destination_account_id.as_ref() == Some(&id))
 }
 
-/// The months a following transfer is bounded to, by its destination.
 fn windows(plan: &ForecastPlan) -> Vec<(&str, Option<&str>, Option<&str>)> {
     plan.input
         .following_transfers
@@ -1185,11 +1163,6 @@ async fn takes_no_figure_for_a_transfer_that_follows_income_and_no_other_account
     Ok(())
 }
 
-// ---------------------------------------------------------------------------------------------
-// Whose transfers, and whose rows
-// ---------------------------------------------------------------------------------------------
-
-/// The contribution's pair, stopped from December on by `user` in `space`.
 async fn stopped_by(world: &Contribution, user: Uuid, space: Option<Uuid>) -> laravel::Result<()> {
     create!(ForecastTransferAdjustment::factory() {
         user_id: user,
@@ -1216,7 +1189,6 @@ async fn reads_only_the_users_own_adjustments_in_the_space_the_forecast_is_of(ap
     Ok(())
 }
 
-/// A checking and a savings account of `user` in `space`, with a transfer of 300 each month.
 async fn usual_transfer(user: &User, space: Uuid) -> laravel::Result<(Account, Account)> {
     let in_space = async |name: &str, kind: AccountType| {
         create!(Account::factory() {

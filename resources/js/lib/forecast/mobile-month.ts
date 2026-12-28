@@ -77,7 +77,6 @@ function lineTarget(
     line: ForecastLine,
     column: ForecastMonthColumn,
 ): ForecastEditTarget | null {
-    // A usual transfer between the user's accounts opens its own sheet (fork-only).
     if (line.source === 'estimate') {
         return transferTarget(line, column.month);
     }
@@ -98,7 +97,6 @@ function currentStatus(
         return null;
     }
 
-    // A usual transfer the user stopped this month was not paid: nothing moves (fork-only).
     if (line.transfer?.stoppedMonths.includes(column.month)) {
         return null;
     }

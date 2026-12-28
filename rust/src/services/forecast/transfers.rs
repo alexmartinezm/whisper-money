@@ -133,10 +133,6 @@ fn max_days_apart(outgoing: &Transaction, incoming: &Transaction) -> i32 {
 /// What the user usually moves from one of their accounts to another in a `Y-m` month, in positive
 /// minor units. In the start month `amount` is what is left after what already moved (`moved`);
 /// `planned` is the month's whole figure. It lands on `date`.
-///
-/// One that follows income moves on `income_share_ppm` millionths of the income landing in its
-/// account, on the days of `landings` instead of whole on `date`; `income_pending` is what it still
-/// has to move of income already received (see [`income_following`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TransferEstimate {
     pub from_account_id: Uuid,
@@ -153,9 +149,7 @@ pub struct TransferEstimate {
     pub landings: Vec<Landing>,
     pub adjusted: bool,
     pub stopped: bool,
-    /// The accounts its history is on, once the user moved it to others.
     pub learnt_between: Option<Pair>,
-    /// The part of `moved` that went between the accounts the user moved it to.
     pub counted_after_move: i64,
 }
 
@@ -191,14 +185,11 @@ impl TransferEstimate {
             .unwrap_or((self.from_account_id, self.to_account_id))
     }
 
-    /// Whether it leaves its account as income lands in it, a month the user stopped included.
     #[must_use]
     pub const fn follows_income(&self) -> bool {
         self.income_share_ppm.is_some()
     }
 
-    /// The transfer as both engines work it out from the income, or `None` when it does not follow
-    /// income or the user stopped it this month.
     #[must_use]
     pub fn following(&self) -> Option<FollowingTransfer> {
         let share_ppm = self.income_share_ppm.filter(|_| !self.stopped)?;
@@ -248,7 +239,6 @@ impl TransferEstimate {
         }
     }
 
-    /// The estimate moving only what its landings move, from the first of them on.
     #[must_use]
     pub fn landing_on(self, landings: Vec<Landing>) -> Self {
         let amount = landings.iter().map(|landing| landing.amount).sum();
@@ -279,8 +269,6 @@ impl TransferEstimate {
         (self.amount > 0).then(|| self.occurrence_on(self.date, self.amount))
     }
 
-    /// The transfer as the projector moves it: one occurrence per landing, or the whole of it on
-    /// its usual day without any.
     #[must_use]
     pub fn to_occurrences(&self) -> Vec<Occurrence> {
         if self.landings.is_empty() {
@@ -312,9 +300,7 @@ impl TransferEstimate {
 /// transaction) and goes the way the median says. It lands whole on its usual day, clamped to the
 /// month and, in the start month, to the days left.
 ///
-/// A pair whose transfers follow income carries the share of the income it moves on. Its two ways
-/// are not netted: a share of the income can't say what comes back, so that is an estimate of its
-/// own, at its own median and on its own usual day.
+/// A pair that follows income is not netted: a share of the income can't say what comes back.
 ///
 /// # Errors
 ///
@@ -443,12 +429,7 @@ fn moved_by_pair(transactions: &[Transaction]) -> HashMap<Pair, i64> {
     moved
 }
 
-/// The pairs whose transfers follow income, learnt from the complete months before the start and
-/// read against every income up to it, what paid a line the user made included. The history starts
-/// twice as far back as a transfer reaches, so one of the days before the months finds its own
-/// income and takes none that a transfer of the months moved. Only a pair leaving an account the
-/// forecast includes counts, since it then moves with that account's projected income, and never
-/// one that pays a card or a loan.
+/// The history starts twice as far back as a transfer reaches, so no income is taken twice.
 async fn following_pairs(
     user_id: Uuid,
     space_id: Uuid,
@@ -485,7 +466,6 @@ fn clamped_day(first: Date, day: i64) -> Date {
         .expect("a day of the month")
 }
 
-/// Money that went from one account to another.
 struct Movement {
     from: Uuid,
     to: Uuid,
@@ -493,7 +473,6 @@ struct Movement {
     amount: i64,
 }
 
-/// What moved between two accounts, at least one of them included.
 fn movements(transactions: &[Transaction], included: &HashSet<Uuid>) -> Vec<Movement> {
     let legs = pair(transactions);
 

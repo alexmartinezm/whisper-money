@@ -1,14 +1,5 @@
-//! The transfers that follow income, worked out from the income of the projection input itself.
-//! Each day income lands in a transfer's account, its share of that day's income moves on, and on
-//! the start date what it still had to move of income already received. The income is that of the
-//! account's lines and of its income estimates, each on the day the projector lands it; an estimate
-//! without a day is spread over the month, so it counts on the month's last day, when all of it has
-//! landed. Several transfers out of one account never move more than landed.
-//!
-//! The occurrences already in the input for those transfers are replaced, so working out its own
-//! result again changes nothing, and an edit of the income moves what follows it. The page's client
-//! engine (`resources/js/lib/forecast/following.ts`) does the same, and
-//! `tests/Fixtures/forecast-following-parity.json` keeps the two in step.
+//! An income estimate without a day is spread over the month, so it counts on the last day.
+//! Replacing the input's occurrences keeps a second run a no-op.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -22,10 +13,7 @@ use crate::services::forecast::projector::{MonthlyEstimate, ProjectionInput};
 
 const MILLION: i64 = 1_000_000;
 
-/// A transfer that follows income: each day income lands in `account_id`, `share_ppm` millionths of
-/// it move on to `destination_account_id`, as occurrences of `item_id`. `pending` is what it still
-/// has to move, on the start date, of income that already landed. `from_month` and `until_month`
-/// (`Y-m`, both inclusive) bound the months it moves in, and are only sent when set.
+/// `from_month` and `until_month` are `Y-m`, both inclusive.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FollowingTransfer {
@@ -48,8 +36,7 @@ impl FollowingTransfer {
     }
 }
 
-/// A share of an amount, in whole minor units. Split so that no product passes 2^53, which keeps
-/// the client engine exact on the largest amounts the forecast takes.
+/// Split so that no product passes 2^53, which keeps the client engine exact.
 #[must_use]
 pub const fn share_of(amount: i64, share_ppm: i64) -> i64 {
     amount / MILLION * share_ppm + (amount % MILLION) * share_ppm / MILLION
@@ -165,10 +152,6 @@ fn landing_date(estimate: &MonthlyEstimate, start: Date) -> Date {
         .expect("a day of the month")
 }
 
-/// Adds what each transfer out of an account moves of a day's income, in their order: its share,
-/// and never more than the others left; when `is_start`, also what it still had to move. A transfer
-/// moves nothing outside its months, so the income then stays. Returns how much of the day's
-/// estimated income moved on.
 fn move_on(
     transfers: &[&FollowingTransfer],
     date: Date,

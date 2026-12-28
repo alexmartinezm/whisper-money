@@ -12,21 +12,7 @@ import type {
     ProjectionInput,
 } from './types';
 
-/**
- * Port of rust/src/services/forecast/following.rs (fork-only): works out
- * what the transfers that follow income move, from the income of the
- * projection input itself. Each day income lands in a transfer's account
- * (its lines' income and its income estimates, an estimate without a day on
- * the month's last day), its share of that day's income moves on, and on the
- * start date what it still had to move of income already received. Several
- * transfers out of one account never move more than landed.
- *
- * The occurrences already in the input for those transfers are replaced, so
- * an edit of the income moves what follows it. It also says how much of each
- * month's estimated income was moved on, which the month's pessimistic
- * minimum reads. tests/Fixtures/forecast-following-parity.json keeps the two
- * in step.
- */
+/** Mirrors following.rs; forecast-following-parity.json keeps the two in step. */
 
 const MILLION = 1_000_000;
 
@@ -40,10 +26,7 @@ export interface FollowingResult {
     estimated: Map<string, Map<string, number>>;
 }
 
-/**
- * A share of an amount, in whole minor units. Split so that no product
- * passes 2^53, which keeps it exact on the largest amounts the forecast takes.
- */
+/** Split so that no product passes 2^53, which keeps the largest amounts exact. */
 function shareOf(amount: number, sharePpm: number): number {
     return (
         intdiv(amount, MILLION) * sharePpm +
@@ -117,11 +100,6 @@ function movesIn(transfer: FollowingTransfer, month: string): boolean {
     );
 }
 
-/**
- * What each transfer out of an account moves of a day's income, in their
- * order, with how much of the day's estimated income moved on. A transfer
- * moves nothing outside its months: the income then stays in the account.
- */
 function moved(
     transfers: FollowingTransfer[],
     date: string,

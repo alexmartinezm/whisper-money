@@ -34,7 +34,6 @@ export type ForecastEditTarget =
           /** The account of the category's estimate, out of the "All accounts" view. */
           accountId?: string;
       }
-    /** A usual transfer between the user's accounts (fork-only). */
     | { kind: 'transfer'; line: ForecastLine; month: string }
     | {
           kind: 'add';

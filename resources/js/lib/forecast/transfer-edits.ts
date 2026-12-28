@@ -11,13 +11,7 @@ import {
     type ForecastUncountedMove,
 } from '@/types/forecast';
 
-/**
- * What the sheet of a usual transfer between the user's accounts does to
- * the projection input, applied on the client so the sheet can say what the
- * change does to the lowest balance and the page answers at once (fork-only).
- * It mirrors rust/src/services/forecast/transfer_adjustments.rs for the edit
- * the sheet makes; the server's answer replaces it when it lands.
- */
+/** Mirrors rust/src/services/forecast/transfer_adjustments.rs until the server's answer lands. */
 
 export function transferTarget(
     line: ForecastLine,
@@ -28,11 +22,7 @@ export function transferTarget(
         : null;
 }
 
-/**
- * The pair a usual transfer's adjustments are kept under and the months it is
- * adjusted in. The server only sends them for one that follows income or that
- * the user adjusted: any other is on the two accounts of its row.
- */
+/** The server sends the pair only when it may differ from the row's accounts. */
 export function transferDetails(line: ForecastLine): ForecastTransferEstimate {
     return (
         line.transfer ?? {

@@ -10,10 +10,6 @@ import {
 } from './transfer-edits';
 import type { ForecastOccurrence, ProjectionInput } from './types';
 
-// Fork-only: what the sheet of a usual transfer does to the projection
-// input before the server answers
-// (see rust/src/services/forecast/transfer_adjustments.rs).
-
 const MONTHS = ['2026-12', '2027-01', '2027-02'];
 const CONTRIBUTION = 'transfer-estimate:cash:fund';
 const SWEEP = 'transfer-estimate:business:savings';
@@ -86,7 +82,6 @@ const edit = (overrides: Partial<TransferEdit>): TransferEdit => ({
     ...overrides,
 });
 
-/** What the edited input moves, as "date from>to amount". */
 function moves(edited: ProjectionInput): string[] {
     return edited.occurrences
         .map(
@@ -187,7 +182,6 @@ describe('a usual transfer with a day and a figure of its own', () => {
         ]);
         expect(closes(edited, 'fund')).toEqual([20000, 20000, 20000]);
         expect(closes(edited, 'other')).toEqual([0, 20000, 40000]);
-        // The account it leaves is no worse off.
         expect(closes(edited, 'cash')).toEqual(closes(input, 'cash'));
     });
 
@@ -196,7 +190,6 @@ describe('a usual transfer with a day and a figure of its own', () => {
         const paid = (to: string, amount: number) => [
             { fromAccountId: 'cash', toAccountId: to, amount },
         ];
-        /** What December still moves after the edit. */
         const leftInDecember = (
             line: ForecastLine,
             change: TransferEdit,
@@ -346,7 +339,6 @@ describe('a usual transfer that follows income', () => {
             { id: 'savings', openingBalance: 0 },
             { id: 'fund', openingBalance: 0 },
         ],
-        // As the server sends them: already worked out, and marked.
         occurrences: MONTHS.map((month) => ({
             itemId: SWEEP,
             accountId: 'business',
@@ -393,7 +385,6 @@ describe('a usual transfer that follows income', () => {
             [null, '2026-12'],
             ['2027-02', null],
         ]);
-        // The engine works the occurrences out again: none is left over from before.
         expect(edited.occurrences).toEqual([]);
         expect(closes(edited, 'business')).toEqual([10000, 310000, 310000]);
         expect(closes(edited, 'savings')).toEqual([300000, 300000, 600000]);

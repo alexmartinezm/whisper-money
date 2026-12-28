@@ -1,6 +1,4 @@
-//! Both engines work the transfers that follow income out from the input's own income and mark them;
-//! the income's part of the band then counts, in the pessimistic minimum, only on the income that
-//! stays. `resources/js/lib/forecast/following-parity.test.ts` reads the same fixtures.
+//! `resources/js/lib/forecast/following-parity.test.ts` reads the same fixtures.
 
 use app::services::forecast::following::derive;
 use app::services::forecast::occurrences::Occurrence;
@@ -67,7 +65,6 @@ fn changes_nothing_when_it_works_its_own_result_out_again() {
     }
 }
 
-/// The transfers worked out in a fixture, as "date destination amount".
 fn moved(name: &str) -> Vec<String> {
     let occurrences: Vec<Occurrence> =
         serde_json::from_value(fixture(name)["expected"]["occurrences"].clone()).expect("occurrences");

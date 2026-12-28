@@ -367,7 +367,6 @@ function editTarget(
 
     switch (row.type) {
         case 'line':
-            // A usual transfer between the user's accounts opens its own sheet (fork-only).
             if (row.line.source === 'estimate') {
                 return transferTarget(row.line, column.month);
             }

@@ -1,20 +1,5 @@
-//! The user's own word on the usual transfers between their accounts, laid over what the history
-//! says. Without it, one the user stopped, or now makes from another account, would be projected,
-//! warned about and covered with a suggested transfer until three months of history say otherwise.
-//!
-//! An adjustment is kept under the pair of accounts the history is on, for a range of months, and
-//! says one thing: the month's figure (zero stops the transfer), or the accounts it moves between
-//! instead. For each month the one that covers it and starts latest counts, a figure and the
-//! accounts each on their own. The history is read as before, so an adjustment whose pair it no
-//! longer moves does nothing, and the page goes back to the history once its rows are gone.
-//!
-//! A transfer moved to other accounts keeps all it learnt: its day, its figure, the share of the
-//! income it moves on and what it still has to move. One that follows income (see
-//! [`income_following`](super::income_following)) takes no figure, since its amount is a share of
-//! each income, and keeps the account the income lands in: it can be stopped, or sent elsewhere.
-//!
-//! [`plan`](super::plan) runs it between the estimates and the income schedule, so the page, the
-//! stored alerts, the suggested transfer, `get_forecast` and the cash-flow card agree.
+//! Without the user's word, a stopped or moved transfer stays projected for three months of history.
+//! [`plan`](super::plan) applies it before the income schedule, so every surface agrees.
 
 use std::collections::{HashMap, HashSet};
 
@@ -30,8 +15,6 @@ use crate::services::forecast::transfers::{TransferEstimate, UsualTransfers};
 
 type ByPair = HashMap<Pair, Vec<ForecastTransferAdjustment>>;
 
-/// What went from one account to another this month and no usual transfer counts, for the sheet's
-/// preview of moving one there.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UncountedMove {
@@ -103,7 +86,6 @@ async fn adjustments_by_pair(user_id: Uuid, space_id: Uuid) -> laravel::Result<B
     Ok(by_pair)
 }
 
-/// An account that is gone, or left the space, takes its adjustment with it.
 async fn new_account_names(user_id: Uuid, space_id: Uuid, by_pair: &ByPair) -> laravel::Result<HashMap<Uuid, String>> {
     let ids: HashSet<Uuid> = by_pair
         .values()
@@ -139,7 +121,6 @@ fn covering<'a>(
         .find(|adjustment| adjustment.changes_accounts() == accounts && adjustment.covers(month))
 }
 
-/// The accounts an adjustment moves the estimate to, or `None` when it stays where it is.
 fn route_of(
     estimate: &TransferEstimate,
     adjustment: &ForecastTransferAdjustment,
@@ -164,7 +145,6 @@ fn moved_to(estimate: TransferEstimate, (from, to): Pair, names: &HashMap<Uuid, 
     estimate.moved_to((from, to), from_name, to_name)
 }
 
-/// The estimate at the user's figure for the month. One that follows income only takes a zero.
 fn figured(estimate: TransferEstimate, figure: Option<i64>) -> TransferEstimate {
     match figure {
         Some(amount) if amount <= 0 || !estimate.follows_income() => estimate.set_to(amount.max(0)),
@@ -172,8 +152,7 @@ fn figured(estimate: TransferEstimate, figure: Option<i64>) -> TransferEstimate 
     }
 }
 
-/// What already went between two accounts this month and no estimate of theirs counts. Each transfer
-/// moved there takes what it has left to move, so the same payment never pays two.
+/// Each transfer takes what it has left to move, so the same payment never pays two.
 struct AlreadyMoved {
     month: String,
     left: HashMap<Pair, i64>,

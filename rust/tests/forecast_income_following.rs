@@ -1,8 +1,3 @@
-//! A pass-through account: every income that lands in it is moved on to a savings account the same
-//! day or the day after, and only a small float stays for the business spend. Landed whole on one
-//! day, the month's transfers fell before the last income of the month, so the forecast drew a
-//! negative balance nobody would ever see and offered a transfer to cover it.
-//!
 //! The clock is fixed on 9 Dec 2026, with 752.00 in the account.
 
 use app::enums::{AccountType, CategoryType, ForecastFrequency};
@@ -28,14 +23,12 @@ const BUDGET: i64 = 60_000;
 const SPENT_IN_DECEMBER: i64 = 5000;
 const BALANCE: i64 = 75_200;
 
-/// What the account received and what it moved on to savings over the three complete months.
 const RECEIVED: i64 = 3 * SALARY + 2 * FREELANCE + 3 * BENEFIT;
 const MOVED: i64 = 3 * (SALARY - BUDGET + BENEFIT) + 2 * FREELANCE;
 const SHARE_PPM: i64 = MOVED * 1_000_000 / RECEIVED;
 
 const MONTHS: [&str; 3] = ["2026-09", "2026-10", "2026-11"];
 
-/// The part of an income landing in the account that is moved on.
 fn swept(income: i64) -> i64 {
     share_of(income, SHARE_PPM)
 }
@@ -55,9 +48,6 @@ struct World {
 }
 
 impl World {
-    /// Three months of history: the salary on the 28th, a client that pays two months out of three,
-    /// and a benefit on the 30th. What came in on the 28th leaves on the 29th, less the month's
-    /// business spend; the benefit leaves the day it lands.
     async fn new(app: &Application) -> laravel::Result<Self> {
         travel(app, "2026-12-09");
         let user = forecast_user().await?;
@@ -119,7 +109,6 @@ impl World {
         presenter::present(&self.user, space_of(&self.user), Some(account), 12, &[]).await
     }
 
-    /// The estimate of what the account sends in January, the first whole month ahead.
     async fn january_from(&self, account: &Account) -> laravel::Result<TransferEstimate> {
         Ok(estimate(&self.plan().await?, "2027-01", |estimate| {
             estimate.from_account_id == account.id
@@ -153,7 +142,6 @@ fn estimate(plan: &ForecastPlan, month: &str, is_it: impl Fn(&TransferEstimate) 
         .expect("the estimate")
 }
 
-/// The share, the amount and the day of an estimate.
 fn figures(estimate: &TransferEstimate) -> (Option<i64>, i64, String) {
     (estimate.income_share_ppm, estimate.amount, estimate.date.to_string())
 }
@@ -344,7 +332,6 @@ async fn does_not_sweep_an_income_that_does_not_come(app: Application) -> larave
     Ok(())
 }
 
-/// What the MCP's `get_forecast` answers from.
 #[laravel::test]
 async fn tells_get_forecast_the_same_no_strong_month_no_soft_month(app: Application) -> laravel::Result<()> {
     let world = World::new(&app).await?;
@@ -398,7 +385,6 @@ async fn still_moves_on_the_first_day_the_income_that_landed_in_the_last_days_an
     Ok(())
 }
 
-/// A monthly line of the account, its payments matched by hand.
 async fn salary_line(account: &Account, amount: i64, category: &Category) -> laravel::Result<ForecastItem> {
     create!(ForecastItem::factory().amount(amount) {
         user_id: account.user_id,
@@ -553,7 +539,6 @@ async fn projects_only_the_side_shown_when_the_account_the_income_lands_in_is_no
     Ok(())
 }
 
-/// A simulated income goes through the same schedule as a stored one, on every account it reaches.
 #[laravel::test]
 async fn a_simulated_income_is_moved_on_like_any_other(app: Application) -> laravel::Result<()> {
     let world = World::new(&app).await?;
@@ -629,10 +614,6 @@ async fn a_simulated_income_is_moved_on_like_any_other(app: Application) -> lara
     Ok(())
 }
 
-// ---------------------------------------------------------------------------------------------
-// A transfer that does not follow income keeps its median, whole, on its usual day
-// ---------------------------------------------------------------------------------------------
-
 #[laravel::test]
 async fn keeps_a_transfer_that_leaves_the_first_day_learnt_from_whose_income_an_earlier_one_had_already_moved(
     app: Application,
@@ -654,7 +635,6 @@ async fn keeps_a_transfer_that_leaves_the_first_day_learnt_from_whose_income_an_
     Ok(())
 }
 
-/// A pay of 1,000 on the 15th of each month and what moved to the shared account that day.
 async fn paid_and_moved(world: &World, moved: [i64; 3]) -> laravel::Result<Account> {
     let checking = world.checking(50_000).await?;
     for (month, moved) in MONTHS.into_iter().zip(moved) {
@@ -724,7 +704,6 @@ async fn projects_what_comes_back_as_a_transfer_of_its_own_so_the_account_keeps_
     Ok(())
 }
 
-/// January's estimates between the account and any other.
 fn january_of(plan: &ForecastPlan, account: &Account) -> Vec<TransferEstimate> {
     plan.transfer_estimates
         .iter()
@@ -980,13 +959,6 @@ async fn keeps_a_card_payment_whole_even_when_it_is_charged_right_after_the_sala
     Ok(())
 }
 
-// ---------------------------------------------------------------------------------------------
-// An account that moves its income on and gets a monthly budget back
-// ---------------------------------------------------------------------------------------------
-
-/// Each income is moved on to savings, now the day it lands, now a week later with the next one,
-/// once with a little more than had come in; and on the last days of the month savings sends back
-/// what the next month may spend.
 async fn daily_with_a_budget_back(world: &World) -> laravel::Result<Account> {
     let daily = world.checking(60_000).await?;
     let food = category(&world.user, CategoryType::Expense, "Food").await?;

@@ -1,10 +1,4 @@
-//! Adjusts one of the usual transfers between the user's accounts, which the forecast learns from
-//! their history: stops it, sets its figure or moves it to other accounts, for one month or from it
-//! on, and puts it back to what the history says. It only changes the forecast.
-//!
-//! The transfer is named by the pair of accounts its history is on, looked up among the ones the
-//! forecast works out for the user now in the space they are in, so another user's accounts, their
-//! own in another space, or a pair they move nothing between, read as a transfer that does not exist.
+//! The pair is looked up among the user's own transfers in the space, so anyone else's is not found.
 
 use laravel::db;
 use laravel::prelude::*;
@@ -118,8 +112,7 @@ impl Edit {
             .collect()
     }
 
-    /// Checks the edit against the transfer. A transfer that follows income takes no figure, since
-    /// its amount is a share of each income, and keeps the account its income lands in.
+    /// A transfer that follows income takes no figure: its amount is a share of each income.
     async fn check(
         &self,
         user: &User,

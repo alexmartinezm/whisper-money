@@ -1,5 +1,3 @@
-//! Which income a transfer moved on, as the forecast learns it.
-
 use std::collections::HashMap;
 
 use app::services::forecast::income_ledger::{IncomeLedger, IncomeShare, Pair};
@@ -23,7 +21,6 @@ fn moves(share_ppm: i64, pending: i64) -> HashMap<Pair, IncomeShare> {
     HashMap::from([((A, B), IncomeShare { share_ppm, pending })])
 }
 
-/// A pay of 1,000 on 10 September, and what the ledger says of the transfers that followed it.
 fn after_pay(transfers: &[(&str, i64)], later_income: &[(&str, i64)]) -> HashMap<Pair, IncomeShare> {
     let income = [&[("2026-09-10", 100_000)], later_income].concat();
     let mut ledger = ledger("2026-09-01", "2026-09-30", &income);

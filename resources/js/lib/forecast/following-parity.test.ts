@@ -12,12 +12,7 @@ interface FollowingFixture {
     expected: { occurrences: ForecastOccurrence[]; projection: Projection };
 }
 
-// Fork-only: both engines work the transfers that follow income out from the
-// input's own income (`followingTransfers`) and mark them (`followsIncome`);
-// the income's part of the band then counts, in the pessimistic minimum, only
-// on the income that stays in the account.
-// rust/tests/forecast_following_parity.rs reads the same fixtures, so both
-// engines must agree on every figure here.
+// rust/tests/forecast_following_parity.rs reads the same fixtures: both engines must agree.
 const fixtures = JSON.parse(
     readFileSync(
         resolve(process.cwd(), 'tests/Fixtures/forecast-following-parity.json'),

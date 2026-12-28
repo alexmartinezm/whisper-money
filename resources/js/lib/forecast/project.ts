@@ -52,11 +52,7 @@ class MonthAccumulator {
     income = 0;
     concreteExpenses = 0;
     transfers = 0;
-    /**
-     * The estimated income moved on by transfers that follow income
-     * (fork-only): in the pessimistic minimum the income's part of the band
-     * counts only on the income they leave behind. A total never absorbs it.
-     */
+    /** The income's part of the pessimistic band counts only on what stays; a total never absorbs it. */
     following = 0;
     growth = 0;
     estimated = 0;
