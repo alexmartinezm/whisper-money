@@ -7,6 +7,7 @@ use indexmap::IndexMap;
 use laravel::db::{self, FromRow};
 use laravel::prelude::*;
 use laravel::str::Uuid;
+use laravel::time::civil::Date;
 use laravel::validation::invalid;
 use serde_json::{Value, json};
 
@@ -24,7 +25,7 @@ use crate::services::budgets::{self, BudgetChanges, NewBudget};
 
 pub(crate) const PERIOD_TYPES: [&str; 5] = ["monthly", "weekly", "biweekly", "yearly", "quarterly"];
 pub(crate) const ROLLOVER_TYPES: [&str; 2] = ["carry_over", "reset"];
-const EXPENSE_TYPES: [&str; 2] = ["fixed", "variable"];
+pub(crate) const EXPENSE_TYPES: [&str; 2] = ["fixed", "variable"];
 
 /// What a budget is built on: its periods are calculated over its history, so these stay as
 /// created.
@@ -413,7 +414,7 @@ async fn shown(user: &User, budgets: &[Budget]) -> laravel::Result<Vec<Value>> {
     let ids: Vec<Uuid> = budgets.iter().map(|budget| budget.id).collect();
     let categories = tracked(&ids, Tracked::Categories).await?;
     let labels = tracked(&ids, Tracked::Labels).await?;
-    let periods = current_periods(user, &ids).await?;
+    let periods = current_periods(user.local_today(), &ids).await?;
 
     Ok(budgets
         .iter()
@@ -510,13 +511,13 @@ pub(crate) async fn tracked(budget_ids: &[Uuid], kind: Tracked) -> laravel::Resu
 
 /// Each budget's period in progress (of the periods covering the owner's today, the one that starts
 /// last), as the API shows it.
-pub(crate) async fn current_periods(user: &User, budget_ids: &[Uuid]) -> laravel::Result<HashMap<Uuid, Value>> {
+pub(crate) async fn current_periods(today: Date, budget_ids: &[Uuid]) -> laravel::Result<HashMap<Uuid, Value>> {
     if budget_ids.is_empty() {
         return Ok(HashMap::new());
     }
 
     let periods = BudgetPeriod::query()
-        .filter(BudgetPeriod::budget_id.is_in(budget_ids.to_vec()) & BudgetPeriod::covering(user.local_today()))
+        .filter(BudgetPeriod::budget_id.is_in(budget_ids.to_vec()) & BudgetPeriod::covering(today))
         .order_by(BudgetPeriod::start_date.desc())
         .get()
         .await?;

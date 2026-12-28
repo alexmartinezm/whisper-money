@@ -78,6 +78,8 @@ mod label_budget_reassignment;
 mod mcp;
 #[path = "../mcp_balances.rs"]
 mod mcp_balances;
+#[path = "../mcp_budgets.rs"]
+mod mcp_budgets;
 #[path = "../mcp_parity.rs"]
 mod mcp_parity;
 #[path = "../mcp_read_tools_parity.rs"]

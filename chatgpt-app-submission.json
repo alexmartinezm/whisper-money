@@ -115,7 +115,7 @@
     "list_budgets": {
       "annotations": { "readOnlyHint": true, "openWorldHint": false, "destructiveHint": false },
       "justifications": {
-        "read_only_justification": "Lists the user's own budgets with what the period in progress has allocated, spent and left. It writes nothing.",
+        "read_only_justification": "Lists the user's own budgets with what the period in progress has allocated, spent and left, and the limit of the next one. It writes nothing.",
         "open_world_justification": "Lists only budgets inside the authenticated user's own Whisper Money workspace, a closed system.",
         "destructive_justification": "Read-only, so nothing can be changed or lost."
       }
@@ -315,9 +315,9 @@
     "update_budget": {
       "annotations": { "readOnlyHint": false, "openWorldHint": true, "destructiveHint": true },
       "justifications": {
-        "read_only_justification": "Writes: it renames the user's own budget, changes the amount allocated to its current and future periods or changes the categories and labels it tracks.",
+        "read_only_justification": "Writes: it renames the user's own budget, changes the amount allocated to its current and future periods, marks it as fixed or variable spending or changes the categories and labels it tracks.",
         "open_world_justification": "Declared open-world because it changes data in the user's Whisper Money account, a service outside ChatGPT. It is limited to that one private account: it never reaches the public internet, a bank or any third party.",
-        "destructive_justification": "Overwrites: the name, limit, categories or labels passed replace the budget's current ones, so the model should confirm the change with the user first. A new limit applies to the period in progress and later ones, and new categories or labels recalculate what the period in progress has spent. Closed periods keep their figures, and no transaction is touched."
+        "destructive_justification": "Overwrites: the name, limit, expense type, categories or labels passed replace the budget's current ones, so the model should confirm the change with the user first. A new limit applies to the period in progress and later ones, and new categories or labels recalculate what the period in progress has spent. Closed periods keep their figures, and no transaction is touched."
       }
     },
     "update_budget_period": {
