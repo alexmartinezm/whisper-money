@@ -70,7 +70,8 @@ El patrimonio neto suma los saldos de tus cuentas, convertidos a tu moneda:
 La [página de cuentas](/documentation/accounts#patrimonio-neto) tiene las mismas
 reglas, y [Tarjetas de crédito](/documentation/accounts/credit-cards) explica
 por qué las tarjetas se quedan fuera. Las cuentas ocultas en el panel siguen
-contando: ocultarlas solo quita la tarjeta.
+contando: ocultarlas solo quita la tarjeta. Para que una cuenta no cuente,
+[déjala fuera del patrimonio neto](#dejar-una-cuenta-fuera-del-patrimonio-neto).
 
 ### Incluir préstamos e inmuebles
 
@@ -137,12 +138,25 @@ suyo no se puede pulsar.
 Pulsa el lápiz junto a **Cuentas** para abrir **Editar cuentas**:
 
 - El ojo de cada fila oculta esa cuenta del panel o la vuelve a mostrar.
+- El icono del gráfico deja esa cuenta fuera de tu patrimonio neto o la vuelve a
+  contar.
 - El asa de la derecha la arrastra a otra posición.
 
 El orden es el mismo que en la página de Cuentas. Ocultar solo afecta al panel:
 la cuenta sigue contando en el patrimonio neto y aparece en todo lo demás. Para
 guardar una cuenta que ya no usas,
 [archívala](/documentation/accounts#archivar-una-cuenta).
+
+### Dejar una cuenta fuera del patrimonio neto
+
+En **Editar cuentas**, pulsa el icono del gráfico de una cuenta para dejarla
+fuera. Su tarjeta sigue en el panel y tu patrimonio neto deja de contarla en
+todas partes: el gráfico con sus meses anteriores, los logros, el resumen
+mensual, la API y el Conector de IA.
+
+Un préstamo o un inmueble solo cuenta si su tipo está incluido en los ajustes del
+gráfico y su propio icono está activo. Un inmueble y su hipoteca tienen un icono
+cada uno. Las tarjetas de crédito no tienen, porque nunca cuentan.
 
 ## Bloques de gasto
 
@@ -248,8 +262,9 @@ desactivar y volver a activar el modo privado oculta otra vez todos los bloques.
 ### ¿Por qué mi patrimonio neto no coincide con la suma de las tarjetas de cuentas?
 
 Las tarjetas incluyen cuentas que el patrimonio neto deja fuera: siempre las
-tarjetas de crédito, y los préstamos y los inmuebles salvo que los incluyas. Un
-inmueble con hipoteca, además, muestra su valor neto y no su valor de mercado.
+tarjetas de crédito, los préstamos y los inmuebles salvo que los incluyas, y
+cualquier cuenta que hayas dejado fuera tú. Un inmueble con hipoteca, además,
+muestra su valor neto y no su valor de mercado.
 
 ### ¿Por qué mi préstamo o mi piso no aparecen en el patrimonio neto?
 
@@ -260,7 +275,9 @@ gráfico.
 ### He ocultado una cuenta. ¿Por qué sigue en el gráfico?
 
 Ocultarla quita la tarjeta del panel y nada más. La cuenta sigue contando en el
-patrimonio neto. Archívala si ya no la usas.
+patrimonio neto.
+[Déjala fuera](#dejar-una-cuenta-fuera-del-patrimonio-neto) si no quieres que
+cuente, o archívala si ya no la usas.
 
 ### ¿Por qué no aparece la tarjeta de Principales etiquetas?
 

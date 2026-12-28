@@ -47,7 +47,10 @@ fn excluded_types(setting: Option<&UserSetting>) -> Vec<AccountType> {
 /// user, and not archived yet.
 #[must_use]
 pub fn counts_on(account: &Account, excluded: &[AccountType], at: Timestamp) -> bool {
-    account.r#type.counts_in_net_worth() && !excluded.contains(&account.r#type) && !account.is_archived_on(at)
+    account.include_in_net_worth
+        && account.r#type.counts_in_net_worth()
+        && !excluded.contains(&account.r#type)
+        && !account.is_archived_on(at)
 }
 
 /// What the account adds to the total, in the user's currency: a liability always subtracts, an
@@ -142,17 +145,38 @@ pub async fn totals(user: &User, period: Period) -> laravel::Result<Value> {
     Ok(json!({ "current": ends[0], "previous": ends[1], "currency_code": currency }))
 }
 
-/// Every account's balance at the end of each month (each day, when `daily`) of the period, in the
-/// user's currency. With `unknown_as_null`, a period an account has no figure for reads `null`, as
+/// The balance of every account the user counts at the end of each month (each day, when `daily`) of
+/// the period, in the user's currency. With `unknown_as_null`, a period an account has no figure for reads `null`, as
 /// the dashboard chart draws it.
 ///
 /// # Errors
 ///
 /// Fails when the accounts, balances or exchange rates can't be read.
 pub async fn evolution(user: &User, period: Period, daily: bool, unknown_as_null: bool) -> laravel::Result<Value> {
+    let counted = accounts_of(user) & Account::include_in_net_worth.eq(true);
+
+    evolution_of(user, counted, period, daily, unknown_as_null).await
+}
+
+pub async fn evolution_with_excluded(
+    user: &User,
+    period: Period,
+    daily: bool,
+    unknown_as_null: bool,
+) -> laravel::Result<Value> {
+    evolution_of(user, accounts_of(user), period, daily, unknown_as_null).await
+}
+
+async fn evolution_of(
+    user: &User,
+    accounts: Condition,
+    period: Period,
+    daily: bool,
+    unknown_as_null: bool,
+) -> laravel::Result<Value> {
     // An explicit order, as the answer lists the accounts in it.
     let accounts = Account::query()
-        .filter(accounts_of(user))
+        .filter(accounts)
         .with(Account::bank)
         .order_by(Account::id)
         .get()

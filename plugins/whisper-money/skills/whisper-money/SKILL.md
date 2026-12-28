@@ -108,7 +108,7 @@ already auto-tagged by another running monthly goal is refused.
 - `create_transaction` never dedups. Only add what the bank will not sync, or
   the user ends up with the charge twice.
 - Balances (`create_balance`) work on manual accounts only; a connected
-  account's balances come from the bank.
+  account's balances come from the bank. `list_balances` reads both.
 - Bank-connected accounts cannot be created: only the user can, in the app,
   through the bank's consent flow. Offer that instead of building a manual
   lookalike, which would never sync. On one that already exists,

@@ -501,6 +501,10 @@ pub fn routes(route: &mut Router) {
         route.middleware(hide_deleted_accounts).group(|route| {
             route.get("/accounts/{account}", accounts::show);
             route.patch("/accounts/{account}/visibility", accounts::visibility::update);
+            route.patch(
+                "/accounts/{account}/net-worth-inclusion",
+                accounts::net_worth_inclusion::update,
+            );
             route.patch("/accounts/{account}/archived", accounts::archive::update);
             route.patch(
                 "/accounts/{account}/real-estate-detail",

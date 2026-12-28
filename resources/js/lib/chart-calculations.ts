@@ -113,6 +113,21 @@ export interface AccountInfo {
     id: string;
     type: AccountType;
     currency_code: string;
+    hidden_on_dashboard?: boolean;
+    include_in_net_worth?: boolean;
+    archived_at?: string | null;
+}
+
+/** Archiving hides the card too, but an archived account no longer counts. */
+export function countHiddenIncludedAccounts(
+    accounts: Record<string, AccountInfo>,
+): number {
+    return Object.values(accounts).filter(
+        (account) =>
+            account.hidden_on_dashboard === true &&
+            account.include_in_net_worth !== false &&
+            !account.archived_at,
+    ).length;
 }
 
 export interface NetWorthSeriesOptions {
@@ -138,6 +153,7 @@ export function computeNetWorthSeries(
         options.includeRealEstateAccounts ?? false;
 
     const accountIds = Object.entries(accounts)
+        .filter(([, account]) => account.include_in_net_worth !== false)
         .filter(([, account]) => includeLoanAccounts || account.type !== 'loan')
         .filter(
             ([, account]) =>

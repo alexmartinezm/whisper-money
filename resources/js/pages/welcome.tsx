@@ -1403,7 +1403,7 @@ function CashflowChartPreview() {
  * rust/src/mcp/mod.rs keeps these in step with the server, so the landing
  * cannot claim a number the server stopped serving.
  */
-const MCP_READ_TOOL_COUNT = 20;
+const MCP_READ_TOOL_COUNT = 21;
 const MCP_WRITE_TOOL_COUNT = 32;
 
 /**

@@ -31,6 +31,7 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import {
     AccountInfo,
     computeNetWorthBarScaling,
+    countHiddenIncludedAccounts,
     isLiabilityType,
     netWorthContribution,
 } from '@/lib/chart-calculations';
@@ -50,7 +51,7 @@ import {
 import { __ } from '@/utils/i18n';
 import { router, usePage } from '@inertiajs/react';
 import { format, subDays } from 'date-fns';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PercentageTrendIndicator } from './percentage-trend-indicator';
 
 interface NetWorthChartProps {
@@ -146,12 +147,14 @@ export function NetWorthChart({
         null,
     );
     const [isDailyLoading, setIsDailyLoading] = useState(false);
+    const dailyRequestId = useRef(0);
     const includeLoansInNetWorthChart =
         props.includeLoansInNetWorthChart ?? false;
     const includeRealEstateInNetWorthChart =
         props.includeRealEstateInNetWorthChart ?? false;
 
     const fetchDailyData = useCallback(async () => {
+        const requestId = ++dailyRequestId.current;
         setIsDailyLoading(true);
         try {
             const now = new Date();
@@ -171,23 +174,34 @@ export function NetWorthChart({
                 return { ...rest, month: date };
             }) as Array<Record<string, string | number | OriginalAmount>>;
 
-            setDailyData({
-                data: normalizedData,
-                accounts: data.accounts,
-                currency_code: data.currency_code,
-            });
+            if (requestId === dailyRequestId.current) {
+                setDailyData({
+                    data: normalizedData,
+                    accounts: data.accounts,
+                    currency_code: data.currency_code,
+                });
+            }
         } catch (error) {
             console.error('Failed to fetch daily net worth data:', error);
         } finally {
-            setIsDailyLoading(false);
+            if (requestId === dailyRequestId.current) {
+                setIsDailyLoading(false);
+            }
         }
     }, []);
+
+    // Before the effect below, so new monthly figures drop the daily request in
+    // flight and that effect asks again.
+    useEffect(() => {
+        dailyRequestId.current += 1;
+        setDailyData(null);
+    }, [monthlyData]);
 
     useEffect(() => {
         if (granularity === 'daily' && !dailyData) {
             fetchDailyData();
         }
-    }, [granularity, dailyData, fetchDailyData]);
+    }, [granularity, dailyData, monthlyData, fetchDailyData]);
 
     const activeData =
         granularity === 'daily' && dailyData ? dailyData : monthlyData;
@@ -202,6 +216,7 @@ export function NetWorthChart({
         shortTrend,
         longTrend,
         totalAmount,
+        hiddenIncludedCount,
         accountCurrencies,
         accountsForHook,
         hasLiabilities,
@@ -215,6 +230,9 @@ export function NetWorthChart({
             Object.entries(accounts).filter(([, account]) => {
                 // Credit cards are spending accounts, never part of net worth.
                 if (account.type === 'credit_card') {
+                    return false;
+                }
+                if (account.include_in_net_worth === false) {
                     return false;
                 }
                 if (!includeLoansInNetWorthChart && account.type === 'loan') {
@@ -417,6 +435,7 @@ export function NetWorthChart({
             ),
             historySpan: netWorthHistorySpan(chartDataArray, allIncludedIds),
             totalAmount: total,
+            hiddenIncludedCount: countHiddenIncludedAccounts(includedAccounts),
             accountCurrencies: currencies,
             accountsForHook: allHookAccounts,
             hasLiabilities: hasLiabs,
@@ -582,6 +601,18 @@ export function NetWorthChart({
                                     variant="large"
                                 />
                             </div>
+                            {hiddenIncludedCount > 0 && (
+                                <span className="text-xs">
+                                    {hiddenIncludedCount === 1
+                                        ? __('Includes :count hidden account', {
+                                              count: hiddenIncludedCount,
+                                          })
+                                        : __(
+                                              'Includes :count hidden accounts',
+                                              { count: hiddenIncludedCount },
+                                          )}
+                                </span>
+                            )}
                             {firstReading &&
                                 granularity === 'monthly' &&
                                 knownChartData.length === 1 && (

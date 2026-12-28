@@ -72,13 +72,15 @@ Prueba:
 ### Cuentas y saldos
 
 Lista tus cuentas con sus saldos, crea cuentas manuales nuevas, edita las que ya
-tienes y registra un saldo nuevo en una cuenta de las que llevas por valor.
+tienes, consulta los saldos registrados con el tiempo y registra uno nuevo en una
+cuenta de las que llevas por valor.
 
 Prueba:
 
 - «¿Qué cuentas tengo y cuánto hay en cada una?»
 - «Créame una cuenta de ahorro con 3.000 euros.»
 - «Mi cuenta del bróker está hoy en 12.400.»
+- «¿Cuánto había en mi cuenta de ahorro al final de cada mes de este año?»
 
 </div>
 

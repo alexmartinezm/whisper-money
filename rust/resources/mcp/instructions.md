@@ -236,7 +236,8 @@ Their notes and category are not locked — `update_transaction` writes those on
 any transaction, split parts included — and labelling and splitting work on any
 transaction too.
 Balances can only be recorded on non-connected accounts, since a connected
-account's balances come from the bank and would be overwritten.
+account's balances come from the bank and would be overwritten; `list_balances`
+reads any account's.
 Accounts come in two kinds and the difference decides what can be written.
 `create_account` opens a manual account of any of the eight types — a loan or a
 property takes its own details (interest rate and term, purchase price and date)

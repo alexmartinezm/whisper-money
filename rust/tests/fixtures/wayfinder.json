@@ -1,6 +1,6 @@
 {
     "actions/App/Http/Controllers/AccountBalanceController.ts": "a99a00e8c102b18bdf9f0c31b7dfb832",
-    "actions/App/Http/Controllers/AccountController.ts": "adbc822884d69df57faf896998bc9bb4",
+    "actions/App/Http/Controllers/AccountController.ts": "9a7d4acbc1158ff8ddfb06bd9cacd321",
     "actions/App/Http/Controllers/AchievementController.ts": "f7c929eaeed70c73bf44638dfcf5238b",
     "actions/App/Http/Controllers/Admin/IntegrationRequestController.ts": "54b7a97201f9d6d869c14c09aabab273",
     "actions/App/Http/Controllers/Admin/NewsletterController.ts": "b704c56eda950cdcc42a941e63d58d7a",
@@ -181,7 +181,7 @@
     "actions/Laravel/index.ts": "7569bff3bd5264e3691a91168de7aac1",
     "routes/account/index.ts": "eebb3e6979d396e23017608be45e4035",
     "routes/accounts/credit-card-detail/index.ts": "81c1edf69b971cd3dc4a80f1ddf6aa9f",
-    "routes/accounts/index.ts": "f3d4c6bd831af15ce55a6916cfb00a91",
+    "routes/accounts/index.ts": "c8e653d53e2d53e71d2ff4d785557229",
     "routes/accounts/loan-detail/index.ts": "1b9b0c453284002b9679ca89f3e3843d",
     "routes/accounts/real-estate-detail/index.ts": "563d851cb67347a346e2f0f6b66d93ea",
     "routes/achievements/index.ts": "d7a7c17cfd3559959279950b0d4c9c76",

@@ -198,6 +198,11 @@ desactivados para los usuarios nuevos, así que tu primer gráfico muestra el
 dinero que puedes usar y no una hipoteca o un piso. Quien ya usaba Whisper Money
 mantiene el ajuste que tenía.
 
+También puedes
+[dejar fuera una sola cuenta](/documentation/dashboard#dejar-una-cuenta-fuera-del-patrimonio-neto)
+desde el panel. Una cuenta solo cuenta si su tipo cuenta y no la has dejado
+fuera.
+
 ## Cuentas conectadas y manuales
 
 Puedes llevar una cuenta al día a mano o conectarla para que se actualice sola.
@@ -283,7 +288,8 @@ préstamos** en los ajustes del gráfico de patrimonio neto para dejarlo fuera.
 
 Los préstamos y los inmuebles empiezan desactivados para los usuarios nuevos.
 Activa **Incluir préstamos** o **Incluir bienes raíces** en los ajustes del
-gráfico de patrimonio neto.
+gráfico de patrimonio neto, y comprueba que no has
+[dejado fuera la cuenta](/documentation/dashboard#dejar-una-cuenta-fuera-del-patrimonio-neto).
 
 ### ¿Por qué mi tarjeta de crédito no reduce el patrimonio neto?
 

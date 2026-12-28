@@ -145,10 +145,16 @@ async fn create_balance(mut call: ToolCall) -> laravel::Result<Value> {
         return Err(refused("account_id", reason));
     }
 
-    let (mut balance, _) = balances::record(&account, &call.arguments).await?;
-    if let Value::Object(balance) = &mut balance {
-        balance.shift_remove("derived");
+    let (balance, _) = balances::record(&account, &call.arguments).await?;
+
+    Ok(json!({ "balance": balance_row(balance) }))
+}
+
+/// `PresentsBalances`: what the API shows of a snapshot, but for `derived`.
+pub(super) fn balance_row(mut snapshot: Value) -> Value {
+    if let Value::Object(snapshot) = &mut snapshot {
+        snapshot.shift_remove("derived");
     }
 
-    Ok(json!({ "balance": balance }))
+    snapshot
 }

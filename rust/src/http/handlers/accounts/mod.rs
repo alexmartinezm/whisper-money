@@ -1,9 +1,10 @@
-//! The accounts page and what it changes in place (the order, the dashboard visibility and the
-//! archive), and each account's own page (`show`).
+//! The accounts page and what it changes in place (the order, the dashboard visibility, the
+//! net worth inclusion and the archive), and each account's own page (`show`).
 
 pub mod archive;
 pub mod credit_card_detail;
 pub mod loan_detail;
+pub mod net_worth_inclusion;
 pub mod order;
 pub mod real_estate_detail;
 pub mod show;
