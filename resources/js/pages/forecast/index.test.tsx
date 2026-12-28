@@ -1067,7 +1067,7 @@ describe('editing the forecast', () => {
         expect(sheet('forecast-accounts-sheet')).not.toBeNull();
     });
 
-    it('shows a usual transfer between accounts as a read-only row', () => {
+    it('opens a usual transfer between accounts from the months it moves in', () => {
         const usual = line({
             id: 'usual-transfer',
             name: 'Savings',
@@ -1077,6 +1077,16 @@ describe('editing the forecast', () => {
             counterpartyName: 'Savings',
             amounts: { '2026-12': -50000, '2027-01': -50000 },
             occurrenceDates: {},
+            definition: {
+                id: 'usual-transfer',
+                accountId: 'current',
+                destinationAccountId: 'savings',
+                frequency: 'monthly',
+                anchorDate: '2026-01-28',
+                endsOn: null,
+                versions: [],
+                overrides: [],
+            },
             current: { planned: null, real: null, date: null, status: 'none' },
         });
         renderPage(
@@ -1091,7 +1101,14 @@ describe('editing the forecast', () => {
         )!;
         expect(row).toHaveTextContent('→ Savings');
         expect(row).toHaveTextContent('-500');
-        expect(row.querySelector('[data-test^="forecast-cell-"]')).toBeNull();
+        fireEvent.click(
+            row.querySelector<HTMLElement>(
+                '[data-test="forecast-cell-line:usual-transfer-2027-01"]',
+            )!,
+        );
+        expect(
+            document.querySelector('[data-test="forecast-transfer-sheet"]'),
+        ).toBeInTheDocument();
     });
 });
 

@@ -100,11 +100,13 @@ async fn active_user_ids(today: Date, min_categorised_share: f64) -> laravel::Re
     Ok(rows.into_iter().map(|row| row.user_id).collect())
 }
 
-/// Users with a forecast line, an estimate adjustment or a transaction marked a one-off.
+/// Users with a forecast line, an adjustment of an estimate or a usual transfer, or a transaction
+/// marked a one-off.
 async fn users_with_forecast_data() -> laravel::Result<HashSet<Uuid>> {
     let rows: Vec<Owner> = db::query!(
         "SELECT DISTINCT user_id FROM forecast_items WHERE deleted_at IS NULL
          UNION SELECT DISTINCT user_id FROM forecast_estimate_adjustments
+         UNION SELECT DISTINCT user_id FROM forecast_transfer_adjustments
          UNION SELECT DISTINCT user_id FROM transactions
                WHERE deleted_at IS NULL AND id IN (SELECT transaction_id FROM forecast_excluded_transactions)"
     )

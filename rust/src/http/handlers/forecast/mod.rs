@@ -10,6 +10,7 @@ pub mod scope;
 pub mod simulation;
 pub mod spikes;
 pub mod start_over;
+pub mod transfers;
 
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;

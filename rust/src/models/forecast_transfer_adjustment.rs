@@ -7,6 +7,7 @@ use laravel::time::civil::Date;
 
 use crate::models::concerns::{self, BelongsToSpace};
 use crate::models::{Account, User, model_date};
+use crate::services::forecast::calendar::month_key;
 
 /// A row of `forecast_transfer_adjustments`: the user's own word on a usual transfer between two of
 /// their accounts, from `starts_on` until `ends_on` (open-ended when null). The pair is the one the
@@ -40,6 +41,21 @@ pub struct ForecastTransferAdjustment {
     /// Deleted or not, like `from_account`.
     #[belongs_to]
     pub to_account: BelongsTo<Account>,
+}
+
+impl ForecastTransferAdjustment {
+    /// Whether the row moves the transfer to other accounts; else it sets its figure.
+    #[must_use]
+    pub const fn changes_accounts(&self) -> bool {
+        self.new_from_account_id.is_some() && self.new_to_account_id.is_some()
+    }
+
+    /// Whether it covers a `Y-m` month.
+    #[must_use]
+    pub fn covers(&self, month: &str) -> bool {
+        month_key(self.starts_on).as_str() <= month
+            && self.ends_on.is_none_or(|ends_on| month_key(ends_on).as_str() >= month)
+    }
 }
 
 impl Hooks for ForecastTransferAdjustment {

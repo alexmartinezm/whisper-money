@@ -41,6 +41,7 @@ import {
     trendLabel,
 } from '@/lib/forecast/format';
 import { groupName } from '@/lib/forecast/plan-rows';
+import { transferTarget } from '@/lib/forecast/transfer-edits';
 import { cn } from '@/lib/utils';
 import {
     type ForecastAccountForecast,
@@ -476,6 +477,10 @@ function editTarget(
 ): ForecastEditTarget | null {
     if (column.status === 'locked') {
         return null;
+    }
+
+    if (row.type === 'line' && row.line.source === 'estimate') {
+        return transferTarget(row.line, column.month);
     }
 
     if (row.type === 'line') {

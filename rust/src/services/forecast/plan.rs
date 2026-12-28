@@ -15,8 +15,10 @@ use crate::services::balance_lookup::BalanceLookup;
 use crate::services::forecast::accounts::{is_included_by_default, is_projection_only};
 use crate::services::forecast::calendar::{horizon_end, month_start};
 use crate::services::forecast::estimates::{self, CategoryEstimate};
+use crate::services::forecast::income_following;
 use crate::services::forecast::occurrences::{ExpandableItem, Occurrence, expand};
 use crate::services::forecast::projector::{ProjectionAccount, ProjectionInput};
+use crate::services::forecast::transfer_adjustments;
 use crate::services::forecast::transfers::{self, TransferEstimate};
 use crate::services::forecast::trend::{self, BalanceTrend};
 
@@ -247,7 +249,8 @@ impl ForecastPlan {
 
 /// The plan of the user's forecast in one space from `start`. Estimates are worked out over every
 /// included account, because a budget is split across them, and only then narrowed to `account_ids`
-/// (every included account when `None`). A transfer counts when either of its accounts is selected.
+/// (every included account when `None`). A transfer counts when either of its accounts is selected;
+/// one that follows income moves on the days that income lands, that of the lines simulated too.
 /// `horizon_months` is at least 1: the page asks for the month in progress plus 3, 6 or 12.
 ///
 /// # Errors
@@ -322,18 +325,28 @@ pub async fn build_simulating(
     let selected_ids: HashSet<Uuid> = selected.iter().map(|account| account.id).collect();
     let selected_strings: HashSet<String> = selected_ids.iter().map(Uuid::to_string).collect();
     let trends = balance_trends(&selected, start).await?;
-    let category_estimates: Vec<CategoryEstimate> = category_estimates
-        .into_iter()
-        .filter(|estimate| selected_ids.contains(&estimate.account_id))
-        .collect();
+    let transfers = transfers::estimate(user.id, space_id, &included, start, horizon_months).await?;
+    let transfers = transfer_adjustments::apply(user.id, space_id, transfers, start).await?;
+    // Read before the months with nothing to move are dropped, so an income added on the page is
+    // followed too; and only where the account the money leaves is projected, with its income.
+    let following_transfers = income_following::definitions(
+        transfers
+            .iter()
+            .filter(|estimate| selected_ids.contains(&estimate.from_account_id)),
+        start,
+        horizon_months,
+    );
     let transfer_estimates: Vec<TransferEstimate> =
-        transfers::estimate(user.id, space_id, &included, start, horizon_months)
-            .await?
+        income_following::schedule(&transfers, &category_estimates, &occurrences, start, horizon_months)
             .into_iter()
             .filter(|estimate| {
                 selected_ids.contains(&estimate.from_account_id) || selected_ids.contains(&estimate.to_account_id)
             })
             .collect();
+    let category_estimates: Vec<CategoryEstimate> = category_estimates
+        .into_iter()
+        .filter(|estimate| selected_ids.contains(&estimate.account_id))
+        .collect();
     let touches_selection = |occurrence: &Occurrence| {
         selected_strings.contains(&occurrence.account_id)
             || occurrence
@@ -344,7 +357,7 @@ pub async fn build_simulating(
     let occurrences: Vec<Occurrence> = occurrences
         .into_iter()
         .filter(touches_selection)
-        .chain(transfer_estimates.iter().filter_map(TransferEstimate::to_occurrence))
+        .chain(transfer_estimates.iter().flat_map(TransferEstimate::to_occurrences))
         .collect();
 
     Ok(ForecastPlan {
@@ -357,6 +370,7 @@ pub async fn build_simulating(
                 .collect(),
             start_date: start,
             horizon_months,
+            following_transfers,
         },
         category_estimates,
         items,

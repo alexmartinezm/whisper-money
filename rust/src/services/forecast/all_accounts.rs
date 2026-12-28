@@ -230,6 +230,8 @@ async fn converted(
         estimates,
         start_date: input.start_date,
         horizon_months: input.horizon_months,
+        // Each occurrence is converted as worked out in its account's own currency.
+        following_transfers: Vec::new(),
     })
 }
 

@@ -5,6 +5,7 @@
 
 pub mod chromium;
 pub mod drip_replay;
+pub mod forecast_transfers;
 pub mod logs;
 pub mod provider_replay;
 pub mod stripe_replay;

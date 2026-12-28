@@ -8,7 +8,9 @@
 use std::collections::HashMap;
 
 use app::enums::{AccountType, CategoryType};
-use app::models::{Account, AccountBalance, Budget, Category, ForecastItem, Transaction, User};
+use app::models::{
+    Account, AccountBalance, Budget, Category, ForecastItem, ForecastTransferAdjustment, Transaction, User,
+};
 use app::services::forecast::backtest::observer::cutoffs;
 use app::services::forecast::backtest::report::Report;
 use app::services::forecast::backtest::run::{Options, measure, read_only};
@@ -230,6 +232,20 @@ async fn it_leaves_out_users_with_too_little_history_who_set_up_a_forecast_or_wh
 
     app.command(FAST).await.assert_output_contains(
         "Eligible users: 1 (3 active and well kept; left out: 1 who already set up a forecast, 1 with a budget created after the first cut-off)",
+    );
+
+    Ok(())
+}
+
+/// What a user said about a usual transfer is set up by hand too.
+#[laravel::test]
+async fn it_leaves_out_a_user_who_adjusted_a_usual_transfer(app: Application) -> laravel::Result<()> {
+    today(&app)?;
+    let (user, checking) = steady_saver().await?;
+    create!(ForecastTransferAdjustment::factory() { user_id: user.id, from_account_id: checking.id }).await?;
+
+    app.command(FAST).await.assert_output_contains(
+        "Eligible users: 0 (1 active and well kept; left out: 1 who already set up a forecast, 0 with a budget created after the first cut-off)",
     );
 
     Ok(())

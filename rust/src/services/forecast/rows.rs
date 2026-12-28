@@ -66,6 +66,18 @@ pub struct Payment {
     pub real: i64,
 }
 
+/// What the sheet of a usual transfer needs beyond its row: the pair its history is on, which the
+/// user's adjustments are kept under, and the months shown they adjusted or stopped it in.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransferDetails {
+    pub from_account_id: Uuid,
+    pub to_account_id: Uuid,
+    pub follows_income: bool,
+    pub adjusted_months: Vec<String>,
+    pub stopped_months: Vec<String>,
+}
+
 /// A line, or a usual transfer between two accounts, with what its edit sheet needs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -91,6 +103,10 @@ pub struct LineRow {
     pub amount_tolerance: i64,
     pub date_window_days: i64,
     pub payments: Vec<Payment>,
+    /// Only for a usual transfer that follows income or that the user adjusted: any other is on the
+    /// two accounts of its row.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transfer: Option<TransferDetails>,
 }
 
 /// What the month in progress already spent or received of an estimate, and what is left.
@@ -298,6 +314,7 @@ async fn assemble(
             amount_tolerance: item.amount_tolerance,
             date_window_days: i64::from(item.date_window_days),
             payments: payments.get(&item.id).cloned().unwrap_or_default(),
+            transfer: None,
         };
 
         if is_transfer {
@@ -775,5 +792,27 @@ fn transfer_row(estimates: &[&TransferEstimate], side: Uuid, current_month: &str
         amount_tolerance: 0,
         date_window_days: 0,
         payments: Vec::new(),
+        transfer: transfer_details(estimates),
     }
+}
+
+fn transfer_details(estimates: &[&TransferEstimate]) -> Option<TransferDetails> {
+    let months_where = |is_it: fn(&TransferEstimate) -> bool| -> Vec<String> {
+        estimates
+            .iter()
+            .filter(|estimate| is_it(estimate))
+            .map(|estimate| estimate.month.clone())
+            .collect()
+    };
+    let first = estimates[0];
+    let (from_account_id, to_account_id) = first.learnt_pair();
+    let details = TransferDetails {
+        from_account_id,
+        to_account_id,
+        follows_income: first.follows_income(),
+        adjusted_months: months_where(|estimate| estimate.adjusted),
+        stopped_months: months_where(|estimate| estimate.stopped),
+    };
+
+    (details.follows_income || !details.adjusted_months.is_empty()).then_some(details)
 }

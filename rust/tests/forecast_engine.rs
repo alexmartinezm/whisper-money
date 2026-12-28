@@ -267,6 +267,7 @@ fn occurrence(date: &str, amount: i64, account: &str, destination: Option<&str>)
         date: day(date),
         occurrence_date: day(date),
         amount,
+        follows_income: false,
     }
 }
 
@@ -283,6 +284,7 @@ fn projection(
         estimates,
         start_date: day(start),
         horizon_months,
+        following_transfers: Vec::new(),
     })
 }
 

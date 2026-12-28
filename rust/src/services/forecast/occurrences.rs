@@ -114,7 +114,8 @@ impl ExpandableItem {
 /// One dated movement of a forecast line. `occurrence_date` is the date its schedule gives it,
 /// which matching and overrides key on; `date` is when it is expected to land, after any move.
 /// `amount` is signed from the line's account: a transfer takes it from `account_id` and gives its
-/// opposite to `destination_account_id`.
+/// opposite to `destination_account_id`. `follows_income` marks an estimated transfer that leaves its
+/// account as income lands in it (see [`following`](super::following)), and is only sent when true.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Occurrence {
@@ -125,6 +126,8 @@ pub struct Occurrence {
     pub date: Date,
     pub occurrence_date: Date,
     pub amount: i64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follows_income: bool,
 }
 
 impl Occurrence {
@@ -220,6 +223,7 @@ fn occurrence_on(
         amount: override_
             .and_then(|override_| override_.amount)
             .unwrap_or_else(|| amount_on(versions, scheduled)),
+        follows_income: false,
     })
 }
 

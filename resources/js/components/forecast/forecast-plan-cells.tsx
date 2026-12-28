@@ -173,13 +173,16 @@ export function LineHeader({
                     {withAccount(
                         line.simulated
                             ? __('Not saved yet')
-                            : lineOrigin(
-                                  line.kind,
-                                  line.source,
-                                  line.anchorDate,
-                                  locale,
-                                  line.definition.frequency,
-                              ),
+                            : // A usual transfer the user adjusted says so (fork-only).
+                              line.transfer?.adjustedMonths.length
+                              ? __('Set by you')
+                              : lineOrigin(
+                                    line.kind,
+                                    line.source,
+                                    line.anchorDate,
+                                    locale,
+                                    line.definition.frequency,
+                                ),
                         accountName,
                     )}
                 </span>
@@ -319,6 +322,15 @@ function pendingLabel(date: string | null, today: string): string | undefined {
         : __('arrives on the :day', { day: dayOf(date) });
 }
 
+/** A month the user stopped a usual transfer in (fork-only). */
+function StoppedCell() {
+    return (
+        <PlanCell className="text-muted-foreground italic">
+            {__('stopped')}
+        </PlanCell>
+    );
+}
+
 function LineCurrentCell({
     line,
     currencyCode,
@@ -330,6 +342,14 @@ function LineCurrentCell({
 }) {
     const number = useNumber(currencyCode);
     const { real, planned, status, date } = line.current;
+
+    // A usual transfer the user stopped this month, with nothing moved yet (fork-only).
+    if (
+        real === null &&
+        line.transfer?.stoppedMonths.includes(date?.slice(0, 7) ?? '')
+    ) {
+        return <StoppedCell />;
+    }
 
     if (status === 'pending') {
         return (
@@ -566,6 +586,10 @@ export function PlanMonthCell({
 
             if (amount === undefined) {
                 return EMPTY_CELL;
+            }
+
+            if (row.line.transfer?.stoppedMonths.includes(month)) {
+                return <StoppedCell />;
             }
 
             const figure = signedFigure(amount, number, {

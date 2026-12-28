@@ -29,7 +29,7 @@ export type ForecastLineKind =
     | 'once'
     | 'transfer';
 
-/** `estimate`: a usual transfer between the user's accounts, read-only. */
+/** `estimate`: a usual transfer between the user's accounts, which its own sheet adjusts (fork-only). */
 export type ForecastLineSource =
     'detected' | 'manual' | 'suggested' | 'estimate';
 
@@ -137,6 +137,22 @@ export interface ForecastCurrentCell {
     status: 'matched' | 'pending' | 'none';
 }
 
+/**
+ * What the sheet of a usual transfer between the user's accounts needs
+ * (fork-only, see rust/src/services/forecast/transfer_adjustments.rs).
+ */
+export interface ForecastTransferEstimate {
+    /** The pair its history is on, which the user's adjustments are kept under. */
+    fromAccountId: string;
+    toAccountId: string;
+    /** It moves on a share of each income landing in its account, so it takes no figure of its own. */
+    followsIncome: boolean;
+    /** The months shown the user set its figure in, stopped it or moved it to other accounts. */
+    adjustedMonths: string[];
+    /** The months shown it is stopped in: nothing moves. */
+    stoppedMonths: string[];
+}
+
 export interface ForecastLine {
     id: string;
     name: string;
@@ -160,6 +176,8 @@ export interface ForecastLine {
     amountTolerance: number;
     dateWindowDays: number;
     payments: ForecastLinePayment[];
+    /** Set on a usual transfer that follows income or that the user adjusted; see `transferDetails()`. */
+    transfer?: ForecastTransferEstimate;
 }
 
 export interface ForecastEstimate {
