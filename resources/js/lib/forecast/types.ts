@@ -50,6 +50,7 @@ export interface ForecastOccurrence {
     date: string;
     occurrenceDate: string;
     amount: number;
+    followsIncome?: boolean;
 }
 
 export interface ProjectionAccount {
@@ -83,12 +84,23 @@ export interface MonthlyEstimate {
     profile?: number[] | null;
 }
 
+export interface FollowingTransfer {
+    itemId: string;
+    accountId: string;
+    destinationAccountId: string;
+    sharePpm: number;
+    pending?: number;
+    fromMonth?: string | null;
+    untilMonth?: string | null;
+}
+
 export interface ProjectionInput {
     accounts: ProjectionAccount[];
     occurrences: ForecastOccurrence[];
     estimates?: MonthlyEstimate[];
     startDate: string;
     horizonMonths: number;
+    followingTransfers?: FollowingTransfer[];
 }
 
 export interface ProjectedMonth {

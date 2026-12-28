@@ -1,0 +1,200 @@
+//! Without the user's word, a stopped or moved transfer stays projected for three months of history.
+//! [`plan`](super::plan) applies it before the income schedule, so every surface agrees.
+
+use std::collections::{HashMap, HashSet};
+
+use laravel::str::Uuid;
+use laravel::time::civil::Date;
+use serde::Serialize;
+
+use crate::models::concerns::{BelongsToSpace, SoftDeletes};
+use crate::models::{Account, ForecastTransferAdjustment};
+use crate::services::forecast::calendar::month_key;
+use crate::services::forecast::income_ledger::Pair;
+use crate::services::forecast::transfers::{TransferEstimate, UsualTransfers};
+
+type ByPair = HashMap<Pair, Vec<ForecastTransferAdjustment>>;
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UncountedMove {
+    pub from_account_id: Uuid,
+    pub to_account_id: Uuid,
+    pub amount: i64,
+}
+
+/// # Errors
+///
+/// Fails when the adjustments or the accounts can't be read.
+pub async fn apply(
+    user_id: Uuid,
+    space_id: Uuid,
+    usual: UsualTransfers,
+    start: Date,
+) -> laravel::Result<(Vec<TransferEstimate>, Vec<UncountedMove>)> {
+    let UsualTransfers {
+        estimates,
+        moved_this_month,
+    } = usual;
+    if estimates.is_empty() {
+        return Ok((estimates, Vec::new()));
+    }
+
+    let mut already = AlreadyMoved::new(month_key(start), moved_this_month, &estimates);
+    let by_pair = adjustments_by_pair(user_id, space_id).await?;
+    let names = new_account_names(user_id, space_id, &by_pair).await?;
+    let adjusted = estimates
+        .into_iter()
+        .map(|estimate| {
+            let rows = by_pair
+                .get(&(estimate.from_account_id, estimate.to_account_id))
+                .map_or(&[][..], Vec::as_slice);
+            let figure = covering(rows, &estimate.month, false).and_then(|row| row.amount);
+            let route = covering(rows, &estimate.month, true).and_then(|row| route_of(&estimate, row, &names));
+
+            match route {
+                None => figured(estimate, figure),
+                Some(route) => {
+                    // The figure first: what already moved counts against what the month really plans.
+                    let estimate = figured(moved_to(estimate, route, &names), figure);
+                    let paid = already.take(&estimate, route);
+
+                    estimate.paid(paid)
+                }
+            }
+        })
+        .collect();
+
+    Ok((adjusted, already.into_uncounted()))
+}
+
+async fn adjustments_by_pair(user_id: Uuid, space_id: Uuid) -> laravel::Result<ByPair> {
+    let adjustments = ForecastTransferAdjustment::query()
+        .filter(ForecastTransferAdjustment::user_id.eq(user_id) & ForecastTransferAdjustment::for_space(space_id))
+        .order_by(ForecastTransferAdjustment::starts_on.desc())
+        .order_by(ForecastTransferAdjustment::created_at.desc())
+        .get()
+        .await?;
+    let mut by_pair = ByPair::new();
+    for adjustment in adjustments {
+        by_pair
+            .entry((adjustment.from_account_id, adjustment.to_account_id))
+            .or_default()
+            .push(adjustment);
+    }
+
+    Ok(by_pair)
+}
+
+async fn new_account_names(user_id: Uuid, space_id: Uuid, by_pair: &ByPair) -> laravel::Result<HashMap<Uuid, String>> {
+    let ids: HashSet<Uuid> = by_pair
+        .values()
+        .flatten()
+        .flat_map(|adjustment| [adjustment.new_from_account_id, adjustment.new_to_account_id])
+        .flatten()
+        .collect();
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+
+    Ok(Account::query()
+        .filter(
+            Account::user_id.eq(user_id)
+                & Account::for_space(space_id)
+                & Account::not_deleted()
+                & Account::id.is_in(ids.into_iter().collect::<Vec<_>>()),
+        )
+        .get()
+        .await?
+        .into_iter()
+        .map(|account| (account.id, account.name))
+        .collect())
+}
+
+fn covering<'a>(
+    adjustments: &'a [ForecastTransferAdjustment],
+    month: &str,
+    accounts: bool,
+) -> Option<&'a ForecastTransferAdjustment> {
+    adjustments
+        .iter()
+        .find(|adjustment| adjustment.changes_accounts() == accounts && adjustment.covers(month))
+}
+
+fn route_of(
+    estimate: &TransferEstimate,
+    adjustment: &ForecastTransferAdjustment,
+    names: &HashMap<Uuid, String>,
+) -> Option<Pair> {
+    let from = if estimate.follows_income() {
+        estimate.from_account_id
+    } else {
+        adjustment.new_from_account_id?
+    };
+    let to = adjustment.new_to_account_id?;
+    let is_known = (from == estimate.from_account_id || names.contains_key(&from)) && names.contains_key(&to);
+    let moves = from != to && (from, to) != (estimate.from_account_id, estimate.to_account_id);
+
+    (is_known && moves).then_some((from, to))
+}
+
+fn moved_to(estimate: TransferEstimate, (from, to): Pair, names: &HashMap<Uuid, String>) -> TransferEstimate {
+    let from_name = names.get(&from).unwrap_or(&estimate.from_account_name).clone();
+    let to_name = names.get(&to).cloned().unwrap_or_default();
+
+    estimate.moved_to((from, to), from_name, to_name)
+}
+
+fn figured(estimate: TransferEstimate, figure: Option<i64>) -> TransferEstimate {
+    match figure {
+        Some(amount) if amount <= 0 || !estimate.follows_income() => estimate.set_to(amount.max(0)),
+        _ => estimate,
+    }
+}
+
+/// Each transfer takes what it has left to move, so the same payment never pays two.
+struct AlreadyMoved {
+    month: String,
+    left: HashMap<Pair, i64>,
+}
+
+impl AlreadyMoved {
+    fn new(month: String, mut left: HashMap<Pair, i64>, estimates: &[TransferEstimate]) -> Self {
+        for estimate in estimates.iter().filter(|estimate| estimate.month == month) {
+            let (from, to) = (estimate.from_account_id, estimate.to_account_id);
+            left.remove(&(from, to));
+            left.remove(&(to, from));
+        }
+
+        Self { month, left }
+    }
+
+    fn take(&mut self, estimate: &TransferEstimate, route: Pair) -> i64 {
+        if estimate.month != self.month {
+            return 0;
+        }
+        let Some(left) = self.left.get_mut(&route) else {
+            return 0;
+        };
+        let taken = estimate.amount.min(*left);
+        *left -= taken;
+
+        taken
+    }
+
+    fn into_uncounted(self) -> Vec<UncountedMove> {
+        let mut uncounted: Vec<UncountedMove> = self
+            .left
+            .into_iter()
+            .filter(|(_, amount)| *amount > 0)
+            .map(|((from_account_id, to_account_id), amount)| UncountedMove {
+                from_account_id,
+                to_account_id,
+                amount,
+            })
+            .collect();
+        uncounted.sort_unstable();
+
+        uncounted
+    }
+}

@@ -189,6 +189,8 @@ PATCH /forecast/items/{item:id} forecast.items.update App\Http\Controllers\Forec
 DELETE /forecast/items/{item:id} forecast.items.destroy App\Http\Controllers\Forecast\ForecastItemController@destroy
 POST /forecast/items/{item:id}/drift forecast.items.drift App\Http\Controllers\Forecast\ForecastItemDriftController@store
 POST /forecast/estimates forecast.estimates.store App\Http\Controllers\Forecast\ForecastEstimateController@store
+POST /forecast/transfers forecast.transfers.store App\Http\Controllers\Forecast\ForecastTransferController@store
+DELETE /forecast/transfers forecast.transfers.destroy App\Http\Controllers\Forecast\ForecastTransferController@destroy
 POST /forecast/simulation forecast.simulation.store App\Http\Controllers\Forecast\ForecastSimulationController@store
 POST /forecast/simulation/apply forecast.simulation.apply App\Http\Controllers\Forecast\ForecastSimulationController@apply
 POST /forecast/simulation/keep forecast.simulation.keep App\Http\Controllers\Forecast\ForecastSimulationController@keep

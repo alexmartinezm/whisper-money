@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use crate::models::{ForecastItem, ForecastMatch, User};
 use crate::services::forecast::calendar::{horizon_end, month_key, month_start};
 use crate::services::forecast::estimates::CategoryEstimate;
+use crate::services::forecast::following;
 use crate::services::forecast::occurrences::Occurrence;
 use crate::services::forecast::plan::{self, ForecastPlan};
 use crate::services::forecast::projector::{ProjectionInput, project};
@@ -43,7 +44,12 @@ pub async fn for_user(user: &User, space_id: Uuid) -> laravel::Result<Option<Val
 
     let today = user.local_today();
     let forecast = plan::build(user, space_id, Some(&account_ids), 1, today).await?;
-    let pending = pending(&forecast, today).await?;
+    // What followed a line already paid went with it, so it is worked out again from what is pending.
+    let input = ProjectionInput {
+        occurrences: pending(&forecast, today).await?,
+        ..forecast.input.clone()
+    };
+    let pending = following::derive(&input).occurrences;
     let selected: HashSet<String> = account_ids.iter().map(ToString::to_string).collect();
 
     Ok(Some(json!({
@@ -51,7 +57,7 @@ pub async fn for_user(user: &User, space_id: Uuid) -> laravel::Result<Option<Val
         "currencyCode": user.currency_code,
         "lines": lines(&forecast, &pending, &selected),
         "estimates": left_of_estimates(user.id, &forecast.category_estimates).await?,
-        "endBalance": end_balance(&forecast, pending),
+        "endBalance": end_balance(&input),
     })))
 }
 
@@ -149,13 +155,8 @@ async fn left_of_estimates(user_id: Uuid, estimates: &[CategoryEstimate]) -> lar
 }
 
 /// Where the accounts shown close the month with only the pending occurrences still to come.
-fn end_balance(plan: &ForecastPlan, pending: Vec<Occurrence>) -> i64 {
-    let input = ProjectionInput {
-        occurrences: pending,
-        ..plan.input.clone()
-    };
-
-    project(&input)
+fn end_balance(input: &ProjectionInput) -> i64 {
+    project(input)
         .accounts
         .iter()
         .map(|account| account.months.first().map_or(0, |month| month.close))

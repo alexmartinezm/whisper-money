@@ -388,6 +388,8 @@ pub fn routes(route: &mut Router) {
             );
             route.delete("/forecast/simulation", forecast::simulation::destroy);
             route.post("/forecast/estimates", forecast::estimates::store);
+            route.post("/forecast/transfers", forecast::transfers::store);
+            route.delete("/forecast/transfers", forecast::transfers::destroy);
             route.post("/forecast/spikes/{transaction}", forecast::spikes::store);
             route.patch("/forecast/accounts/{account}", forecast::account_settings::update);
             route.post("/forecast/review", forecast::review_answers::store);

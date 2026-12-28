@@ -5,7 +5,8 @@
 //! money between two accounts, leaving the total untouched. An account with a yearly rate grows by
 //! a twelfth of it on the close of every whole month; one with a balance trend grows by the trend's
 //! slope instead, plus the return the trend implies on money the plan moves in or out on top of it,
-//! and its band widens by the trend's. All in integer minor units, as the page's client engine
+//! and its band widens by the trend's. The transfers that follow income are worked out first from the
+//! input's own income (see [`following`](super::following)). All in integer minor units, as the page's client engine
 //! (`resources/js/lib/forecast/project.ts`) does. Exact while amounts times a profile's total
 //! weight (or times a rate in basis points) stay below 2^53, the client engine's limit; here the
 //! product overflows only past 2^63.
@@ -17,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::enums::ForecastEstimateKind;
 use crate::services::forecast::calendar::{month_key, month_start};
+use crate::services::forecast::following::{self, FollowingTransfer};
 use crate::services::forecast::occurrences::Occurrence;
 
 /// An account the forecast projects: the balance it starts from (at the start of the first day),
@@ -89,12 +91,15 @@ pub struct ProjectionInput {
     pub estimates: Vec<MonthlyEstimate>,
     pub start_date: Date,
     pub horizon_months: i32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub following_transfers: Vec<FollowingTransfer>,
 }
 
 /// One projected month. `min` is the lowest end-of-day balance and `close` the last one; `income`
 /// and `expenses` leave transfers out and include the estimates, which `estimated_income` and
 /// `estimated` report on their own. `band` is the uncertainty of the estimates plus the trend's;
-/// `pessimistic_min` is the minimum less the estimates' band alone.
+/// `pessimistic_min` is the minimum less the estimates' band alone, where the income's part counts
+/// only on the estimated income the transfers that follow it leave in the account.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectedMonth {
@@ -182,6 +187,9 @@ struct MonthAccumulator {
     growth: i64,
     estimated: i64,
     estimated_income: i64,
+    /// The estimated income moved on by the transfers that follow it. A total never absorbs it:
+    /// there the money only changed accounts.
+    following: i64,
     trend_band: i64,
     /// The end-of-day balance of each day, in order.
     balances: Vec<(Date, i64)>,
@@ -231,9 +239,16 @@ impl MonthAccumulator {
         }
     }
 
-    const fn estimate_band(&self) -> i64 {
+    const fn expense_band(&self) -> i64 {
         self.estimated * EXPENSE_BAND_NUMERATOR / EXPENSE_BAND_DENOMINATOR
-            + self.estimated_income / INCOME_BAND_DENOMINATOR
+    }
+
+    const fn estimate_band(&self) -> i64 {
+        self.expense_band() + self.estimated_income / INCOME_BAND_DENOMINATOR
+    }
+
+    fn pessimistic_band(&self) -> i64 {
+        self.expense_band() + (self.estimated_income - self.following).max(0) / INCOME_BAND_DENOMINATOR
     }
 
     fn to_month(&self) -> ProjectedMonth {
@@ -251,7 +266,7 @@ impl MonthAccumulator {
             estimated: self.estimated,
             estimated_income: self.estimated_income,
             band: self.estimate_band() + self.trend_band,
-            pessimistic_min: min - self.estimate_band(),
+            pessimistic_min: min - self.pessimistic_band(),
         }
     }
 }
@@ -280,19 +295,26 @@ pub fn project(input: &ProjectionInput) -> Projection {
             })
         })
         .collect();
-    let flows = flows_by_account(&input.occurrences);
+    let following = following::derive(input);
+    let flows = flows_by_account(&following.occurrences);
     let estimates = estimates_by_account(&input.estimates);
     let none = HashMap::new();
     let per_account: Vec<Vec<MonthAccumulator>> = input
         .accounts
         .iter()
         .map(|account| {
-            project_account(
+            let mut accumulators = project_account(
                 account,
                 &months,
                 flows.get(account.id.as_str()).unwrap_or(&none),
                 estimates.get(account.id.as_str()),
-            )
+            );
+            if let Some(by_month) = following.estimated.get(&account.id) {
+                for accumulator in &mut accumulators {
+                    accumulator.following = by_month.get(&accumulator.month).copied().unwrap_or(0);
+                }
+            }
+            accumulators
         })
         .collect();
 

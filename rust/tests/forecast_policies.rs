@@ -7,7 +7,8 @@ use app::models::{
     ForecastDismissal, ForecastDismissalPolicy, ForecastEstimateAdjustment, ForecastEstimateAdjustmentPolicy,
     ForecastExcludedTransaction, ForecastExcludedTransactionPolicy, ForecastItem, ForecastItemOverride,
     ForecastItemOverridePolicy, ForecastItemPolicy, ForecastItemVersion, ForecastItemVersionPolicy, ForecastMatch,
-    ForecastMatchPolicy, ForecastSnapshot, ForecastSnapshotPolicy, Space, Transaction, User,
+    ForecastMatchPolicy, ForecastSnapshot, ForecastSnapshotPolicy, ForecastTransferAdjustment,
+    ForecastTransferAdjustmentPolicy, Space, Transaction, User,
 };
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
@@ -41,6 +42,8 @@ macro_rules! each_row {
         $check("match", abilities!(user, ForecastMatchPolicy, row));
         let row = create!(ForecastEstimateAdjustment::factory() { user_id: owner.id }).await?;
         $check("estimate adjustment", abilities!(user, ForecastEstimateAdjustmentPolicy, row));
+        let row = create!(ForecastTransferAdjustment::factory() { user_id: owner.id }).await?;
+        $check("transfer adjustment", abilities!(user, ForecastTransferAdjustmentPolicy, row));
         let row = create!(ForecastDismissal::factory() { user_id: owner.id }).await?;
         $check("dismissal", abilities!(user, ForecastDismissalPolicy, row));
         let row = create!(ForecastSnapshot::factory() { user_id: owner.id }).await?;

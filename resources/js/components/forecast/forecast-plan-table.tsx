@@ -30,6 +30,7 @@ import {
     type PlanRow,
     type PlanSection,
 } from '@/lib/forecast/plan-rows';
+import { transferTarget } from '@/lib/forecast/transfer-edits';
 import {
     appTableOptions,
     type AppColumnDef,
@@ -366,6 +367,10 @@ function editTarget(
 
     switch (row.type) {
         case 'line':
+            if (row.line.source === 'estimate') {
+                return transferTarget(row.line, column.month);
+            }
+
             return !row.line.simulated &&
                 row.line.occurrenceDates[column.month] &&
                 (!current || row.line.current.status === 'pending')

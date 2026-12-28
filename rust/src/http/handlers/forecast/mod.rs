@@ -10,6 +10,7 @@ pub mod scope;
 pub mod simulation;
 pub mod spikes;
 pub mod start_over;
+pub mod transfers;
 
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
@@ -99,6 +100,7 @@ pub async fn index(
             forecast => page.forecast,
             projectionInput => page.projection_input,
             simulation => simulation,
+            uncountedMoves => page.uncounted_moves,
             reviewPrompt => serde_json::json!({ "hasLines": has_lines, "reviewed": reviewed }),
             newSuggestionCount => inertia::defer({
                 let user = user.clone();

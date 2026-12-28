@@ -29,7 +29,7 @@ export type ForecastLineKind =
     | 'once'
     | 'transfer';
 
-/** `estimate`: a usual transfer between the user's accounts, read-only. */
+/** `estimate`: a usual transfer between the user's accounts, which its own sheet adjusts (fork-only). */
 export type ForecastLineSource =
     'detected' | 'manual' | 'suggested' | 'estimate';
 
@@ -137,6 +137,21 @@ export interface ForecastCurrentCell {
     status: 'matched' | 'pending' | 'none';
 }
 
+export interface ForecastTransferEstimate {
+    fromAccountId: string;
+    toAccountId: string;
+    followsIncome: boolean;
+    adjustedMonths: string[];
+    stoppedMonths: string[];
+    countedAfterMove?: number;
+}
+
+export interface ForecastUncountedMove {
+    fromAccountId: string;
+    toAccountId: string;
+    amount: number;
+}
+
 export interface ForecastLine {
     id: string;
     name: string;
@@ -160,6 +175,7 @@ export interface ForecastLine {
     amountTolerance: number;
     dateWindowDays: number;
     payments: ForecastLinePayment[];
+    transfer?: ForecastTransferEstimate;
 }
 
 export interface ForecastEstimate {
@@ -512,6 +528,7 @@ export interface ForecastPageProps {
     projectionInput: ProjectionInput | null;
     /** Null unless the user is simulating a line. */
     simulation: ForecastSimulation | null;
+    uncountedMoves?: ForecastUncountedMove[];
     reviewPrompt: ForecastReviewPrompt;
     /** Suggestions not answered yet; deferred, so undefined at first. */
     newSuggestionCount?: number;

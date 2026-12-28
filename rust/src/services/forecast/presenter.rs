@@ -24,6 +24,7 @@ use crate::services::forecast::plan::{self, ForecastPlan, PlanItem};
 use crate::services::forecast::projector::ProjectedMonth;
 use crate::services::forecast::rows;
 use crate::services::forecast::simulation_verdict::{self, Verdict};
+use crate::services::forecast::transfer_adjustments::UncountedMove;
 use crate::services::forecast::trend::BalanceTrend;
 
 /// The `account` query value of the view of every account together.
@@ -49,6 +50,7 @@ pub struct ForecastPage {
     pub projection_input: Option<Value>,
     /// What the line being simulated does, if any.
     pub simulation: Option<Value>,
+    pub uncounted_moves: Vec<UncountedMove>,
 }
 
 /// One pill per account, marked when it has a problem.
@@ -118,6 +120,7 @@ pub async fn present(
             forecast,
             projection_input: None,
             simulation: None,
+            uncounted_moves: Vec::new(),
         });
     }
 
@@ -156,6 +159,7 @@ pub async fn present(
             forecast,
             simulation,
             projection_input: Some(projection_input(&context.plan, None, today, context.visible_count)),
+            uncounted_moves: context.plan.uncounted_moves.clone(),
         });
     }
 
@@ -206,11 +210,13 @@ pub async fn present(
             today,
             context.visible_count,
         )),
+        uncounted_moves: context.plan.uncounted_moves.clone(),
     })
 }
 
 /// What the simulated line does to each account it moves (the one it leaves and, for a transfer
-/// between the user's accounts, the one it reaches), month by month.
+/// between the user's accounts or an income that is moved on, the one the money reaches), month by
+/// month.
 struct Simulation {
     without: ForecastContext,
     moved: Vec<Uuid>,
@@ -223,10 +229,8 @@ impl Simulation {
         let verdict = simulation_verdict::judge(&without, with, line).await?;
         let mut moved = Vec::new();
         let mut accounts = Vec::new();
-        for (id, role) in [(Some(line.account_id), "from"), (line.destination_account_id, "to")] {
-            let Some(account) = with.included.iter().find(|account| Some(account.id) == id) else {
-                continue;
-            };
+        for account in simulation_verdict::accounts_moved(&without, with, line) {
+            let role = if account.id == line.account_id { "from" } else { "to" };
             let months = without
                 .visible_months(account.id)
                 .iter()
@@ -438,11 +442,19 @@ fn projection_input(plan: &ForecastPlan, account_id: Option<Uuid>, today: Date, 
     let mut accounts: Vec<_> = plan.input.accounts.iter().collect();
     accounts.sort_by_key(|account| Some(&account.id) != selected.as_ref());
 
-    json!({
+    let mut input = json!({
         "accounts": accounts,
         "occurrences": plan.input.occurrences.iter().filter(|occurrence| occurrence.date <= end).collect::<Vec<_>>(),
         "estimates": plan.input.estimates.iter().filter(|estimate| estimate.month <= last_month).collect::<Vec<_>>(),
         "startDate": today,
         "horizonMonths": months,
-    })
+    });
+    if !plan.input.following_transfers.is_empty() {
+        extend(
+            &mut input,
+            json!({ "followingTransfers": plan.input.following_transfers }),
+        );
+    }
+
+    input
 }

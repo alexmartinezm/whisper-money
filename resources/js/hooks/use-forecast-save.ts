@@ -27,7 +27,7 @@ export interface ForecastSave {
         data: RequestPayload,
         edit: OptimisticEdit | null,
         onSaved?: () => void,
-        options?: { toastErrors?: boolean },
+        options?: { toastErrors?: boolean; alsoReload?: string[] },
     ) => void;
     processing: boolean;
     errors: Record<string, string>;
@@ -58,7 +58,12 @@ export function useForecastSave(): ForecastSave {
         router.visit(route.url, {
             method: route.method,
             data,
-            only: ['forecast', 'projectionInput', 'simulation'],
+            only: [
+                'forecast',
+                'projectionInput',
+                'simulation',
+                ...(options?.alsoReload ?? []),
+            ],
             preserveScroll: true,
             preserveState: true,
             optimistic:

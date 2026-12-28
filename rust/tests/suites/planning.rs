@@ -44,6 +44,12 @@ mod forecast_backtest_parity;
 mod forecast_drift;
 #[path = "../forecast_engine.rs"]
 mod forecast_engine;
+#[path = "../forecast_following_parity.rs"]
+mod forecast_following_parity;
+#[path = "../forecast_income_following.rs"]
+mod forecast_income_following;
+#[path = "../forecast_income_ledger.rs"]
+mod forecast_income_ledger;
 #[path = "../forecast_matcher.rs"]
 mod forecast_matcher;
 #[path = "../forecast_matching_flow.rs"]
@@ -86,6 +92,8 @@ mod forecast_spike_answers;
 mod forecast_suggestion_count;
 #[path = "../forecast_suggestions.rs"]
 mod forecast_suggestions;
+#[path = "../forecast_transfer_adjustments.rs"]
+mod forecast_transfer_adjustments;
 #[path = "../forecast_writers_parity.rs"]
 mod forecast_writers_parity;
 #[path = "../loan_amortization.rs"]

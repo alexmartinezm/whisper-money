@@ -6,6 +6,7 @@ import {
     monthStart,
     parseDate,
 } from './calendar';
+import { followingOccurrences } from './following';
 import type {
     ForecastOccurrence,
     MonthlyEstimate,
@@ -19,7 +20,9 @@ import type {
 /**
  * Port of rust/src/services/forecast/projector.rs: projects each
  * account's balance day by day and sums them into a total, month by month.
- * The server's figures win; this runs so an edit shows at once.
+ * The server's figures win; this runs so an edit shows at once. The transfers
+ * that follow income are worked out first from the input's own income
+ * (fork-only, see following.ts).
  * tests/Fixtures/forecast-parity.json keeps the two in step.
  */
 
@@ -49,6 +52,8 @@ class MonthAccumulator {
     income = 0;
     concreteExpenses = 0;
     transfers = 0;
+    /** The income's part of the pessimistic band counts only on what stays; a total never absorbs it. */
+    following = 0;
     growth = 0;
     estimated = 0;
     estimatedIncome = 0;
@@ -100,11 +105,14 @@ class MonthAccumulator {
 
     toProjectedMonth(): ProjectedMonth {
         const min = this.min ?? this.close;
-        const estimateBand =
-            intdiv(
-                this.estimated * EXPENSE_BAND_NUMERATOR,
-                EXPENSE_BAND_DENOMINATOR,
-            ) + intdiv(this.estimatedIncome, INCOME_BAND_DENOMINATOR);
+        const expenseBand = intdiv(
+            this.estimated * EXPENSE_BAND_NUMERATOR,
+            EXPENSE_BAND_DENOMINATOR,
+        );
+        const incomeBand = intdiv(
+            this.estimatedIncome,
+            INCOME_BAND_DENOMINATOR,
+        );
 
         return {
             month: this.month,
@@ -117,8 +125,14 @@ class MonthAccumulator {
             growth: this.growth,
             estimated: this.estimated,
             estimatedIncome: this.estimatedIncome,
-            band: estimateBand + this.trendBand,
-            pessimisticMin: min - estimateBand,
+            band: expenseBand + incomeBand + this.trendBand,
+            pessimisticMin:
+                min -
+                expenseBand -
+                intdiv(
+                    Math.max(this.estimatedIncome - this.following, 0),
+                    INCOME_BAND_DENOMINATOR,
+                ),
         };
     }
 }
@@ -427,16 +441,24 @@ function total(
  */
 export function projectForecast(input: ProjectionInput): Projection {
     const months = calendarMonths(input.startDate, input.horizonMonths);
-    const flows = flowsByAccount(input.occurrences);
+    const following = followingOccurrences(input);
+    const flows = flowsByAccount(following.occurrences);
     const estimates = estimatesByAccount(input.estimates ?? []);
-    const perAccount = input.accounts.map((account) =>
-        projectAccount(
+    const perAccount = input.accounts.map((account) => {
+        const accumulators = projectAccount(
             account,
             months,
             flows.get(account.id) ?? new Map(),
             estimates.get(account.id) ?? new Map(),
-        ),
-    );
+        );
+        const followed = following.estimated.get(account.id);
+
+        for (const accumulator of accumulators) {
+            accumulator.following = followed?.get(accumulator.month) ?? 0;
+        }
+
+        return accumulators;
+    });
 
     return {
         accounts: input.accounts.map((account, index) => ({

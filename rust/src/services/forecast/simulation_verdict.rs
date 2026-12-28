@@ -89,6 +89,38 @@ pub struct Verdict {
     net_worth: NetWorth,
 }
 
+/// The included accounts the line moves: its own, the one a transfer reaches and, when transfers
+/// that follow income leave its account, the ones they move more or less money to because of it.
+#[must_use]
+pub fn accounts_moved<'a>(
+    without: &ForecastContext,
+    with: &'a ForecastContext,
+    simulated: &ForecastItem,
+) -> Vec<&'a Account> {
+    let source = simulated.account_id.to_string();
+    let mut ids: Vec<Uuid> = [Some(simulated.account_id), simulated.destination_account_id]
+        .into_iter()
+        .flatten()
+        .collect();
+    for transfer in &with.plan.input.following_transfers {
+        let Ok(id) = transfer.destination_account_id.parse::<Uuid>() else {
+            continue;
+        };
+        let is_shown = with.included.iter().any(|account| account.id == id);
+        if transfer.account_id == source
+            && is_shown
+            && !ids.contains(&id)
+            && without.visible_months(id) != with.visible_months(id)
+        {
+            ids.push(id);
+        }
+    }
+
+    ids.into_iter()
+        .filter_map(|id| with.included.iter().find(|account| account.id == id))
+        .collect()
+}
+
 /// # Errors
 ///
 /// Fails when the rates the totals are converted at can't be read.
@@ -97,11 +129,7 @@ pub async fn judge(
     with: &ForecastContext,
     simulated: &ForecastItem,
 ) -> laravel::Result<Verdict> {
-    let moved: Vec<&Account> = [Some(simulated.account_id), simulated.destination_account_id]
-        .into_iter()
-        .flatten()
-        .filter_map(|id| with.included.iter().find(|account| account.id == id))
-        .collect();
+    let moved = accounts_moved(without, with, simulated);
     let alert = alert_effect(without, with, &moved);
     let lowest = lowest_point(without, with, &moved);
     let net_worth = net_worth(without, with).await?;

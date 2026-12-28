@@ -9,7 +9,7 @@ use crate::models::concerns::BelongsToSpace;
 use crate::models::{
     Account, ForecastAccountSetting, ForecastAlert, ForecastDismissal, ForecastEstimateAdjustment,
     ForecastExcludedTransaction, ForecastItem, ForecastItemOverride, ForecastItemVersion, ForecastMatch,
-    ForecastReviewCompletion, ForecastSnapshot, Transaction, User,
+    ForecastReviewCompletion, ForecastSnapshot, ForecastTransferAdjustment, Transaction, User,
 };
 use crate::services::forecast::{recurring, suggestions};
 
@@ -18,7 +18,7 @@ const ALERT_NOTIFICATION: &str = "App\\Notifications\\ForecastAlertRaised";
 
 /// Deletes the user's forecast in the space: lines (the trashed too) with their amounts, overrides
 /// and matches, alerts and the bell rows that name only them, the transactions left out, the
-/// account settings, the adjustments, dismissals, snapshots and the review's completion.
+/// account settings, the adjustments of estimates and usual transfers, dismissals, snapshots and the review's completion.
 ///
 /// # Errors
 ///
@@ -43,6 +43,10 @@ pub async fn start_over(user: &User, space_id: Uuid) -> laravel::Result<()> {
             .await?;
         ForecastEstimateAdjustment::query()
             .filter(ForecastEstimateAdjustment::user_id.eq(user.id) & ForecastEstimateAdjustment::for_space(space_id))
+            .delete()
+            .await?;
+        ForecastTransferAdjustment::query()
+            .filter(ForecastTransferAdjustment::user_id.eq(user.id) & ForecastTransferAdjustment::for_space(space_id))
             .delete()
             .await?;
         ForecastDismissal::query()
