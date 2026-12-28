@@ -22,9 +22,6 @@ impl BudgetLimit {
     }
 }
 
-/// # Errors
-///
-/// Fails when the budgets can't be read.
 pub async fn by_parent(
     user_id: Uuid,
     space_id: Uuid,

@@ -148,27 +148,19 @@ export function EditBudgetDialog({
         router.patch(
             update({ budget: budget.id }).url,
             {
-                name,
-                period_type: periodType,
-                period_start_day: periodTypeHasStartDay(periodType)
-                    ? periodStartDay
-                    : 1,
                 // Only what the user changed: the page may show the amount of a
-                // past period, or what the budget tracked before another tab's edit.
+                // past period, or the budget as it was before another tab's edit.
+                ...(name !== budget.name && { name }),
                 ...(allocatedAmount !== regularAmount && {
                     allocated_amount: allocatedAmount,
                 }),
-                rollover_type: rolloverType,
-                ...(!budget.is_catch_all && {
-                    ...(!sameIds(
-                        selectedCategoryIds,
-                        idsOf(budget.categories),
-                    ) && {
-                        category_ids: selectedCategoryIds,
-                    }),
-                    ...(!sameIds(selectedLabelIds, idsOf(budget.labels)) && {
-                        label_ids: selectedLabelIds,
-                    }),
+                ...(!sameIds(selectedCategoryIds, idsOf(budget.categories)) && {
+                    category_ids: selectedCategoryIds,
+                }),
+                ...(!sameIds(selectedLabelIds, idsOf(budget.labels)) && {
+                    label_ids: selectedLabelIds,
+                }),
+                ...(expenseType !== budget.expense_type && {
                     expense_type: expenseType,
                 }),
             },

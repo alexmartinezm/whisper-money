@@ -18,8 +18,7 @@ pub enum LimitStatus {
 }
 
 impl LimitStatus {
-    /// Compared as whole amounts, so 89.99 % never rounds up to close. Without a limit there is
-    /// none to reach.
+    /// 89.99 % of the limit must never round up to close to it.
     #[must_use]
     pub fn of(spent: i64, allocated: i64) -> Self {
         let (spent, allocated) = (i128::from(spent), i128::from(allocated));

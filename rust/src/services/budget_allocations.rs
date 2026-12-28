@@ -18,9 +18,6 @@ pub struct PeriodAllocation {
     pub following: BudgetPeriod,
 }
 
-/// # Errors
-///
-/// Fails when the periods can't be read or written.
 pub async fn change_regular(budget: &mut Budget, amount: i64) -> laravel::Result<()> {
     budget.load_missing(Budget::user).await?;
     let open = BudgetPeriod::budget_id.eq(budget.id) & BudgetPeriod::end_date.ge(budget.owner_today());
@@ -46,10 +43,6 @@ pub async fn change_regular(budget: &mut Budget, amount: i64) -> laravel::Result
     Ok(())
 }
 
-/// # Errors
-///
-/// Fails with a validation error on `date` when that period has closed or is too far ahead, on
-/// `budget` when the budget is archived, and when the periods can't be read or written.
 pub async fn allocate_period(budget: &mut Budget, day: Date, amount: Option<i64>) -> laravel::Result<PeriodAllocation> {
     db::transaction(async |_| {
         lock_running(budget).await?;
@@ -87,9 +80,6 @@ pub async fn allocate_period(budget: &mut Budget, day: Date, amount: Option<i64>
     .await
 }
 
-/// # Errors
-///
-/// Aborts with a `404` for any other period, and fails as [`allocate_period`].
 pub async fn plan_next_period(budget: &mut Budget, period_id: Uuid, amount: i64) -> laravel::Result<BudgetPeriod> {
     db::transaction(async |_| {
         lock_running(budget).await?;
@@ -127,9 +117,6 @@ async fn owner_today(budget: &mut Budget) -> laravel::Result<Date> {
     Ok(budget.owner_today())
 }
 
-/// # Errors
-///
-/// Fails with a validation error on `budget` when it is archived, and when it can't be read.
 pub(super) async fn lock_running(budget: &Budget) -> laravel::Result<()> {
     let locked = Budget::query()
         .filter(Budget::id.eq(budget.id) & Budget::not_deleted())

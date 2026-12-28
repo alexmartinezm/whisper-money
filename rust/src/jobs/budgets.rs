@@ -71,12 +71,8 @@ impl RecountBudget {
 }
 
 impl RecountBudget {
-    /// Queues it unless one for this budget is waiting to start, which will count this edit too.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the job can't be queued.
     pub async fn ask(budget_id: Uuid) -> laravel::Result<()> {
+        // One still waiting to start will count this edit too.
         dispatch_unique(Self { budget_id }, budget_id, Duration::ZERO).await?;
 
         Ok(())

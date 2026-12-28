@@ -30,10 +30,6 @@ impl Tracking {
     }
 }
 
-/// # Errors
-///
-/// Fails with a validation error on `tracking`, `selection` or `label_ids`, and when the rows can't
-/// be read or written.
 pub(super) async fn replace(
     budget: &mut Budget,
     category_ids: Option<&[Uuid]>,
@@ -57,23 +53,40 @@ pub(super) async fn replace(
         invalid!(selection => "You must select at least one category or label.");
     }
 
+    budget.load_missing(Budget::user).await?;
+    let today = budget.owner_today();
     let before = Tracking::of(budget.id).await?;
-    budget.categories().sync(category_ids).await?;
-    budget.labels().sync(label_ids).await?;
-    if Tracking::of(budget.id).await? == before {
+    if sorted(category_ids) == before.category_ids && sorted(label_ids) == before.label_ids {
         return Ok(false);
     }
 
-    budget.load_missing(Budget::user).await?;
-    let open = BudgetPeriod::budget_id.eq(budget.id) & BudgetPeriod::end_date.ge(budget.owner_today());
+    let waiting = BudgetPeriod::budget_id.eq(budget.id)
+        & BudgetPeriod::end_date.lt(today)
+        & BudgetPeriod::processing_historical.eq(true);
+    // Last chance to count a closed period by what the budget tracked: its own backfill comes too late.
+    for period in BudgetPeriod::query().filter(waiting.clone()).get().await? {
+        BudgetTransactions::default()
+            .assign_historical_transactions_to_period(&period)
+            .await?;
+    }
+    update!(BudgetPeriod::query().filter(waiting) { processing_historical: false }).await?;
+
+    budget.categories().sync(category_ids).await?;
+    budget.labels().sync(label_ids).await?;
+    let open = BudgetPeriod::budget_id.eq(budget.id) & BudgetPeriod::end_date.ge(today);
     update!(BudgetPeriod::query().filter(open) { processing_historical: true }).await?;
 
     Ok(true)
 }
 
-/// # Errors
-///
-/// Fails when the rows can't be read or written, or another recount is needed and can't be queued.
+fn sorted(ids: &[Uuid]) -> Vec<Uuid> {
+    let mut ids = ids.to_vec();
+    ids.sort_unstable();
+    ids.dedup();
+
+    ids
+}
+
 pub async fn recount(period: &BudgetPeriod) -> laravel::Result<usize> {
     let counted = Tracking::of(period.budget_id).await?;
     let created = BudgetTransactions::default().recount_period(period).await?;

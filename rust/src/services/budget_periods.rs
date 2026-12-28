@@ -99,9 +99,6 @@ pub async fn close_period(budget: &mut Budget, period: &BudgetPeriod) -> laravel
     Ok(())
 }
 
-/// # Errors
-///
-/// As [`generate_period`].
 pub async fn ensure_successor(budget: &mut Budget, period: &BudgetPeriod) -> laravel::Result<BudgetPeriod> {
     let reference = period.end_date.tomorrow()?;
 

@@ -284,9 +284,6 @@ impl BudgetTransactions {
         Ok(created)
     }
 
-    /// # Errors
-    ///
-    /// As [`assign_historical_transactions_to_period`](Self::assign_historical_transactions_to_period).
     pub async fn recount_period(&mut self, period: &BudgetPeriod) -> laravel::Result<usize> {
         // Read before what the budget covers, so a transaction recorded in between isn't dropped.
         let held = BudgetTransaction::query()

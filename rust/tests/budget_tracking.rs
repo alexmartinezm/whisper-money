@@ -165,6 +165,41 @@ async fn new_tracking_flags_the_open_periods_until_the_recount_ends(app: Applica
 }
 
 #[laravel::test]
+async fn a_closed_period_still_waiting_for_its_backfill_ends_on_the_older_tracking(
+    app: Application,
+) -> laravel::Result<()> {
+    let mut world = world(&app).await?;
+    let counted = world.spend(&world.food, date(2026, 7, 10), 400).await?;
+    let missing = world.spend(&world.food, date(2026, 7, 31), 500).await?;
+    world.spend(&world.travel, date(2026, 7, 12), 600).await?;
+    BudgetTransactions::unassign_transaction(&missing).await?;
+    update!(world.july {
+        processing_historical: true
+    })
+    .await?;
+    let backfill = AssignHistoricalTransactionsToBudget {
+        budget: world.budget.clone(),
+        period: world.july.clone(),
+    };
+
+    let travel = world.travel.id;
+    world.track(&[travel]).await?;
+    app.job(world.recount()).await.assert_succeeded();
+    app.job(backfill).await.assert_succeeded();
+    app.travel_to("2026-08-15T13:00:00Z".parse::<Timestamp>()?);
+    app.command("budgets:recount-overdue").await.assert_successful();
+
+    let mut july = held(&world.july).await?;
+    july.sort_unstable();
+    let mut expected = vec![(counted.id, 400), (missing.id, 500)];
+    expected.sort_unstable();
+    assert_eq!(july, expected);
+    assert!(!processing(&world.july).await?);
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn the_same_tracking_changes_nothing(app: Application) -> laravel::Result<()> {
     let mut world = world(&app).await?;
     let queue = laravel::queue::fake();

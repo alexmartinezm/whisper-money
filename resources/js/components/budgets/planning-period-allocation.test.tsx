@@ -6,7 +6,9 @@ const { patch } = vi.hoisted(() => ({ patch: vi.fn() }));
 
 vi.mock('@inertiajs/react', () => ({ router: { patch } }));
 vi.mock('@/actions/App/Http/Controllers/BudgetController', () => ({
-    updatePeriod: () => ({ url: '/budgets/budget-1/periods/period-1' }),
+    updatePeriod: ({ budget, period }: { budget: string; period: string }) => ({
+        url: `/budgets/${budget}/periods/${period}`,
+    }),
 }));
 vi.mock('@/components/ui/amount-input', () => ({
     AmountInput: ({ onChange }: { onChange: (value: number) => void }) => (
