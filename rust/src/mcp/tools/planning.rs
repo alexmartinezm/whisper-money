@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use laravel::prelude::*;
 use laravel::str::Uuid;
+use laravel::time::civil::Date;
 use serde_json::{Map, Value, json};
 
 use crate::http::handlers::api_v1::budgets::{Tracked, TrackedRow, current_periods, tracked, tracked_by};
@@ -22,6 +23,7 @@ pub static BUDGETS: Tool = Tool {
 };
 
 async fn budgets(call: ToolCall) -> laravel::Result<Value> {
+    let today = call.user.local_today();
     let budgets = Budget::query()
         .filter(Budget::user_id.eq(call.user.id) & Budget::not_archived() & Budget::not_deleted())
         .order_by(Budget::name)
@@ -30,11 +32,11 @@ async fn budgets(call: ToolCall) -> laravel::Result<Value> {
     let ids: Vec<Uuid> = budgets.iter().map(|budget| budget.id).collect();
     let categories = tracked(&ids, Tracked::Categories).await?;
     let labels = tracked(&ids, Tracked::Labels).await?;
-    let periods = current_periods(&call.user, &ids).await?;
-    let next = next_periods(&call.user, &ids).await?;
+    let periods = current_periods(today, &ids).await?;
+    let next = next_periods(today, &ids).await?;
 
     Ok(json!({
-        "as_of": call.user.local_today().to_string(),
+        "as_of": today.to_string(),
         "currency": call.user.currency_code,
         "budgets": budgets
             .iter()
@@ -51,11 +53,12 @@ async fn budgets(call: ToolCall) -> laravel::Result<Value> {
 
 /// `PresentsBudgets`: the row every budget tool answers with, of one budget as it now is.
 pub(super) async fn shown_budget(user: &User, id: Uuid) -> laravel::Result<Value> {
+    let today = user.local_today();
     let budget = Budget::find_or_fail(id).await?;
     let categories = tracked(&[id], Tracked::Categories).await?;
     let labels = tracked(&[id], Tracked::Labels).await?;
-    let periods = current_periods(user, &[id]).await?;
-    let next = next_periods(user, &[id]).await?;
+    let periods = current_periods(today, &[id]).await?;
+    let next = next_periods(today, &[id]).await?;
 
     Ok(budget_row(
         &budget,
@@ -66,14 +69,14 @@ pub(super) async fn shown_budget(user: &User, id: Uuid) -> laravel::Result<Value
     ))
 }
 
-async fn next_periods(user: &User, budget_ids: &[Uuid]) -> laravel::Result<HashMap<Uuid, Value>> {
+async fn next_periods(today: Date, budget_ids: &[Uuid]) -> laravel::Result<HashMap<Uuid, Value>> {
     if budget_ids.is_empty() {
         return Ok(HashMap::new());
     }
 
     let mut next = HashMap::new();
     for period in BudgetPeriod::query()
-        .filter(BudgetPeriod::budget_id.is_in(budget_ids.to_vec()) & BudgetPeriod::start_date.gt(user.local_today()))
+        .filter(BudgetPeriod::budget_id.is_in(budget_ids.to_vec()) & BudgetPeriod::start_date.gt(today))
         .order_by(BudgetPeriod::start_date)
         .get()
         .await?

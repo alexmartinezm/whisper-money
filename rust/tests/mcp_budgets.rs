@@ -1,5 +1,6 @@
 use app::enums::BudgetExpenseType;
 use app::models::{Budget, BudgetPeriod, Category, User};
+use laravel::db;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
@@ -106,6 +107,48 @@ async fn it_follows_the_owners_today(app: Application) -> laravel::Result<()> {
         assert_eq!(listed["as_of"], as_of);
         assert_eq!(listed["budgets"][0]["next_period"]["start_date"], next);
     }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn it_skips_no_period_when_the_owners_day_ends_mid_answer(app: Application) -> laravel::Result<()> {
+    let before_midnight = "2026-10-31T23:59:59Z".parse::<Timestamp>()?;
+    let after_midnight = "2026-11-01T00:00:01Z".parse::<Timestamp>()?;
+    app.travel_to(before_midnight);
+    let user = create!(User::factory() { timezone: "UTC" }).await?;
+    let budget = october_budget(&user).await?;
+    period(&budget, date(2026, 11, 1), date(2026, 11, 30)).await?;
+    period(&budget, date(2026, 12, 1), date(2026, 12, 31)).await?;
+    let clock = app.clone();
+    db::listen(move |query| {
+        if query.sql.contains("from `budget_transactions`") {
+            clock.travel_to(after_midnight);
+        }
+    });
+
+    let listed = answer(&app, &user, "list_budgets", json!({})).await?;
+    assert_eq!(laravel::now().timestamp(), after_midnight);
+    app.travel_to(before_midnight);
+    let rename = json!({ "budget_id": budget.id, "name": "Rent" });
+    let updated = answer(&app, &user, "update_budget", rename).await?;
+    assert_eq!(laravel::now().timestamp(), after_midnight);
+
+    let starts = |row: &Value| ["current_period", "next_period"].map(|period| row[period]["start_date"].clone());
+    let shown = [
+        listed["as_of"].clone(),
+        json!(starts(&listed["budgets"][0])),
+        json!(starts(&updated["budget"])),
+    ];
+    let october_then_november = json!(["2026-10-01", "2026-11-01"]);
+    assert_eq!(
+        shown,
+        [
+            json!("2026-10-31"),
+            october_then_november.clone(),
+            october_then_november
+        ]
+    );
 
     Ok(())
 }
