@@ -13,7 +13,7 @@ use super::closing_balance::{self, Movement};
 use super::enable_banking::EnableBankingProvider;
 use super::transaction_description::{self, counterparties};
 use super::transaction_fingerprint::{self, string};
-use super::transaction_settlement::is_unsettled;
+use super::transaction_settlement::{is_unsettled, waits_for_settlement};
 use crate::enums::TransactionSource;
 use crate::events::TransactionCreated;
 use crate::models::{Account, AccountBalance, Transaction};
@@ -23,6 +23,8 @@ use crate::support::money;
 /// The lookback windows, in days back from the window's end, tried widest first when the bank
 /// refuses the one asked for as too wide. Past the last one the account is skipped.
 const WRONG_PERIOD_LOOKBACK_DAYS: [i64; 3] = [90, 30, 7];
+
+const EXTERNAL_ID_MAX_LENGTH: usize = 255;
 
 /// What one sync asks of the bank for an account.
 #[derive(Clone, Debug)]
@@ -88,6 +90,7 @@ pub async fn sync(
         country,
         known,
         created: 0,
+        skipped_unsettled: 0,
     };
     let mut pages = 0;
     let mut oldest_seen: Option<String> = None;
@@ -106,7 +109,11 @@ pub async fn sync(
 
                 for transaction in iterated(&page.transactions)? {
                     let fingerprint = import.transaction(transaction).await?;
-                    if save_daily_balances && let Some(fingerprint) = fingerprint {
+                    // The balance a bank reports on a pending transaction is provisional.
+                    if save_daily_balances
+                        && !is_unsettled(transaction)
+                        && let Some(fingerprint) = fingerprint
+                    {
                         listed.track(transaction, fingerprint, &import.account.currency_code);
                     }
                 }
@@ -141,6 +148,7 @@ pub async fn sync(
     }
 
     let created = import.created;
+    let skipped_unsettled = import.skipped_unsettled;
     let account = import.account;
     if save_daily_balances {
         save_balances(
@@ -158,6 +166,7 @@ pub async fn sync(
         date_from = %date_from,
         date_to = %date_to,
         pages = pages,
+        skipped_unsettled = skipped_unsettled,
         "Synced transactions"
     );
 
@@ -171,6 +180,7 @@ struct Import<'a> {
     country: Option<String>,
     known: DedupKeys,
     created: usize,
+    skipped_unsettled: usize,
 }
 
 impl Import<'_> {
@@ -184,7 +194,8 @@ impl Import<'_> {
                 "importTransaction(): Argument #2 ($data) must be of type array",
             ));
         }
-        if is_unsettled(data) {
+        if self.holds_back(data) {
+            self.skipped_unsettled += 1;
             return Ok(None);
         }
         let external_id = external_id(data)?;
@@ -233,6 +244,31 @@ impl Import<'_> {
 
         Ok(Some(fingerprint))
     }
+
+    fn holds_back(&self, data: &Value) -> bool {
+        let (bank_name, country) = (self.bank_name.as_deref(), self.country.as_deref());
+        let identified = transaction_fingerprint::is_keyed_by_upstream_id(data, bank_name, country);
+
+        waits_for_settlement(data, bank_name, identified) || (is_unsettled(data) && !is_complete(data))
+    }
+}
+
+/// Its booked copy never corrects a row imported early, so one missing a field would stay wrong.
+fn is_complete(data: &Value) -> bool {
+    let amount = &data["transaction_amount"]["amount"];
+    let currency = &data["transaction_amount"]["currency"];
+
+    external_id(data).is_ok_and(|id| id.is_some_and(|id| id.chars().count() <= EXTERNAL_ID_MAX_LENGTH))
+        && loose_casts::is_numeric(amount)
+        && loose_casts::float(amount).is_finite()
+        && (currency.is_null() || currency.as_str().is_some_and(|code| code.chars().count() == 3))
+        && matches!(data["credit_debit_indicator"].as_str(), Some("DBIT" | "CRDT"))
+        && states_a_readable_date(data)
+        && description(data).is_ok()
+}
+
+fn states_a_readable_date(data: &Value) -> bool {
+    stated_date(data).is_some_and(|date| string(date).is_ok_and(|date| day(&date).is_ok()))
 }
 
 /// The dedup keys an account's transactions hold, trashed ones included.
@@ -348,7 +384,12 @@ pub(super) fn day(date: &str) -> laravel::Result<Date> {
 /// The earliest booking date across a page and everything seen before it. Dates compare as text.
 fn oldest_date(mut oldest: Option<String>, transactions: &Value) -> laravel::Result<Option<String>> {
     for transaction in iterated(transactions)? {
-        let date = booking_date(transaction)?;
+        // A held-back delivery must not stop the sync, so an unreadable date counts as none.
+        let date = if is_unsettled(transaction) && !states_a_readable_date(transaction) {
+            laravel::now().date().to_string()
+        } else {
+            booking_date(transaction)?
+        };
         if oldest.as_ref().is_none_or(|oldest| date < *oldest) {
             oldest = Some(date);
         }

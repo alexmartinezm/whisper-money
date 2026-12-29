@@ -2,8 +2,8 @@
 //! description and its counterparty.
 
 use app::services::banking::transaction_description::{self, counterparties};
-use app::services::banking::transaction_fingerprint::for_transaction;
-use app::services::banking::transaction_settlement::{canonical_card_code, is_unsettled};
+use app::services::banking::transaction_fingerprint::{for_transaction, is_keyed_by_upstream_id};
+use app::services::banking::transaction_settlement::{canonical_card_code, is_unsettled, waits_for_settlement};
 use serde_json::{Value, json};
 
 /// A card payment as Enable Banking sends one, with `overrides` merged in recursively.
@@ -158,6 +158,75 @@ fn bankinter_is_keyed_on_content_in_portugal_only() {
             fingerprint(&first, Some("Bankinter"), country),
             fingerprint(&second, Some("Bankinter"), country)
         );
+    }
+}
+
+#[test]
+fn a_transaction_is_keyed_by_the_banks_id_only_when_it_is_worth_keying_on() {
+    for ids in [
+        json!({ "transaction_id": "txn-123" }),
+        json!({ "entry_reference": "entry-456" }),
+        json!({ "transaction_id": "txn-123", "entry_reference": "2025-05-12.3" }),
+        json!({ "transaction_id": 123 }),
+        json!({ "entry_reference": 456 }),
+    ] {
+        assert!(is_keyed_by_upstream_id(&payload(&ids), None, None), "{ids}");
+    }
+
+    let both = json!({ "transaction_id": "txn-123", "entry_reference": "entry-456" });
+    for (ids, bank, country) in [
+        (json!({}), None, None),
+        (json!({ "entry_reference": "2025-05-12.3" }), None, None),
+        (json!({ "transaction_id": "" }), None, None),
+        (json!({ "transaction_id": [] }), None, None),
+        (
+            json!({ "transaction_id": "", "entry_reference": "entry-456" }),
+            None,
+            None,
+        ),
+        (json!({ "entry_reference": "  " }), None, None),
+        (both.clone(), Some("N26"), None),
+        (both.clone(), Some("Bankinter"), Some("PT")),
+    ] {
+        assert!(
+            !is_keyed_by_upstream_id(&payload(&ids), bank, country),
+            "{bank:?} {ids}"
+        );
+    }
+    assert!(is_keyed_by_upstream_id(&payload(&both), Some("Bankinter"), Some("ES")));
+}
+
+#[test]
+fn an_id_that_identifies_nothing_still_keys_the_fingerprint() {
+    for ids in [json!({ "transaction_id": "" }), json!({ "entry_reference": "  " })] {
+        let mut other = payload(&ids);
+        other["creditor"]["name"] = json!("Different Merchant");
+        assert_eq!(plain(&payload(&ids)), plain(&other), "{ids}");
+    }
+    for ids in [json!({ "transaction_id": [] }), json!({ "entry_reference": {} })] {
+        assert!(for_transaction(&payload(&ids), None, None).is_err(), "{ids}");
+    }
+}
+
+#[test]
+fn a_pending_delivery_waits_unless_its_bank_books_it_under_the_same_id() {
+    let waits = |status: &str, bank, identified| waits_for_settlement(&json!({ "status": status }), bank, identified);
+
+    for status in ["PDNG", "HOLD", "SCHD"] {
+        assert!(!waits(status, Some("Revolut"), true), "{status}");
+        assert!(!waits(status, Some("revolut"), true), "{status}");
+        assert!(waits(status, Some("Revolut"), false), "{status}");
+        for bank in [Some("N26"), Some("Santander"), None] {
+            assert!(waits(status, bank, true), "{status} {bank:?}");
+        }
+    }
+    for status in ["CNCL", "RJCT"] {
+        assert!(waits(status, Some("Revolut"), true), "{status}");
+    }
+    for status in ["BOOK", "OTHR", "pdng"] {
+        for bank in [Some("Revolut"), Some("Santander"), None] {
+            assert!(!waits(status, bank, false), "{status} {bank:?}");
+        }
     }
 }
 
