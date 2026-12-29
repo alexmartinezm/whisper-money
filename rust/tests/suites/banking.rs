@@ -106,6 +106,8 @@ mod open_banking_authorization_parity;
 mod open_banking_connections;
 #[path = "../open_banking_connections_parity.rs"]
 mod open_banking_connections_parity;
+#[path = "../open_banking_reconnects.rs"]
+mod open_banking_reconnects;
 #[path = "../transaction_bulk.rs"]
 mod transaction_bulk;
 #[path = "../transaction_listener_registration.rs"]

@@ -133,6 +133,16 @@ export function canSyncManually(connection: BankingConnection): boolean {
 }
 
 /**
+ * {@link isWaitingForBank} only catches a connection that never synced; one
+ * that has is held back just the same.
+ */
+export function isBackingOff(connection: BankingConnection): boolean {
+    return (
+        connection.status === 'active' && connection.is_rate_limited === true
+    );
+}
+
+/**
  * Banks don't always report a usable currency: EnableBanking sends XXX, the ISO
  * 4217 code for "no currency". Treat that as unknown rather than as a real code.
  */

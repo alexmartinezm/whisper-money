@@ -166,6 +166,7 @@ async fn the_connections_page_lists_the_users_connections_with_their_state(app: 
                 connection["accounts_count"],
                 connection["has_pending_accounts"],
                 connection["can_sync_manually"],
+                connection["is_rate_limited"],
                 connection["next_sync_attempt_at"],
             ])
         })
@@ -178,9 +179,9 @@ async fn the_connections_page_lists_the_users_connections_with_their_state(app: 
     assert_eq!(
         state,
         [
-            json!([active.id, 1, false, true, next_run]),
-            json!([backing_off.id, 0, false, false, "2099-01-01T00:00:00.000000Z"]),
-            json!([beta.id, 0, true, true, next_run]),
+            json!([active.id, 1, false, true, false, next_run]),
+            json!([backing_off.id, 0, false, false, true, "2099-01-01T00:00:00.000000Z"]),
+            json!([beta.id, 0, true, true, false, next_run]),
         ]
     );
     assert_eq!(connections[2]["is_beta"], beta.is_beta());

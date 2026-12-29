@@ -7,7 +7,9 @@
 use crate::support;
 use std::collections::HashMap;
 
-use crate::support::provider_replay::{compared, fake_replying, missing_model_message, page_of, rows};
+use crate::support::provider_replay::{
+    DepartedRows, Departure, compared, fake_replying, missing_model_message, page_of, put_row, row_of, rows,
+};
 use crate::support::replay;
 use app::jobs::banking::SyncBankingConnectionJob;
 use app::models::User;
@@ -21,6 +23,243 @@ use laravel::time::Timestamp;
 use serde_json::{Value, json};
 
 const FIXTURE: &str = include_str!("fixtures/open-banking-authorization.json");
+
+const WRONG_LOGIN: &str = "This bank login does not cover the accounts on this connection, so the connection was left as it was. Try again with the login you used for them.";
+const NOT_COMPLETED: &str = "We could not complete the connection with your bank. Please try again later.";
+
+type Status = &'static str;
+type IsRevoked = bool;
+
+/// Recorded taking the accounts over by position, or failing on one without a uid. A session a sibling
+/// took is not revoked.
+const WRONG_LOGINS: &[(Status, IsRevoked, &[Departure])] = &[
+    (
+        "error",
+        true,
+        &[
+            (0, 0, 1),
+            (0, 4, 2),
+            (0, 19, 0),
+            (0, 20, 2),
+            (0, 33, 1),
+            (0, 41, 2),
+            (0, 42, 1),
+            (0, 63, 1),
+            (0, 70, 3),
+            (0, 72, 0),
+            (0, 92, 1),
+            (0, 101, 1),
+            (1, 3, 2),
+            (1, 4, 4),
+            (1, 15, 0),
+            (1, 17, 5),
+            (1, 23, 1),
+            (1, 26, 1),
+            (1, 39, 2),
+        ],
+    ),
+    ("error", false, &[(0, 27, 0), (1, 10, 4)]),
+    ("expired", true, &[(0, 2, 2), (0, 52, 3), (0, 64, 0), (1, 32, 1)]),
+    ("expired", false, &[(0, 11, 0)]),
+];
+
+type AccountIndex = usize;
+type Uid = Option<&'static str>;
+type Iban = Option<&'static str>;
+type Matched = (AccountIndex, Uid, Iban);
+type Unlinked = usize;
+
+/// Recorded as a plain success that took over another account's uid and IBAN by position.
+const MATCHED_OTHERWISE: &[(Departure, Unlinked, &[Matched])] = &[
+    (
+        (0, 30, 2),
+        2,
+        &[
+            (0, None, Some("ES003104")),
+            (1, None, None),
+            (2, Some("uid-b"), Some("ES003102")),
+        ],
+    ),
+    ((0, 36, 1), 1, &[(1, None, Some("ES003701"))]),
+    ((0, 53, 3), 1, &[(0, None, Some("ES005403"))]),
+    ((0, 55, 0), 1, &[]),
+    ((0, 66, 0), 2, &[]),
+    ((0, 68, 5), 2, &[(9, None, Some("ES006902"))]),
+    (
+        (0, 73, 2),
+        1,
+        &[(3, Some("uid-a"), Some("ES007403")), (4, None, Some("ES007401"))],
+    ),
+    ((0, 97, 2), 1, &[(0, None, Some("ES009802"))]),
+    ((0, 105, 0), 1, &[]),
+    (
+        (0, 108, 2),
+        1,
+        &[(0, None, Some("ES0010901")), (1, Some("uid-b"), Some("ES0010902"))],
+    ),
+    ((1, 8, 1), 1, &[(0, Some("uid-e"), Some("ES7537")), (1, None, None)]),
+    ((1, 13, 1), 1, &[(2, None, Some("ES0012402")), (3, Some("uid-d"), None)]),
+    (
+        (1, 17, 3),
+        2,
+        &[
+            (0, Some("uid-c"), Some("ES0012803")),
+            (1, None, Some("ES0012801")),
+            (2, None, Some("ES0012802")),
+        ],
+    ),
+    ((1, 19, 2), 1, &[]),
+    (
+        (1, 34, 1),
+        1,
+        &[(0, None, Some("ES0014502")), (1, Some("uid-a"), Some("ES3560"))],
+    ),
+    ((1, 35, 1), 1, &[(1, None, Some("ES0014602"))]),
+    (
+        (1, 36, 3),
+        1,
+        &[(2, Some("uid-b"), Some("ES2686")), (3, None, Some("ES0014701"))],
+    ),
+    (
+        (1, 38, 1),
+        2,
+        &[(1, Some("uid-a"), Some("ES0014904")), (2, None, Some("ES0014902"))],
+    ),
+];
+
+/// Recorded as an error, which no longer offers a reconnect once the consent has lapsed.
+const LAPSED_CONSENT: Departure = (1, 16, 1);
+
+const UNREADABLE_SESSION: Departure = (1, 27, 0);
+
+/// A connection the wrong login left in Error starts again as Pending, recorded as an Active one renewing.
+const REAUTHORIZED_AFTER_A_WRONG_LOGIN: Departure = (1, 15, 3);
+
+fn departed(at: Departure, step: &Value, before: &Value, onboarded: bool) -> Option<Value> {
+    let mut expected = step.clone();
+    if let Some((status, revoked, _)) = WRONG_LOGINS.iter().find(|(.., steps)| steps.contains(&at)) {
+        expect_wrong_login(&mut expected, before, onboarded, (status, *revoked));
+    } else if let Some((_, unlinked, accounts)) = MATCHED_OTHERWISE.iter().find(|(step, ..)| *step == at) {
+        expect_matched(&mut expected, *unlinked, accounts);
+    } else if at == LAPSED_CONSENT {
+        let id = &answered(step, before)["id"];
+        let mut connection = row_of(&step["effects"], "connections", id)
+            .expect("the connection")
+            .clone();
+        connection["status"] = json!("expired");
+        put_row(&mut expected["effects"], "connections", connection);
+    } else if at == UNREADABLE_SESSION {
+        let connection = answered(step, before);
+        expected["response"] = refusal(step, connection, onboarded, NOT_COMPLETED);
+        let mut connection = row_of(&step["effects"], "connections", &connection["id"])
+            .expect("the connection")
+            .clone();
+        connection["state_token"] = Value::Null;
+        put_row(&mut expected["effects"], "connections", connection);
+    } else if at == REAUTHORIZED_AFTER_A_WRONG_LOGIN {
+        let id = step["uri"].as_str().and_then(|uri| uri.split('/').nth(3));
+        let mut connection = row_of(&step["effects"], "connections", &json!(id))
+            .expect("the connection")
+            .clone();
+        connection["status"] = json!("pending");
+        connection["error_message"] = Value::Null;
+        put_row(&mut expected["effects"], "connections", connection);
+    } else {
+        return None;
+    }
+
+    Some(expected)
+}
+
+fn answered<'a>(step: &Value, before: &'a Value) -> &'a Value {
+    let uri = step["uri"].as_str().unwrap_or_default();
+    let connections = before["connections"].as_array().expect("connections");
+    let named = connections.iter().find(|row| {
+        let state = row["state_token"].as_str().map(|token| format!("state={token}"));
+        state.is_some_and(|state| uri.split(['?', '&']).any(|part| part == state))
+    });
+    let found = || {
+        connections.iter().find(|row| {
+            let after = row_of(&step["effects"], "connections", &row["id"]);
+            row["status"] == "pending" && after.is_some_and(|after| after["status"] != "pending")
+        })
+    };
+
+    named.or_else(found).expect("the connection answered")
+}
+
+fn refusal(step: &Value, connection: &Value, onboarded: bool, message: &str) -> Value {
+    let (bank, country) = (&connection["aspsp"][0], &connection["aspsp"][1]);
+    if step["signed_in"] != true {
+        return json!({ "status": 200, "page": {
+            "component": "open-banking/connection-complete",
+            "props": { "status": "error", "message": message, "bank": if onboarded { &Value::Null } else { bank } },
+        } });
+    }
+    let location = if onboarded {
+        "http://localhost/settings/connections".to_owned()
+    } else {
+        let bank = bank.as_str().unwrap_or_default().replace(' ', "%20");
+        let country = country.as_str().unwrap_or_default();
+        format!("http://localhost/onboarding?step=create-account&connect_error={bank}&connect_country={country}")
+    };
+
+    json!({ "status": 302, "location": location, "flash": { "success": null, "error": message } })
+}
+
+fn expect_wrong_login(expected: &mut Value, before: &Value, onboarded: bool, (status, revoked): (&str, bool)) {
+    let mut connection = answered(expected, before).clone();
+    let id = connection["id"].clone();
+    expected["response"] = refusal(expected, &connection, onboarded, WRONG_LOGIN);
+    if revoked {
+        let session = expected["answers"][0]["json"]["session_id"]
+            .as_str()
+            .expect("a session");
+        let mut revocation = expected["sent"][0].clone();
+        revocation["method"] = json!("DELETE");
+        revocation["url"] = json!(format!("https://api.enablebanking.com/sessions/{session}"));
+        revocation["body"] = Value::Null;
+        expected["sent"].as_array_mut().expect("requests").push(revocation);
+    }
+    expected["jobs"]
+        .as_array_mut()
+        .expect("jobs")
+        .retain(|job| job[0] != id);
+
+    connection["status"] = json!(status);
+    connection["error_message"] = json!(WRONG_LOGIN);
+    connection["state_token"] = Value::Null;
+    connection["deleted"] = json!(false);
+    if connection["broken_at"].is_null() {
+        connection["broken_at"] = json!("2026-12-01 10:00:00");
+    }
+    put_row(&mut expected["effects"], "connections", connection);
+    for account in before["accounts"].as_array().expect("accounts") {
+        if account["banking_connection_id"] == id {
+            put_row(&mut expected["effects"], "accounts", account.clone());
+        }
+    }
+}
+
+fn expect_matched(expected: &mut Value, unlinked: usize, accounts: &[Matched]) {
+    let message = match unlinked {
+        1 => "Reconnected, but 1 account no longer syncs. Review it in Synced accounts.",
+        2 => "Reconnected, but 2 accounts no longer sync. Review them in Synced accounts.",
+        _ => unreachable!("no recorded reconnect leaves out {unlinked}"),
+    };
+    let response = &mut expected["response"];
+    if response["page"].is_null() {
+        response["flash"] = json!({ "success": null, "error": message });
+    } else {
+        response["page"]["props"]["status"] = json!("error");
+        response["page"]["props"]["message"] = json!(message);
+    }
+    for (index, uid, iban) in accounts {
+        let account = &mut expected["effects"]["accounts"][*index];
+        account["external_account_id"] = json!(uid);
+        account["iban"] = json!(iban);
+    }
+}
 
 fn fixture() -> Value {
     serde_json::from_str(FIXTURE).expect("the fixture")
@@ -210,13 +449,18 @@ struct Tally {
 }
 
 async fn replay_group(app: &Application, index: usize) -> laravel::Result<Tally> {
+    replay_scenarios(app, index, |_| true).await
+}
+
+async fn replay_scenarios(app: &Application, index: usize, only: impl Fn(usize) -> bool) -> laravel::Result<Tally> {
     let fixture = fixture();
     let group = &fixture["groups"][index];
     app.travel_to("2026-12-01T10:00:00Z".parse::<Timestamp>()?);
     let queue = queue::fake();
     let mut tally = Tally::default();
 
-    for (number, scenario) in group["scenarios"].as_array().expect("scenarios").iter().enumerate() {
+    let scenarios = group["scenarios"].as_array().expect("scenarios").iter().enumerate();
+    for (number, scenario) in scenarios.filter(|(number, _)| only(*number)) {
         let mut sql = vec![json!("DELETE FROM banks")];
         sql.extend(scenario["sql"].as_array().expect("inserts").iter().cloned());
         replay(&json!(sql)).await?;
@@ -230,6 +474,10 @@ async fn replay_group(app: &Application, index: usize) -> laravel::Result<Tally>
         let other_id = scenario["other"].as_str().expect("the other user").to_owned();
         let known: Vec<String> = serde_json::from_value(scenario["known"].clone())?;
         let mut labels = Labels::default();
+        let user_ids = [user_id.to_string(), other_id.clone()];
+        let mut departed_rows: Option<DepartedRows> = None;
+        let mut before = effects(&user_ids, &known, &mut labels).await?;
+        let mut recorded_before = before.clone();
 
         for (step_number, step) in scenario["steps"].as_array().expect("steps").iter().enumerate() {
             laravel::cache::flush().await?;
@@ -238,6 +486,16 @@ async fn replay_group(app: &Application, index: usize) -> laravel::Result<Tally>
             let label = format!("group {index}, scenario {number}, step {step_number} ({op})");
             let fake = fake_replying(&step["answers"]);
             let pushed_before = queue.pushed::<SyncBankingConnectionJob>().len();
+            let recorded_step = step;
+            let mut expected = step.clone();
+            if let Some(departed_rows) = &mut departed_rows {
+                expected["effects"] = departed_rows.over(&step["effects"], &recorded_before);
+            }
+            if let Some(departure) = departed((index, number, step_number), &expected, &before, user.is_onboarded()) {
+                departed_rows = Some(DepartedRows::between(&departure["effects"], &step["effects"]));
+                expected = departure;
+            }
+            let step = &expected;
 
             let uri = step["uri"].as_str().expect("a uri");
             let mut request = if step["method"] == "POST" {
@@ -267,7 +525,7 @@ async fn replay_group(app: &Application, index: usize) -> laravel::Result<Tally>
                 &step["sent"],
                 &mut tally.mismatches,
             );
-            let effects = effects(&[user_id.to_string(), other_id.clone()], &known, &mut labels).await?;
+            let effects = effects(&user_ids, &known, &mut labels).await?;
             let mut rust = seen(&response);
             if let Some(id) = rust["json"]["connection_id"].as_str().map(ToOwned::to_owned) {
                 rust["json"]["connection_id"] = json!(labels.connection(&id, &known));
@@ -307,6 +565,8 @@ async fn replay_group(app: &Application, index: usize) -> laravel::Result<Tally>
                 &step["effects"],
                 &mut tally.mismatches,
             );
+            recorded_before = recorded_step["effects"].clone();
+            before = step["effects"].clone();
         }
     }
 
@@ -333,6 +593,22 @@ fn assert_matches(tally: &Tally) {
 #[laravel::test(app = without_subscriptions)]
 async fn the_authorization_flow_answers_as_recorded(app: Application) -> laravel::Result<()> {
     assert_matches(&replay_group(&app, 0).await?);
+
+    Ok(())
+}
+
+#[laravel::test(app = without_subscriptions)]
+async fn a_departure_that_answers_500_is_a_mismatch(app: Application) -> laravel::Result<()> {
+    support::fail_queries(|sql| sql.starts_with("select exists") && sql.contains("from `accounts`"));
+
+    let tally = replay_scenarios(&app, 0, |number| number == 0).await?;
+
+    let status = "group 0, scenario 0, step 1 (callback).status: actual 500 recorded 302";
+    assert!(
+        tally.mismatches.iter().any(|mismatch| mismatch == status),
+        "{:?}",
+        tally.mismatches
+    );
 
     Ok(())
 }

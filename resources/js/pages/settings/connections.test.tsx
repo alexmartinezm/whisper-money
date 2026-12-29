@@ -1,4 +1,5 @@
 import type { BankingConnection } from '@/types/banking';
+import { setTranslations } from '@/utils/i18n';
 import { render, screen } from '@testing-library/react';
 import type React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -482,6 +483,46 @@ describe('ConnectionsPage', () => {
         ).toBeInTheDocument();
     });
 
+    it('says why Sync Now is gone on a connection that has synced before', () => {
+        render(
+            <ConnectionsPage
+                connections={[
+                    makeConnection({
+                        can_sync_manually: false,
+                        is_rate_limited: true,
+                        next_sync_attempt_at: '2999-01-01T12:00:00.000000Z',
+                    }),
+                ]}
+            />,
+        );
+
+        expect(screen.getByText(/last synced/i)).toBeInTheDocument();
+        expect(
+            screen.getByText(/your bank limits how often/i),
+        ).toBeInTheDocument();
+        expect(screen.getByText(/next attempt/i)).toBeInTheDocument();
+    });
+
+    it('says it is backing off without a next attempt when the server could not name one', () => {
+        render(
+            <ConnectionsPage
+                connections={[
+                    makeConnection({
+                        can_sync_manually: false,
+                        is_rate_limited: true,
+                        next_sync_attempt_at: null,
+                    }),
+                ]}
+            />,
+        );
+
+        expect(screen.getByText(/last synced/i)).toBeInTheDocument();
+        expect(
+            screen.getByText(/your bank limits how often/i),
+        ).toBeInTheDocument();
+        expect(screen.queryByText(/next attempt/i)).not.toBeInTheDocument();
+    });
+
     it('keeps Retry on an errored connection even while a backoff is set', () => {
         render(
             <ConnectionsPage
@@ -542,6 +583,116 @@ describe('ConnectionsPage', () => {
         expect(
             screen.getByText(/its connection fails more often/i),
         ).toBeInTheDocument();
+    });
+
+    it('offers Reconnect for a reconnect made with the wrong login, in the viewer language', () => {
+        setTranslations({ 'Wrong login.': 'Usuario equivocado.' });
+
+        render(
+            <ConnectionsPage
+                connections={[
+                    makeConnection({
+                        status: 'error',
+                        error_message: 'Wrong login.',
+                        failed_on_wrong_login: true,
+                    }),
+                ]}
+            />,
+        );
+
+        setTranslations({});
+
+        expect(screen.getByText('Usuario equivocado.')).toBeInTheDocument();
+        expect(
+            screen.getAllByRole('button', { name: /reconnect/i }).length,
+        ).toBeGreaterThan(0);
+        expect(
+            screen.queryByRole('menuitem', { name: /retry/i }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('keeps the wrong-login hint on a connection that already needs its owner', () => {
+        setTranslations({ 'Wrong login.': 'Usuario equivocado.' });
+
+        render(
+            <ConnectionsPage
+                connections={[
+                    makeConnection({
+                        ...needsReconnect('sync_failing'),
+                        error_message: 'Wrong login.',
+                        failed_on_wrong_login: true,
+                    }),
+                ]}
+            />,
+        );
+
+        setTranslations({});
+
+        expect(
+            screen.getByText('This connection stopped syncing.'),
+        ).toBeInTheDocument();
+        expect(screen.getByText('Usuario equivocado.')).toBeInTheDocument();
+        expect(screen.getAllByRole('alert')).toHaveLength(1);
+        expect(
+            screen.getByRole('button', { name: /reconnect/i }),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('menuitem', { name: /retry/i }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('shows the wrong-login hint on a connection whose consent lapsed', () => {
+        setTranslations({ 'Wrong login.': 'Usuario equivocado.' });
+
+        render(
+            <ConnectionsPage
+                connections={[
+                    makeConnection({
+                        ...needsReconnect('consent_expired'),
+                        error_message: 'Wrong login.',
+                        failed_on_wrong_login: true,
+                    }),
+                ]}
+            />,
+        );
+
+        setTranslations({});
+
+        expect(
+            screen.getByText('This connection stopped syncing.'),
+        ).toBeInTheDocument();
+        expect(screen.getByText('Usuario equivocado.')).toBeInTheDocument();
+        expect(screen.getAllByRole('alert')).toHaveLength(1);
+        expect(
+            screen.getByRole('button', { name: /reconnect/i }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('menuitem', { name: /reconnect/i }),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('menuitem', { name: /retry|sync now/i }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('offers no reconnect for a wrong login on a plan without banks', () => {
+        mocks.bankAggregatorLocked = true;
+
+        render(
+            <ConnectionsPage
+                connections={[
+                    makeConnection({
+                        status: 'error',
+                        error_message: 'Wrong login.',
+                        failed_on_wrong_login: true,
+                    }),
+                ]}
+            />,
+        );
+
+        expect(screen.queryByText('Wrong login.')).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: /reconnect/i }),
+        ).not.toBeInTheDocument();
     });
 
     it('keeps the beta explanation out of a healthy connection', () => {

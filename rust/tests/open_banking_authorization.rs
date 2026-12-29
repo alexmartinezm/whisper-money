@@ -595,7 +595,10 @@ async fn a_reconnect_points_accounts_at_the_new_uids_by_iban_then_position(app: 
         .acting_as(&user)
         .await
         .assert_redirect_to("http://localhost/settings/connections")
-        .assert_session_has("success", "Bank account reconnected successfully.");
+        .assert_session_has(
+            "error",
+            "Reconnected, but 1 account no longer syncs. Review it in Synced accounts.",
+        );
 
     assert_eq!(external(&by_iban).await?.as_deref(), Some("new-by-iban"));
     // Ordered by creation: the legacy account takes the first uid left, the closed one nothing.

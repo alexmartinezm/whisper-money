@@ -38,6 +38,7 @@ import AppLayout from '@/layouts/app-layout';
 import {
     actionRequiredDescription,
     canSyncManually,
+    isBackingOff,
     isExpiringSoon,
     isFirstSyncRunning,
     isWaitingForBank,
@@ -120,12 +121,16 @@ function ReconnectButton({
  * The one notice for a connection that stopped syncing until the user acts.
  * Every reason reads the same: what the user is asked to do depends only on
  * the provider (renew the consent at the bank, or paste new credentials).
+ * A reconnect just made with the wrong login is the exception: the user has to
+ * know to sign in with the other login.
  */
 function ActionRequiredNotice({
     connection,
+    failedOnWrongLogin,
     children,
 }: {
     connection: BankingConnection;
+    failedOnWrongLogin: boolean;
     children: ReactNode;
 }) {
     return (
@@ -135,6 +140,9 @@ function ActionRequiredNotice({
                 {__('This connection stopped syncing.')}
             </AlertTitle>
             <AlertDescription>
+                {failedOnWrongLogin && (
+                    <p>{__(connection.error_message ?? '')}</p>
+                )}
                 <p>{actionRequiredDescription(connection.required_action)}</p>
                 <div className="mt-1 flex flex-wrap items-center gap-3">
                     {children}
@@ -173,6 +181,30 @@ function RetryingHint({ connection }: { connection: BankingConnection }) {
                 </p>
             )}
         </div>
+    );
+}
+
+/**
+ * The connection kept its old consent, so our retries carry on, but only a
+ * reconnect with the right login renews it.
+ */
+function WrongLoginNotice({
+    connection,
+    children,
+}: {
+    connection: BankingConnection;
+    children: ReactNode;
+}) {
+    return (
+        <Alert variant="warning" className="mt-3">
+            <TriangleAlertIcon />
+            <AlertDescription>
+                <p>{__(connection.error_message ?? '')}</p>
+                <div className="mt-1 flex flex-wrap items-center gap-3">
+                    {children}
+                </div>
+            </AlertDescription>
+        </Alert>
     );
 }
 
@@ -279,6 +311,14 @@ export default function ConnectionsPage({ connections }: Props) {
         );
     }
 
+    function failedOnWrongLogin(connection: BankingConnection): boolean {
+        return (
+            ['error', 'expired'].includes(connection.status) &&
+            connection.failed_on_wrong_login === true &&
+            !isLockedByPlan(connection)
+        );
+    }
+
     /**
      * A pending connection that already has accounts is a re-authorization
      * the user left at the bank. No callback ever comes for it, so the way
@@ -322,9 +362,10 @@ export default function ConnectionsPage({ connections }: Props) {
         // withdrew: only reconnecting does. A sync that kept failing, or a bank
         // that kept rejecting it, may still go through on a retry.
         const onlyReconnectHelps =
-            connection.required_action === 'reconnect' &&
-            connection.action_reason !== 'sync_failing' &&
-            connection.action_reason !== 'bank_rejecting';
+            failedOnWrongLogin(connection) ||
+            (connection.required_action === 'reconnect' &&
+                connection.action_reason !== 'sync_failing' &&
+                connection.action_reason !== 'bank_rejecting');
 
         return (
             (connection.status === 'active' && canSyncManually(connection)) ||
@@ -337,6 +378,7 @@ export default function ConnectionsPage({ connections }: Props) {
             isBankAggregatorProvider(connection.provider) &&
             !isLockedByPlan(connection) &&
             (connection.required_action === 'reconnect' ||
+                failedOnWrongLogin(connection) ||
                 isAbandonedReauthorization(connection) ||
                 isExpiringSoon(connection))
         );
@@ -602,7 +644,9 @@ export default function ConnectionsPage({ connections }: Props) {
                                             </span>
                                         )}
                                     </div>
-                                    {isWaitingForBank(connection) && (
+                                    {(isWaitingForBank(connection) ||
+                                        (isBackingOff(connection) &&
+                                            !isLockedByPlan(connection))) && (
                                         <WarningNotice>
                                             <p>
                                                 {__(
@@ -654,6 +698,9 @@ export default function ConnectionsPage({ connections }: Props) {
                                     {needsUser(connection) && (
                                         <ActionRequiredNotice
                                             connection={connection}
+                                            failedOnWrongLogin={failedOnWrongLogin(
+                                                connection,
+                                            )}
                                         >
                                             {canUpdateCredentials(
                                                 connection,
@@ -690,8 +737,29 @@ export default function ConnectionsPage({ connections }: Props) {
                                             )}
                                         </ActionRequiredNotice>
                                     )}
+                                    {failedOnWrongLogin(connection) &&
+                                        !connection.requires_action && (
+                                            <WrongLoginNotice
+                                                connection={connection}
+                                            >
+                                                <ReconnectButton
+                                                    variant="secondary"
+                                                    className="h-7 text-xs"
+                                                    reconnecting={
+                                                        reconnectingId ===
+                                                        connection.id
+                                                    }
+                                                    onClick={() =>
+                                                        handleReconnect(
+                                                            connection,
+                                                        )
+                                                    }
+                                                />
+                                            </WrongLoginNotice>
+                                        )}
                                     {connection.status === 'error' &&
                                         !connection.requires_action &&
+                                        !failedOnWrongLogin(connection) &&
                                         !isLockedByPlan(connection) && (
                                             <RetryingHint
                                                 connection={connection}

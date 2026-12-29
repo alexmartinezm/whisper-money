@@ -13,7 +13,7 @@ use ring::signature::RsaKeyPair;
 use serde_json::{Value, json};
 
 use super::psu_headers::PsuHeaders;
-use super::{AppAuthenticationFailure, BankingError};
+use super::{AppAuthenticationFailure, BankingError, session_accounts};
 use crate::config::services::EnableBanking;
 use crate::enums::BankingProvider;
 use crate::models::model_date;
@@ -42,6 +42,12 @@ pub struct Authorization {
 pub struct TransactionsPage {
     pub transactions: Value,
     pub continuation_key: Value,
+}
+
+#[derive(Clone, Debug)]
+pub struct ExchangedSession {
+    pub session: Value,
+    pub looked_up: Option<Value>,
 }
 
 /// The Enable Banking client, for the app the configuration names.
@@ -158,10 +164,54 @@ impl EnableBankingProvider {
     /// # Errors
     ///
     /// Any failure, unclassified.
-    pub async fn create_session(&self, code: &str) -> Result<Value, BankingError> {
+    pub async fn create_session(&self, code: &str) -> Result<ExchangedSession, BankingError> {
         let request = self.client()?.post("/sessions").json(json!({ "code": code }));
+        let mut session = decoded(&self.send_quoting(request, Quote::CodeWithout(code)).await?)?;
+        if !(session.is_object() || session.is_array()) {
+            return Err(BankingError::Malformed("the session is not an array".to_owned()));
+        }
 
-        Ok(self.send(request).await?.json()?)
+        let session_id = session["session_id"].as_str().map(ToOwned::to_owned);
+        let Some(session_id) = session_id.filter(|_| session_accounts::listed(&session).is_empty()) else {
+            return Ok(ExchangedSession {
+                session,
+                looked_up: None,
+            });
+        };
+
+        // Some banks' exchange leaves the accounts out.
+        let looked_up = self.read_session(&session_id, Quote::CodeWithout(&session_id)).await?;
+        session["accounts"] = Value::Array(self.accounts_of(&looked_up, &session_id).await?);
+
+        Ok(ExchangedSession {
+            session,
+            looked_up: Some(looked_up),
+        })
+    }
+
+    async fn accounts_of(&self, session: &Value, session_id: &str) -> Result<Vec<Value>, BankingError> {
+        if session.get("accounts").is_none() {
+            return Err(BankingError::Malformed("the session lists no accounts key".to_owned()));
+        }
+
+        let mut accounts: Vec<Value> = Vec::new();
+        for listed in session_accounts::listed(session) {
+            let uid = listed.as_str().or_else(|| listed["uid"].as_str()).unwrap_or_default();
+            if uid.trim().is_empty() || accounts.iter().any(|account| account["uid"] == uid) {
+                continue;
+            }
+            let mut details = self.read_account(uid, Quote::CodeWithout(session_id)).await?;
+            let Some(fields) = details.as_object_mut() else {
+                return Err(BankingError::Malformed(
+                    "an account's details are not an object".to_owned(),
+                ));
+            };
+            // The details may leave out the uid they were asked by.
+            fields.insert("uid".to_owned(), json!(uid));
+            accounts.push(details);
+        }
+
+        Ok(accounts)
     }
 
     /// A page of an account's transactions between two `Y-m-d` dates.
@@ -259,6 +309,10 @@ impl EnableBankingProvider {
     ///
     /// Any failure, unclassified.
     pub async fn session(&self, session_id: &str) -> Result<Value, BankingError> {
+        self.read_session(session_id, Quote::BodyWithout(session_id)).await
+    }
+
+    async fn read_session(&self, session_id: &str, quote: Quote<'_>) -> Result<Value, BankingError> {
         let request = self
             .client()?
             .get("/sessions/{session}")
@@ -266,7 +320,7 @@ impl EnableBankingProvider {
             // The id is a credential, and a failed request's error, which callers log, names the URL.
             .redact_url();
 
-        Ok(self.send(request).await?.json()?)
+        decoded(&self.send_quoting(request, quote).await?)
     }
 
     /// One account's details, with its IBAN.
@@ -275,12 +329,16 @@ impl EnableBankingProvider {
     ///
     /// Any failure, unclassified.
     pub async fn account(&self, account_id: &str) -> Result<Value, BankingError> {
+        self.read_account(account_id, Quote::Body).await
+    }
+
+    async fn read_account(&self, account_id: &str, quote: Quote<'_>) -> Result<Value, BankingError> {
         let request = self
             .account_client()?
             .get("/accounts/{account}/details")
             .url_parameters([("account", account_id)]);
 
-        Ok(self.send(request).await?.json()?)
+        decoded(&self.send_quoting(request, quote).await?)
     }
 
     /// Revokes a session and the consent behind it.
@@ -294,7 +352,7 @@ impl EnableBankingProvider {
             .delete("/sessions/{session}")
             .url_parameters([("session", session_id)])
             .redact_url();
-        self.send(request).await?;
+        self.send_quoting(request, Quote::CodeWithout(session_id)).await?;
 
         Ok(())
     }
@@ -318,6 +376,10 @@ impl EnableBankingProvider {
     /// error otherwise. A refusal of our own credentials is told apart here, where every call goes
     /// through, so no endpoint can pass it off as the user's.
     async fn send(&self, request: PendingRequest) -> Result<Response, BankingError> {
+        self.send_quoting(request, Quote::Body).await
+    }
+
+    async fn send_quoting(&self, request: PendingRequest, quote: Quote<'_>) -> Result<Response, BankingError> {
         let response = request.await?;
         if response.successful() {
             return Ok(response);
@@ -326,7 +388,8 @@ impl EnableBankingProvider {
         let path = url::Url::parse(response.url())
             .map(|url| redact_path(url.path()))
             .unwrap_or_default();
-        let body = strings::limit(&response.text(), 500, "...");
+        let quoted = quote.of(&response);
+        let body = strings::limit(quoted.as_deref().unwrap_or(&response.text()), 500, "...");
         if is_expected_provider_outcome(&response) {
             tracing::warn!(
                 status = response.status().as_u16(),
@@ -348,8 +411,15 @@ impl EnableBankingProvider {
                 status_code: response.status().as_u16(),
                 operation: operation_of(&path),
                 path,
-                response: Some(Box::new(response)),
+                response: quoted.is_none().then(|| Box::new(response)),
             }));
+        }
+
+        if let Some(body) = quoted {
+            return Err(BankingError::Raised {
+                status: response.status().as_u16(),
+                body,
+            });
         }
 
         Err(client::Error::Status(Box::new(response)).into())
@@ -370,6 +440,35 @@ impl EnableBankingProvider {
 
         rs256::jwt(&key, &header.to_string(), &claims.to_string())
             .ok_or_else(|| key_error("the private key could not sign the token"))
+    }
+}
+
+/// How much of a failed answer its log line and its error may show. The session id and the code
+/// exchanged for it are credentials, which an answer can quote.
+#[derive(Clone, Copy)]
+enum Quote<'a> {
+    Body,
+    BodyWithout(&'a str),
+    /// Only the provider's own code for the failure. After an exchange fails there is no telling which
+    /// part of the answer is a session id.
+    CodeWithout(&'a str),
+}
+
+impl Quote<'_> {
+    fn of(self, response: &Response) -> Option<String> {
+        match self {
+            Self::Body => None,
+            Self::BodyWithout(secret) => {
+                let text = response.text();
+                text.contains(secret).then(|| text.replace(secret, "{id}"))
+            }
+            Self::CodeWithout(secret) => {
+                let code = error_body(response)["error"]
+                    .as_str()
+                    .and_then(session_accounts::provider_code);
+                Some(code.filter(|code| !code.contains(secret)).unwrap_or_default())
+            }
+        }
     }
 }
 
@@ -529,6 +628,13 @@ fn is_refused_wide_window(response: &Response, date_from: &str, date_to: &str) -
 
     // `Y-m-d`, where string order is date order.
     is_aspsp_error(response) && date_from < widest.to_string().as_str()
+}
+
+/// The client's own error quotes the start of the body, which may be the session id, a credential.
+fn decoded(response: &Response) -> Result<Value, BankingError> {
+    response
+        .json()
+        .map_err(|_| BankingError::Malformed("the answer is not JSON".to_owned()))
 }
 
 fn error_body(response: &Response) -> Value {
