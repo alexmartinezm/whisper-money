@@ -74,6 +74,11 @@ async fn listed_connection(connection: &BankingConnection, next_scheduled_sync: 
         fields.insert("accounts_count".into(), accounts_count.into());
         fields.insert("has_pending_accounts".into(), connection.has_pending_accounts().into());
         fields.insert("can_sync_manually".into(), (!connection.is_rate_limited()).into());
+        fields.insert("is_rate_limited".into(), connection.is_rate_limited().into());
+        fields.insert(
+            "failed_on_wrong_login".into(),
+            connection.failed_on_wrong_login().into(),
+        );
         fields.insert("is_beta".into(), connection.is_beta().into());
         let reason = connection.required_action_reason();
         fields.insert("requires_action".into(), reason.is_some().into());

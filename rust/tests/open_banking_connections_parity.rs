@@ -8,7 +8,8 @@ use crate::support;
 use std::collections::HashMap;
 
 use crate::support::provider_replay::{
-    compared, fake_replying, missing_model_message, page_of, rows, unmatched_route_message,
+    DepartedRows, Departure, compared, fake_replying, missing_model_message, page_of, put_row, row_of, rows,
+    unmatched_route_message,
 };
 use crate::support::replay;
 use app::jobs::banking::SyncBankingConnectionJob;
@@ -32,6 +33,50 @@ const OWN_PROPS: [&str; 8] = [
     "availableAccounts",
     "discoveredAccounts",
 ];
+
+const TEST_BANK_LOGO: &str = "https://enablebanking.com/brands/ES/Test%20Bank/";
+
+type BankName = &'static str;
+type BankLogo = Option<&'static str>;
+
+/// Recorded offering accounts a sibling already syncs.
+const SYNCED_ELSEWHERE: &[(Departure, BankName, BankLogo)] = &[
+    ((0, 66, 3), "Caixa Geral", None),
+    ((0, 109, 0), "Test Bank", Some(TEST_BANK_LOGO)),
+    ((1, 2, 1), "Test Bank", Some(TEST_BANK_LOGO)),
+];
+
+fn synced_elsewhere(step: &Value, effects: &Value, bank: &Value, onboarded: bool) -> (Value, Value) {
+    let location = if onboarded {
+        "http://localhost/settings/connections"
+    } else {
+        "http://localhost/onboarding?step=create-account"
+    };
+    let response = json!({ "status": 302, "location": location, "flash": {
+        "success": null,
+        "error": "These accounts already sync through your existing connection to this bank.",
+    } });
+
+    let id = step["uri"].as_str().and_then(|uri| uri.split('/').nth(3));
+    let mut effects = effects.clone();
+    let mut connection = row_of(&effects, "connections", &json!(id))
+        .expect("the connection")
+        .clone();
+    connection["status"] = json!("active");
+    connection["broken_at"] = Value::Null;
+    connection["pending_accounts_data"] = Value::Null;
+    put_row(&mut effects, "connections", connection);
+    // Mapping a connection leaves its bank a public one, even when no account is created.
+    put_row(&mut effects, "banks", bank.clone());
+
+    (response, effects)
+}
+
+/// The page lists the departed connection as awaiting its mapping, and its sync is refused for it.
+const ANSWERED_FROM_THE_DEPARTED: &[Departure] = &[(0, 109, 2), (0, 109, 3)];
+
+/// Added by this fork, so the fixture lacks them.
+const ADDED_FIELDS: [&str; 2] = ["is_rate_limited", "failed_on_wrong_login"];
 
 fn without_subscriptions() -> Application {
     support::with_enable_banking(app::testing::configure())
@@ -69,6 +114,10 @@ fn seen(response: &laravel::testing::TestResponse) -> Value {
             for connection in connections {
                 if is_the_next_scheduled_run(&connection["next_sync_attempt_at"]) {
                     connection["next_sync_attempt_at"] = json!("the next scheduled run");
+                }
+                let fields = connection.as_object_mut().expect("a connection");
+                for field in ADDED_FIELDS {
+                    assert!(fields.remove(field).is_some_and(|flag| flag.is_boolean()), "{field}");
                 }
             }
         }
@@ -218,13 +267,18 @@ struct Tally {
 }
 
 async fn replay_group(app: &Application, index: usize) -> laravel::Result<Tally> {
+    replay_scenarios(app, index, |_| true).await
+}
+
+async fn replay_scenarios(app: &Application, index: usize, only: impl Fn(usize) -> bool) -> laravel::Result<Tally> {
     let fixture: Value = serde_json::from_str(FIXTURE)?;
     let group = &fixture["groups"][index];
     app.travel_to("2026-12-01T10:20:00Z".parse::<Timestamp>()?);
     let queue = queue::fake();
     let mut tally = Tally::default();
 
-    for (number, scenario) in group["scenarios"].as_array().expect("scenarios").iter().enumerate() {
+    let scenarios = group["scenarios"].as_array().expect("scenarios").iter().enumerate();
+    for (number, scenario) in scenarios.filter(|(number, _)| only(*number)) {
         let mut sql = vec![json!("DELETE FROM banks")];
         sql.extend(scenario["sql"].as_array().expect("inserts").iter().cloned());
         replay(&json!(sql)).await?;
@@ -237,7 +291,8 @@ async fn replay_group(app: &Application, index: usize) -> laravel::Result<Tally>
             .expect("the user");
         let users = format!("'{user_id}', '{}'", scenario["other"].as_str().expect("the other user"));
         let known: Vec<String> = serde_json::from_value(scenario["known"].clone())?;
-        let mut expected_effects = Value::Null;
+        let mut recorded_effects = Value::Null;
+        let mut departed_rows: Option<DepartedRows> = None;
 
         for (step_number, step) in scenario["steps"].as_array().expect("steps").iter().enumerate() {
             laravel::cache::flush().await?;
@@ -246,6 +301,25 @@ async fn replay_group(app: &Application, index: usize) -> laravel::Result<Tally>
             let label = format!("group {index}, scenario {number}, step {step_number} ({op})");
             let fake = fake_replying(&step["answers"]);
             let pushed_before = queue.pushed::<SyncBankingConnectionJob>().len();
+            let previous_effects = recorded_effects.clone();
+            // The fixture leaves out effects a step didn't change.
+            if !step["effects"].is_null() {
+                recorded_effects = step["effects"].clone();
+            }
+            let mut recorded = step["response"].clone();
+            let mut expected_effects = recorded_effects.clone();
+            let at = (index, number, step_number);
+            if let Some(departed_rows) = &mut departed_rows {
+                expected_effects = departed_rows.over(&recorded_effects, &previous_effects);
+            }
+            if ANSWERED_FROM_THE_DEPARTED.contains(&at) {
+                continue;
+            }
+            if let Some((_, name, logo)) = SYNCED_ELSEWHERE.iter().find(|(step, ..)| *step == at) {
+                let bank = json!({ "name": name, "logo": logo });
+                (recorded, expected_effects) = synced_elsewhere(step, &recorded_effects, &bank, user.is_onboarded());
+                departed_rows = Some(DepartedRows::between(&expected_effects, &recorded_effects));
+            }
 
             let uri = step["uri"].as_str().expect("a uri");
             let mut request = match step["method"].as_str() {
@@ -261,7 +335,7 @@ async fn replay_group(app: &Application, index: usize) -> laravel::Result<Tally>
             }
             let response = request.await;
 
-            let recorded = &step["response"];
+            let recorded = &recorded;
             *tally
                 .statuses
                 .entry(recorded["status"].as_u64().unwrap_or_default())
@@ -297,10 +371,6 @@ async fn replay_group(app: &Application, index: usize) -> laravel::Result<Tally>
                 &step["jobs"],
                 &mut tally.mismatches,
             );
-            // The fixture leaves out effects a step didn't change.
-            if !step["effects"].is_null() {
-                expected_effects = step["effects"].clone();
-            }
             compared(
                 &format!("{label} effects"),
                 &effects(&users, &labels).await?,
@@ -328,6 +398,22 @@ fn assert_matches(tally: &Tally) {
          ({} missing models named only by PHP)",
         tally.users, tally.steps, tally.statuses, tally.provider_requests, tally.jobs, tally.missing_models
     );
+}
+
+#[laravel::test(app = without_subscriptions)]
+async fn a_departure_that_answers_500_is_a_mismatch(app: Application) -> laravel::Result<()> {
+    support::fail_queries(|sql| sql.contains("for update"));
+
+    let tally = replay_scenarios(&app, 0, |number| number == 109).await?;
+
+    let status = "group 0, scenario 109, step 0 (map-show).status: actual 500 recorded 302";
+    assert!(
+        tally.mismatches.iter().any(|mismatch| mismatch == status),
+        "{:?}",
+        tally.mismatches
+    );
+
+    Ok(())
 }
 
 #[laravel::test(app = without_subscriptions)]

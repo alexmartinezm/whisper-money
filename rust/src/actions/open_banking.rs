@@ -22,7 +22,7 @@ use crate::models::{
 use crate::queue::EMAILS;
 use crate::services::account_user_currency;
 use crate::services::banking::enable_banking::EnableBankingProvider;
-use crate::services::banking::{account_name, bank_logo};
+use crate::services::banking::{account_name, bank_logo, session_accounts};
 use crate::support::loose_casts;
 
 /// What a failed sync writes on its connection.
@@ -138,7 +138,7 @@ pub async fn repoint_sibling_connections(
         .with(BankingConnection::accounts)
         .get()
         .await?;
-    let provider_session: ProviderSession = serde_json::from_value(session.clone())?;
+    let provider_session = ProviderSession::from_answer(session)?;
 
     let mut claimed = Vec::new();
     for mut sibling in siblings {
@@ -172,7 +172,11 @@ pub async fn repoint_sibling_connections(
         })
         .await?;
 
-        SyncBankingConnectionJob::queue_for(&sibling, BankingSyncTrigger::Reconnect).await?;
+        // Queuing takes the job's unique lock, which a caller's rollback would leave taken.
+        db::after_commit(async move || {
+            SyncBankingConnectionJob::queue_for(&sibling, BankingSyncTrigger::Reconnect).await
+        })
+        .await?;
     }
 
     Ok(claimed)
@@ -184,7 +188,7 @@ fn uids_by_unique_iban(accounts: &[Value]) -> HashMap<String, String> {
     let mut groups: HashMap<String, Vec<String>> = HashMap::new();
     for account in accounts {
         let (Some(uid), Some(iban)) = (
-            filled_text(&account["uid"]),
+            session_accounts::usable_uid(account),
             filled_text(&account["account_id"]["iban"]),
         ) else {
             continue;
@@ -219,7 +223,7 @@ pub async fn create_accounts_from_pending(user: &User, connection: &mut BankingC
             let bank = public_bank_with_logo(connection).await?;
             let fallback = format!("{} Account", connection.aspsp_name);
 
-            for data in connection.mappable_pending_accounts() {
+            for data in connection.offerable_pending_accounts().await? {
                 let synced = SyncedAccount {
                     uid: loose_casts::string(&data["uid"]),
                     name: account_name::format(data, &fallback),
@@ -410,7 +414,7 @@ pub async fn disconnect_banking_connection(
 }
 
 /// Revokes the session at Enable Banking, only logging a failure.
-async fn revoke_session_quietly(connection: &BankingConnection, session_id: &str) {
+pub async fn revoke_session_quietly(connection: &BankingConnection, session_id: &str) {
     let revoked = match EnableBankingProvider::configured().await {
         Ok(provider) => provider
             .revoke_session(session_id)

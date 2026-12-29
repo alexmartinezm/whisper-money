@@ -28,6 +28,8 @@ export interface BankingConnection {
     has_pending_accounts?: boolean;
     next_sync_attempt_at?: string | null;
     can_sync_manually?: boolean;
+    is_rate_limited?: boolean;
+    failed_on_wrong_login?: boolean;
     /**
      * Whether the connection stopped syncing until the user acts. The single
      * source of truth for every "needs you" signal on the connections page;

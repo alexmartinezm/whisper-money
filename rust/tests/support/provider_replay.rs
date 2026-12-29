@@ -98,6 +98,64 @@ pub fn compared(label: &str, rust: &Value, recorded: &Value, mismatches: &mut Ve
     }
 }
 
+type Group = usize;
+type Scenario = usize;
+type Step = usize;
+pub type Departure = (Group, Scenario, Step);
+
+const TABLES: [(&str, &str); 3] = [("connections", "id"), ("accounts", "id"), ("banks", "name")];
+
+pub struct DepartedRows(Vec<(&'static str, Value)>);
+
+impl DepartedRows {
+    pub fn between(expected: &Value, recorded: &Value) -> Self {
+        let departed = TABLES.iter().flat_map(|(table, key)| {
+            let rows = expected[table].as_array().expect("rows").iter();
+            rows.filter(move |row| row_of(recorded, table, &row[key]) != Some(row))
+                .map(|row| (*table, row.clone()))
+        });
+
+        Self(departed.collect())
+    }
+
+    pub fn over(&mut self, recorded: &Value, previous: &Value) -> Value {
+        let mut expected = recorded.clone();
+        for (table, departed) in &mut self.0 {
+            let id = departed[key_of(table)].clone();
+            let (Some(now), Some(then)) = (row_of(recorded, table, &id), row_of(previous, table, &id)) else {
+                put_row(&mut expected, table, departed.clone());
+                continue;
+            };
+            for (field, value) in now.as_object().expect("a row") {
+                if then[field] != *value {
+                    departed[field] = value.clone();
+                }
+            }
+            put_row(&mut expected, table, departed.clone());
+        }
+
+        expected
+    }
+}
+
+fn key_of(table: &str) -> &'static str {
+    let (_, key) = TABLES.iter().find(|(name, _)| *name == table).expect("a table");
+
+    key
+}
+
+pub fn row_of<'a>(effects: &'a Value, table: &str, id: &Value) -> Option<&'a Value> {
+    effects[table].as_array()?.iter().find(|row| row[key_of(table)] == *id)
+}
+
+pub fn put_row(effects: &mut Value, table: &str, row: Value) {
+    let key = key_of(table);
+    let rows = effects[table].as_array_mut().expect("rows");
+    rows.retain(|existing| existing[key] != row[key]);
+    rows.push(row);
+    rows.sort_by(|first, second| first[key].as_str().cmp(&second[key].as_str()));
+}
+
 /// A form body as the fixture records it: without the nonce, which is each run's own.
 pub fn without_nonce(body: &[u8]) -> String {
     let body = String::from_utf8_lossy(body);

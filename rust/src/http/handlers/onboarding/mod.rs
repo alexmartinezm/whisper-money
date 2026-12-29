@@ -163,10 +163,10 @@ async fn pending_mapping(user: &User) -> laravel::Result<Option<Value>> {
         .get()
         .await?;
 
-    Ok(connections.iter().find_map(|connection| {
-        let accounts = connection.mappable_pending_accounts();
-        (!accounts.is_empty()).then(|| {
-            json!({
+    for connection in &connections {
+        let accounts = connection.offerable_pending_accounts().await?;
+        if !accounts.is_empty() {
+            return Ok(Some(json!({
                 "connection_id": connection.id,
                 "bank_name": connection.aspsp_name,
                 "bank_logo": connection.aspsp_logo,
@@ -176,7 +176,9 @@ async fn pending_mapping(user: &User) -> laravel::Result<Option<Value>> {
                     "iban": account.pointer("/account_id/iban").cloned().unwrap_or(Value::Null),
                     "currency": account.get("currency").cloned().unwrap_or(Value::Null),
                 })).collect::<Vec<_>>(),
-            })
-        })
-    }))
+            })));
+        }
+    }
+
+    Ok(None)
 }

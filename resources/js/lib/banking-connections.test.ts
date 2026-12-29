@@ -4,6 +4,7 @@ import {
     activeConnectionForBank,
     alreadyConnectedBankNames,
     hasLiveConnectionForProvider,
+    isBackingOff,
     isExpiringSoon,
 } from './banking-connections';
 
@@ -128,6 +129,47 @@ describe('isExpiringSoon', () => {
         expect(
             isExpiringSoon(
                 connection({ status: 'error', valid_until: inDays(2) }),
+            ),
+        ).toBe(false);
+    });
+});
+
+describe('isBackingOff', () => {
+    it('is true for an active connection the bank told us to leave alone', () => {
+        expect(
+            isBackingOff(
+                connection({
+                    last_synced_at: '2026-01-01T00:00:00Z',
+                    is_rate_limited: true,
+                    can_sync_manually: false,
+                }),
+            ),
+        ).toBe(true);
+    });
+
+    it('stays true while Sync Now still works for a sync the user is present for', () => {
+        expect(
+            isBackingOff(
+                connection({
+                    last_synced_at: '2026-01-01T00:00:00Z',
+                    is_rate_limited: true,
+                    can_sync_manually: true,
+                }),
+            ),
+        ).toBe(true);
+    });
+
+    it('is false once the window has closed or where the flag is not sent', () => {
+        expect(isBackingOff(connection({ is_rate_limited: false }))).toBe(
+            false,
+        );
+        expect(isBackingOff(connection())).toBe(false);
+    });
+
+    it('is false for an errored connection, which keeps its Retry', () => {
+        expect(
+            isBackingOff(
+                connection({ status: 'error', is_rate_limited: true }),
             ),
         ).toBe(false);
     });

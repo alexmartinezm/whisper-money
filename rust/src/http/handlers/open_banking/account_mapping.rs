@@ -8,6 +8,7 @@ use laravel::str::Uuid;
 use serde_json::{Map, Value};
 
 use super::{authorized_request, existing_account, owned, unconnected_accounts, users_account};
+use crate::actions::bank_sessions::close_when_synced_elsewhere;
 use crate::actions::open_banking::{
     SyncedAccount, create_accounts_from_pending, create_synced_account, link_account, public_bank_with_logo,
 };
@@ -18,6 +19,8 @@ use crate::models::{BankingConnection, User};
 use crate::rules::{RawInput, array_entries, trimmed_object};
 use crate::services::banking::account_name;
 use crate::support::loose_casts;
+
+pub(super) const SYNCED_ELSEWHERE: &str = "These accounts already sync through your existing connection to this bank.";
 
 /// The mapping screen for a connection awaiting one. With nothing to map it goes back where the
 /// user came from, and with nothing mappable it closes the connection rather than leave it waiting
@@ -33,11 +36,22 @@ pub async fn show(Authenticated(user): Authenticated<User>, request: Request) ->
     if connection.has_malformed_pending_accounts() {
         return Err(laravel::Error::msg("a pending account is not an array"));
     }
-    let bank_accounts: Vec<Value> = connection.mappable_pending_accounts().into_iter().cloned().collect();
+    if close_when_synced_elsewhere(&mut connection).await? {
+        return Ok(synced_elsewhere(&user).into_response());
+    }
+    let bank_accounts: Vec<Value> = connection
+        .offerable_pending_accounts()
+        .await?
+        .into_iter()
+        .cloned()
+        .collect();
     if bank_accounts.is_empty() {
+        let refusal = translate(if connection.mappable_pending_accounts().is_empty() {
+            "Your bank did not provide an identifier for any of its accounts, so they cannot be synced."
+        } else {
+            SYNCED_ELSEWHERE
+        });
         create_accounts_from_pending(&user, &mut connection).await?;
-        let refusal =
-            translate("Your bank did not provide an identifier for any of its accounts, so they cannot be synced.");
 
         return Ok(back_to_accounts(&user).with("error", refusal).into_response());
     }
@@ -81,6 +95,10 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
     authorized_request(&user, &connection)?;
     let mappings = validated_mappings(&user, &trimmed_object(request.parse()?)).await?;
 
+    if close_when_synced_elsewhere(&mut connection).await? {
+        return Ok(synced_elsewhere(&user));
+    }
+
     let mapped = connection
         .map_once(async |connection| {
             apply(mappings, &user, connection).await?;
@@ -107,7 +125,7 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
 /// Creates or links an account for each of the connection's pending ones, as the user chose.
 async fn apply(mappings: Vec<Mapping>, user: &User, connection: &BankingConnection) -> laravel::Result<()> {
     let bank = public_bank_with_logo(connection).await?;
-    let pending = pending_by_uid(connection);
+    let pending = pending_by_uid(connection).await?;
     let fallback_name = format!("{} Account", connection.aspsp_name);
 
     for mapping in mappings {
@@ -147,11 +165,17 @@ async fn apply(mappings: Vec<Mapping>, user: &User, connection: &BankingConnecti
 }
 
 /// The pending accounts by their `uid`, a later one winning.
-fn pending_by_uid(connection: &BankingConnection) -> Vec<(String, &Value)> {
-    connection
-        .pending_accounts()
+async fn pending_by_uid(connection: &BankingConnection) -> laravel::Result<Vec<(String, &Value)>> {
+    Ok(connection
+        .offerable_pending_accounts()
+        .await?
+        .into_iter()
         .map(|account| (loose_casts::string(&account["uid"]).unwrap_or_default(), account))
-        .collect()
+        .collect())
+}
+
+fn synced_elsewhere(user: &User) -> Redirect {
+    back_to_accounts(user).with("error", translate(SYNCED_ELSEWHERE))
 }
 
 /// Where a user goes once a connection is dealt with: the accounts hub mid-onboarding, the

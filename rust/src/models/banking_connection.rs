@@ -1,5 +1,6 @@
 //! The `banking_connections` table.
 
+use std::collections::HashSet;
 use std::fmt;
 
 use laravel::crypt::Encrypted;
@@ -18,6 +19,8 @@ use crate::enums::{
 };
 use crate::models::concerns::{self, BelongsToSpace, SoftDeletes};
 use crate::models::{Account, BankingSyncLog, Space, User, model_date};
+use crate::services::banking::session_accounts;
+use crate::support::loose_casts;
 
 /// How many days before `valid_until` the consent counts as expiring soon: the window in which
 /// the user is warned and offered an early renewal.
@@ -30,6 +33,10 @@ pub const MAX_SCHEDULED_RETRIES: u8 = 3;
 /// How long a broken connection the user started reconnecting may stay Pending before it counts as
 /// broken again. Nothing else writes a Pending connection, so `updated_at` is when it started.
 pub const ABANDONED_RECONNECT_GRACE_MINUTES: i64 = 5;
+
+/// Stored in English and translated where it is shown: the connections page recognises it whatever
+/// language the user reconnected in.
+pub const WRONG_LOGIN_ERROR: &str = "This bank login does not cover the accounts on this connection, so the connection was left as it was. Try again with the login you used for them.";
 
 /// A row of `banking_connections`: a user's link to a bank or broker through a provider.
 ///
@@ -151,6 +158,13 @@ pub struct ProviderSession {
     pub session_id: String,
     #[serde(default)]
     pub access: ProviderSessionAccess,
+}
+
+impl ProviderSession {
+    /// The error doesn't say what is wrong: that could quote the session id, a credential.
+    pub fn from_answer(answer: &Value) -> laravel::Result<Self> {
+        Self::deserialize(answer).map_err(|_| laravel::Error::msg("the provider's session can't be read"))
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -465,6 +479,7 @@ impl BankingConnection {
     /// Fails when the row can't be read, or as `map` does.
     pub async fn map_once(&mut self, map: impl AsyncFnOnce(&mut Self) -> laravel::Result<()>) -> laravel::Result<bool> {
         db::transaction(async |_| {
+            self.lock_with_siblings().await?;
             self.refresh_locked().await?;
             if self.status != BankingConnectionStatus::AwaitingMapping {
                 return Ok(false);
@@ -482,7 +497,7 @@ impl BankingConnection {
     ///
     /// An Active connection is here only because the user backed out of an early renewal: its consent
     /// is untouched, so it keeps syncing. A failed reconnect fixed nothing: the connection goes back to
-    /// needing its owner for the reason it did, or to Error when it had none. A brand new connection
+    /// needing its owner for the reason it did, or to Expired or Error when it had none. A brand new connection
     /// has nothing worth keeping.
     ///
     /// # Errors
@@ -497,9 +512,7 @@ impl BankingConnection {
             }
             if self.accounts().exists().await? {
                 update!(self {
-                    status: self
-                        .action_required_reason
-                        .map_or(BankingConnectionStatus::Error, BankingConnectionActionReason::status),
+                    status: self.status_after_failed_reconnect(),
                     error_message: Some(message),
                 })
                 .await?;
@@ -577,6 +590,40 @@ impl BankingConnection {
         }
     }
 
+    /// The scheduled syncs still retry an Error on the old session, but no retry brings back a consent
+    /// that has lapsed.
+    #[must_use]
+    pub fn status_after_failed_reconnect(&self) -> BankingConnectionStatus {
+        match self.action_required_reason {
+            Some(reason) => reason.status(),
+            None if self.valid_until.is_some_and(|until| until < laravel::now().timestamp()) => {
+                BankingConnectionStatus::Expired
+            }
+            None => BankingConnectionStatus::Error,
+        }
+    }
+
+    #[must_use]
+    pub fn failed_on_wrong_login(&self) -> bool {
+        self.error_message.as_deref() == Some(WRONG_LOGIN_ERROR)
+    }
+
+    /// A bank's session, and each of its accounts, can go to any of the user's connections: two requests
+    /// locking them one by one, each from its own, would deadlock. Nothing may be read in the transaction
+    /// before this, or it would keep seeing the rows as they were then.
+    pub async fn lock_with_siblings(&self) -> laravel::Result<()> {
+        if self.provider == BankingProvider::EnableBanking {
+            Self::query()
+                .filter(Self::user_id.eq(self.user_id) & Self::provider.eq(BankingProvider::EnableBanking))
+                .order_by(Self::id)
+                .lock_for_update()
+                .pluck(Self::id)
+                .await?;
+        }
+
+        Ok(())
+    }
+
     async fn locked(&self) -> laravel::Result<Option<Self>> {
         Self::query()
             .filter(Self::id.eq(self.id))
@@ -607,8 +654,36 @@ impl BankingConnection {
     #[must_use]
     pub fn mappable_pending_accounts(&self) -> Vec<&Value> {
         self.pending_accounts()
-            .filter(|account| is_truthy(&account["uid"]))
+            .filter(|account| session_accounts::usable_uid(account).is_some())
             .collect()
+    }
+
+    /// A bank with one session per user lists a sibling's accounts here too, and syncing one twice would
+    /// import its history a second time.
+    pub async fn offerable_pending_accounts(&self) -> laravel::Result<Vec<&Value>> {
+        let mappable = self.mappable_pending_accounts();
+        if self.provider != BankingProvider::EnableBanking || mappable.is_empty() {
+            return Ok(mappable);
+        }
+
+        let siblings = db::table("banking_connections").select(["id"]).filter(
+            col("user_id").eq(self.user_id)
+                & col("provider").eq(BankingProvider::EnableBanking)
+                & col("id").ne(self.id)
+                & col("deleted_at").is_null(),
+        );
+        let synced: HashSet<String> = Account::query()
+            .filter(Account::banking_connection_id.is_in(siblings) & Account::not_deleted())
+            .pluck(Account::external_account_id)
+            .await?
+            .into_iter()
+            .flatten()
+            .collect();
+
+        Ok(mappable
+            .into_iter()
+            .filter(|account| loose_casts::string(&account["uid"]).is_none_or(|uid| !synced.contains(&uid)))
+            .collect())
     }
 
     /// Names of the pending accounts left out of the mapping screen, so the user is told why an
@@ -618,7 +693,7 @@ impl BankingConnection {
         let fallback = crate::locale::translate("Bank Account");
 
         self.pending_accounts()
-            .filter(|account| !is_truthy(&account["uid"]))
+            .filter(|account| session_accounts::usable_uid(account).is_none())
             .map(|account| crate::services::banking::account_name::format(account, &fallback))
             .collect()
     }
@@ -720,18 +795,6 @@ impl BankingConnection {
 /// A reconnect started before this and still Pending was left at the bank.
 fn reconnect_abandoned_before() -> Timestamp {
     laravel::now().timestamp() - ABANDONED_RECONNECT_GRACE_MINUTES.minutes()
-}
-
-/// Whether a decoded JSON value counts as filled in: `0`, `"0"` and empty values don't.
-fn is_truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(flag) => *flag,
-        Value::Number(number) => number.as_f64() != Some(0.0),
-        Value::String(text) => !text.is_empty() && text != "0",
-        Value::Array(items) => !items.is_empty(),
-        Value::Object(entries) => !entries.is_empty(),
-    }
 }
 
 /// An active Enable Banking connection.

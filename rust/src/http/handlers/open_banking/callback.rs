@@ -10,21 +10,32 @@
 
 use laravel::auth::Auth;
 use laravel::inertia::{self, props};
-use laravel::model::update;
 use laravel::prelude::*;
 use serde_json::{Map, Value};
 use url::form_urlencoded;
 
+use super::account_mapping::SYNCED_ELSEWHERE;
+use crate::actions::bank_sessions::{
+    Reconnect, burn_state_token, close_when_synced_elsewhere, close_without_accounts, park_accounts, reconnect,
+    restore, revoke_unclaimed_session, without_text,
+};
 use crate::actions::open_banking::{create_accounts_from_pending, repoint_sibling_connections};
 use crate::enums::{BankingConnectionStatus, BankingSyncTrigger};
+use crate::http::middleware::current_language;
 use crate::jobs::banking::SyncBankingConnectionJob;
-use crate::locale::translate;
+use crate::locale::{Translations, translate};
 use crate::models::concerns::SoftDeletes;
-use crate::models::{Account, BankingConnection, ProviderSession, User};
+use crate::models::{Account, BankingConnection, User, WRONG_LOGIN_ERROR};
 use crate::rules::trimmed_input;
-use crate::services::banking::enable_banking::EnableBankingProvider;
+use crate::services::banking::enable_banking::{EnableBankingProvider, ExchangedSession};
+use crate::services::banking::session_accounts::{self, SessionShape};
 use crate::support::loose_casts;
 use crate::support::strings::rawurlencode;
+
+const RECONNECTED: &str = "Bank account reconnected successfully.";
+const NOT_COMPLETED: &str = "We could not complete the connection with your bank. Please try again later.";
+const NO_ACCOUNTS_SHARED: &str = ":bank did not share any accounts through open banking. Not every account type is available this way — contact us if yours should be.";
+const ACCOUNTS_UNLINKED: &str = "{1}Reconnected, but :count account no longer syncs. Review it in Synced accounts.|[2,*]Reconnected, but :count accounts no longer sync. Review them in Synced accounts.";
 
 /// Where a finished callback sends the user, and what it tells them.
 struct Finish {
@@ -93,7 +104,7 @@ pub async fn show(auth: Auth<User>, request: Request) -> laravel::Result<Respons
             .respond(signed_in);
     };
 
-    let Some(session) = create_session(code, connection.as_mut()).await? else {
+    let Some(exchanged) = create_session(code, connection.as_mut()).await? else {
         return finish_with_error(
             &user,
             "Failed to connect to your bank. Please try again.".to_owned(),
@@ -103,7 +114,7 @@ pub async fn show(auth: Auth<User>, request: Request) -> laravel::Result<Respons
     };
 
     if connection.is_none() {
-        connection = pending_connection_for_session(&user, &session).await?;
+        connection = pending_connection_for_session(&user, &exchanged.session).await?;
     }
     let Some(mut connection) = connection else {
         return finish_with_error(&user, "No pending connection found.".to_owned(), None).respond(signed_in);
@@ -111,16 +122,15 @@ pub async fn show(auth: Auth<User>, request: Request) -> laravel::Result<Respons
 
     // Undo the cancellation an orphaned context sent while the user was still at their bank.
     if connection.deleted_at.is_some() {
-        update!(connection {
-            deleted_at: None::<laravel::time::Timestamp>
-        })
-        .await?;
+        restore(&connection).await?;
     }
 
     let finish = if connection.accounts().exists().await? {
-        complete_reconnect(&mut connection, &session).await?
+        complete_reconnect(&user, &mut connection, &exchanged.session).await
+    } else if session_accounts::listed(&exchanged.session).is_empty() {
+        finish_without_accounts(&user, &mut connection, &exchanged).await?
     } else {
-        complete_first_connection(&user, &mut connection, &session).await?
+        complete_first_connection(&user, &mut connection, &exchanged.session).await?
     };
 
     finish.respond(signed_in)
@@ -159,39 +169,93 @@ async fn connection_from_state(state: Option<&Value>) -> laravel::Result<Option<
 
 /// The provider session for the code, or `None` when the exchange fails, which burns the state
 /// token with it.
-async fn create_session(code: &str, connection: Option<&mut BankingConnection>) -> laravel::Result<Option<Value>> {
+async fn create_session(
+    code: &str,
+    connection: Option<&mut BankingConnection>,
+) -> laravel::Result<Option<ExchangedSession>> {
     let created = match EnableBankingProvider::configured().await?.create_session(code).await {
-        // Any JSON array or object, `[]` included, counts as the session.
-        Ok(session) if session.is_object() || session.is_array() => return Ok(Some(session)),
-        Ok(_) => "the session is not an array".to_owned(),
+        Ok(session) => return Ok(Some(session)),
         Err(error) => error.to_string(),
     };
     tracing::error!(error = created, "EnableBanking session creation failed");
 
     if let Some(connection) = connection {
-        update!(connection {
-            state_token: None::<String>
-        })
-        .await?;
+        burn_state_token(connection).await;
     }
 
     Ok(None)
 }
 
 /// Points a connection that already has accounts at its new session and resyncs it.
-async fn complete_reconnect(connection: &mut BankingConnection, session: &Value) -> laravel::Result<Finish> {
-    let provider_session: ProviderSession = serde_json::from_value(session.clone())?;
-    connection.activate_with_session(&provider_session, None).await?;
+async fn complete_reconnect(user: &User, connection: &mut BankingConnection, session: &Value) -> Finish {
+    let unlinked = match reconnect(connection, session).await {
+        Reconnect::Done { unlinked } => unlinked,
+        Reconnect::WrongLogin => return finish_with_error(user, translate(WRONG_LOGIN_ERROR), Some(connection)),
+        Reconnect::Superseded => return finish_as_it_stands(user, connection),
+        Reconnect::Failed => return finish_with_error(user, translate(NOT_COMPLETED), Some(connection)),
+    };
+    let flash = if unlinked == 0 {
+        ("success", translate(RECONNECTED))
+    } else {
+        let count = i64::try_from(unlinked).unwrap_or(i64::MAX);
+        // The flash has no warning level, and a success would hide that an account stopped syncing.
+        ("error", translations().choice(ACCOUNTS_UNLINKED, count, &[]))
+    };
 
-    let sibling_uids = repoint_sibling_connections(connection, session).await?;
-    refresh_account_ids(connection, session["accounts"].as_array(), &sibling_uids).await?;
-    SyncBankingConnectionJob::queue_for(connection, BankingSyncTrigger::Reconnect).await?;
+    Finish::to("/settings/connections", Some(flash), connection)
+}
 
-    Ok(Finish::to(
+/// The bank was asked and shared nothing, so "please try again" would end here every time.
+async fn finish_without_accounts(
+    user: &User,
+    connection: &mut BankingConnection,
+    exchanged: &ExchangedSession,
+) -> laravel::Result<Finish> {
+    let (stage, answer) = match &exchanged.looked_up {
+        Some(looked_up) => ("lookup", looked_up),
+        None => ("exchange", &exchanged.session),
+    };
+    let shape = SessionShape::of(answer);
+    tracing::warn!(
+        context = %connection.log_context(),
+        stage,
+        session_status = shape.session_status,
+        accounts_count = shape.accounts_count,
+        accounts_type = shape.accounts_type,
+        keys = shape.keys,
+        "EnableBanking session has no accounts"
+    );
+
+    if !close_without_accounts(connection).await? {
+        return Ok(finish_superseded(user, connection, &exchanged.session).await);
+    }
+    revoke_unclaimed_session(connection, &exchanged.session).await;
+
+    let message = translations().line_with(NO_ACCOUNTS_SHARED, &[("bank", &connection.aspsp_name)]);
+
+    Ok(finish_with_error(user, message, Some(connection)))
+}
+
+async fn finish_superseded(user: &User, connection: &BankingConnection, session: &Value) -> Finish {
+    revoke_unclaimed_session(connection, session).await;
+
+    finish_as_it_stands(user, connection)
+}
+
+fn finish_as_it_stands(user: &User, connection: &BankingConnection) -> Finish {
+    if !connection.is_active() || connection.deleted_at.is_some() {
+        return finish_with_error(user, translate(NOT_COMPLETED), Some(connection));
+    }
+
+    Finish::to(
         "/settings/connections",
-        Some(("success", translate("Bank account reconnected successfully."))),
+        Some(("success", translate(RECONNECTED))),
         connection,
-    ))
+    )
+}
+
+fn translations() -> Translations {
+    Translations::of(&current_language())
 }
 
 /// Parks the session's accounts on the connection for the user to map. Onboarding skips the mapping
@@ -201,22 +265,21 @@ async fn complete_first_connection(
     connection: &mut BankingConnection,
     session: &Value,
 ) -> laravel::Result<Finish> {
-    let provider_session: ProviderSession = serde_json::from_value(session.clone())?;
-    update!(connection {
-        session_id: Some(provider_session.session_id.clone()),
-        status: BankingConnectionStatus::AwaitingMapping,
-        valid_until: provider_session.access.valid_until,
-        pending_accounts_data: Some(session.get("accounts").cloned().unwrap_or(Value::Null)),
-        state_token: None::<String>,
-    })
-    .await?;
+    if !park_accounts(connection, session).await? {
+        return Ok(finish_superseded(user, connection, session).await);
+    }
 
     // The new session has just revoked the one any sibling holds, whether or not the user finishes
     // mapping this connection.
-    repoint_sibling_connections(connection, session).await?;
+    repoint_sibling_connections(connection, session)
+        .await
+        .map_err(without_text)?;
+    if close_when_synced_elsewhere(connection).await? {
+        return Ok(finish_with_error(user, translate(SYNCED_ELSEWHERE), None));
+    }
 
     if !user.is_onboarded() {
-        if connection.mappable_pending_accounts().len() > 1 {
+        if connection.offerable_pending_accounts().await?.len() > 1 {
             return Ok(Finish::to("/onboarding?step=create-account", None, connection));
         }
 
@@ -271,7 +334,7 @@ async fn authorization_error(
 /// by user") is worth showing. The rest are ours or the bank's to fix.
 fn authorization_error_message(code: Option<&str>, description: Option<&str>) -> String {
     if code != Some("access_denied") {
-        return translate("We could not complete the connection with your bank. Please try again later.");
+        return translate(NOT_COMPLETED);
     }
 
     match description {
@@ -369,91 +432,6 @@ async fn pending_connection_for_session(user: &User, session: &Value) -> laravel
 
 fn session_accounts(session: &Value) -> &[Value] {
     session["accounts"].as_array().map(Vec::as_slice).unwrap_or_default()
-}
-
-/// Points the connection's accounts at the new session's uids, which Enable Banking issues afresh
-/// with every session: by IBAN first, then by creation order for accounts stored without one,
-/// skipping uids a sibling already claimed. An account neither matches is one the session doesn't
-/// cover, so it is unlinked rather than left with a uid that would expire the whole connection.
-async fn refresh_account_ids(
-    connection: &BankingConnection,
-    new_accounts: Option<&Vec<Value>>,
-    sibling_uids: &[String],
-) -> laravel::Result<()> {
-    let Some(new_accounts) = new_accounts.filter(|accounts| !accounts.is_empty()) else {
-        return Ok(());
-    };
-
-    let existing = connection.accounts().order_by(Account::created_at).get().await?;
-    let mut unmatched_new: Vec<&Value> = new_accounts.iter().collect();
-    let mut unmatched_existing = Vec::new();
-
-    for account in existing {
-        let matched = account.iban.as_deref().filter(|iban| is_truthy(iban)).and_then(|iban| {
-            unmatched_new
-                .iter()
-                .position(|data| data["account_id"]["iban"].as_str() == Some(iban))
-        });
-        let Some(index) = matched else {
-            unmatched_existing.push(account);
-            continue;
-        };
-
-        let data = unmatched_new[index];
-        let uid = data["uid"].clone();
-        let external_account_id = uid_of(data)?;
-        Account::query()
-            .filter(Account::id.eq(account.id))
-            .update()
-            .external_account_id(external_account_id)
-            .iban(
-                data["account_id"]["iban"]
-                    .as_str()
-                    .map(ToOwned::to_owned)
-                    .or(account.iban.clone()),
-            )
-            .await?;
-        unmatched_new.retain(|data| data.get("uid").unwrap_or(&Value::Null) != &uid);
-    }
-
-    unmatched_new.retain(|data| {
-        data["uid"]
-            .as_str()
-            .is_none_or(|uid| !sibling_uids.iter().any(|claimed| claimed == uid))
-    });
-
-    for (index, account) in unmatched_existing.into_iter().enumerate() {
-        let update = Account::query().filter(Account::id.eq(account.id)).update();
-        match unmatched_new.get(index) {
-            None => update.external_account_id(None::<String>).await?,
-            Some(data) => {
-                update
-                    .external_account_id(uid_of(data)?)
-                    .iban(data["account_id"]["iban"].as_str().map(ToOwned::to_owned))
-                    .await?
-            }
-        };
-    }
-
-    Ok(())
-}
-
-/// A session account's uid. One without any fails the reconnect where it is reached, leaving the
-/// accounts before it updated: Enable Banking always sends one.
-fn uid_of(account: &Value) -> laravel::Result<Option<String>> {
-    match account.get("uid") {
-        Some(uid) => Ok(text(uid)),
-        None => Err(laravel::Error::msg("Undefined array key \"uid\"")),
-    }
-}
-
-/// A JSON scalar as the text column stores it; `null` as `NULL`.
-fn text(value: &Value) -> Option<String> {
-    if value.is_null() {
-        None
-    } else {
-        loose_casts::string(value)
-    }
 }
 
 /// Whether a string is neither empty nor `"0"`.
