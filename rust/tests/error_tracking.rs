@@ -19,7 +19,9 @@ use app::services::banking::{AppAuthenticationFailure, BankingError, TransientFa
 use app::services::error_tracking::ErrorTracker;
 use laravel::db;
 use laravel::event::Event;
+use laravel::http::{Next, client, middleware};
 use laravel::model::create;
+use laravel::prelude::{Request, Response};
 use laravel::queue::events::{JobOutcome, JobProcessed};
 use laravel::queue::{Queueable, job};
 use laravel::rate_limit::{self, Limit};
@@ -68,12 +70,16 @@ impl FakeSentry {
         fake
     }
 
-    /// Everything sent so far, as the fixture writes it: `{"event": …}` or `{"log": …}`.
-    fn take(&self) -> Vec<Value> {
+    fn take_whole(&self) -> Vec<(String, Value)> {
         let client = sentry::Hub::current().client().expect("a connection to Sentry");
         assert!(client.flush(Some(Duration::from_secs(10))), "the fake answers");
 
         std::mem::take(&mut *self.items.lock().expect("the items"))
+    }
+
+    /// Everything sent so far, as the fixture writes it: `{"event": …}` or `{"log": …}`.
+    fn take(&self) -> Vec<Value> {
+        self.take_whole()
             .into_iter()
             .flat_map(|(kind, payload)| match kind.as_str() {
                 "event" => vec![json!({ "event": event(&payload) })],
@@ -215,6 +221,28 @@ fn recording_without_body_of(case: &str, ids: &[(&str, String)]) -> Vec<Value> {
     sent
 }
 
+fn recording_without_query_values_of(case: &str, ids: &[(&str, String)]) -> Vec<Value> {
+    let mut sent = recording_of(case, ids);
+    let request = &mut sent[0]["event"]["request"];
+    for (field, recorded, filtered) in [
+        (
+            "url",
+            "http://localhost/sentry-probe/42?tab=all&token=secret",
+            "http://localhost/sentry-probe/42?tab=[Filtered]&token=[Filtered]",
+        ),
+        (
+            "query_string",
+            "tab=all&token=secret",
+            "tab=[Filtered]&token=[Filtered]",
+        ),
+    ] {
+        assert_eq!(request[field], recorded);
+        request[field] = json!(filtered);
+    }
+
+    sent
+}
+
 #[derive(Debug)]
 struct Broken(&'static str, Option<Box<Self>>);
 
@@ -245,6 +273,37 @@ async fn write_lines() -> &'static str {
     tracing::debug!("a debug line");
 
     "logged"
+}
+
+#[middleware]
+async fn break_when_asked(request: Request, next: Next) -> laravel::Result<Response> {
+    let stage = if request.current_route().is_some() {
+        "routed"
+    } else {
+        "unrouted"
+    };
+    if request.header("x-break") == Some(stage) {
+        return Err(laravel::Error::msg(format!(
+            "nothing answered {} ({})",
+            request.full_url(),
+            request.uri().path_and_query().expect("a path")
+        )));
+    }
+
+    Ok(next.run(request).await)
+}
+
+async fn call_others() -> laravel::Result<&'static str> {
+    let _http = client::fake();
+    for url in [
+        "https://api.enablebanking.com/sessions/secret-1",
+        "https://discord.com/api/webhooks/42/secret-1",
+        "https://api.stripe.com/v1/payment_intents/secret-1?expand=secret-1",
+    ] {
+        client::get(url).await?;
+    }
+
+    Ok("called")
 }
 
 #[derive(Queueable, Serialize)]
@@ -317,6 +376,12 @@ fn with_sentry() -> Application {
                 }
             });
         })
+        .with_middleware(|middleware, _| {
+            middleware.append(break_when_asked);
+            middleware.web(|web| {
+                web.append(break_when_asked);
+            });
+        })
         .with_routing(|routing, _| {
             routing
                 .web(|route| {
@@ -327,6 +392,7 @@ fn with_sentry() -> Application {
                     route.get("/sentry-logs/{probe}", write_lines);
                     route.get("/sentry-queue", queue_a_job);
                     route.get("/sentry-memory", take_memory);
+                    route.get("/sentry-calls", call_others);
                 })
                 .api(|route| {
                     route.get("/v1/sentry-probe/{probe}", probe);
@@ -370,7 +436,7 @@ async fn sentry_gets_what_was_recorded_of_a_failed_request(app: Application) -> 
         from_browser(app.get(PATH), user).await.assert_status(500);
         assert_eq!(
             fake.take(),
-            recording_of(&format!("GET sentry-probe {who}"), &ids),
+            recording_without_query_values_of(&format!("GET sentry-probe {who}"), &ids),
             "{who}"
         );
 
@@ -642,6 +708,164 @@ async fn traces_carry_their_request_or_the_tags_of_their_job(app: Application) -
     assert_takes_memory(&jobs[0]["transaction"]);
     let others = sent.iter().filter(|item| item.get("event").is_none()).count();
     assert_eq!(others - jobs.len(), 2, "only the errors' log lines: {sent:#?}");
+
+    Ok(())
+}
+
+fn only_trace(fake: &FakeSentry) -> Value {
+    let sent = fake.take_whole();
+    let [(kind, trace)] = sent.as_slice() else {
+        panic!("one item: {sent:#?}");
+    };
+    assert_eq!(kind, "transaction");
+
+    trace.clone()
+}
+
+async fn sent_without(request: TestRequest, fake: &FakeSentry, secrets: &[&str]) -> [Value; 2] {
+    request.await.assert_status(500);
+    let sent = fake.take_whole();
+    let [event, trace] = ["event", "transaction"].map(|kind| {
+        let of_kind = sent.iter().filter(|(sent, _)| sent == kind).collect::<Vec<_>>();
+        assert_eq!(of_kind.len(), 1, "one {kind}: {sent:#?}");
+        of_kind[0].1.clone()
+    });
+    for item in [&event, &trace] {
+        let text = item.to_string();
+        for secret in secrets {
+            assert!(!text.contains(secret), "{secret} in {item:#}");
+        }
+    }
+
+    [event, trace]
+}
+
+#[laravel::test(app = with_sentry)]
+async fn the_code_and_state_of_a_bank_callback_are_not_sent(app: Application) -> laravel::Result<()> {
+    let fake = laravel::resolve::<FakeSentry>().await?;
+    let _logging = tracing::subscriber::set_default(tracing_subscriber::registry().with(ErrorTracker::traces()));
+
+    let request = app
+        .get("/open-banking/callback?code=c-1&state=s-1")
+        .header("x-break", "routed");
+    let [event, trace] = sent_without(request, &fake, &["c-1", "s-1"]).await;
+
+    for item in [&event, &trace] {
+        assert_eq!(
+            item["request"]["url"],
+            "http://localhost/open-banking/callback?code=[Filtered]&state=[Filtered]"
+        );
+        assert_eq!(item["request"]["query_string"], "code=[Filtered]&state=[Filtered]");
+        assert_eq!(item["request"]["method"], "GET");
+        assert_eq!(item["contexts"]["trace"]["data"]["path"], "/open-banking/callback");
+    }
+    assert_eq!(event["transaction"], "/open-banking/callback");
+    assert_eq!(trace["transaction"], "GET /open-banking/callback");
+    assert_eq!(
+        event["exception"]["values"][0]["value"],
+        "nothing answered http://localhost/open-banking/callback?code=[Filtered]&state=[Filtered] \
+         (/open-banking/callback?code=[Filtered]&state=[Filtered]"
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = with_sentry)]
+async fn the_secret_in_a_path_is_not_sent_nor_as_the_referer(app: Application) -> laravel::Result<()> {
+    let fake = laravel::resolve::<FakeSentry>().await?;
+    let _logging = tracing::subscriber::set_default(tracing_subscriber::registry().with(ErrorTracker::traces()));
+
+    for (path, filtered) in [
+        (
+            "/reset-password/secret-1?email=secret-2",
+            "/reset-password/[Filtered]?email=[Filtered]",
+        ),
+        (
+            "/verify-email/42/secret-1?expires=1&signature=secret-2",
+            "/verify-email/[Filtered]/[Filtered]?expires=[Filtered]&signature=[Filtered]",
+        ),
+        (
+            "/email/verify/42/secret-1?expires=1&signature=secret-2",
+            "/email/verify/[Filtered]/[Filtered]?expires=[Filtered]&signature=[Filtered]",
+        ),
+        ("/s/secret-1", "/s/[Filtered]"),
+        ("/stripe/payment/secret-1", "/stripe/payment/[Filtered]"),
+        ("/s/secret-1/more", "/s/[Filtered]/[Filtered]"),
+        ("/%73//secret-1", "/%73//[Filtered]"),
+        ("/reset-password/42/secret-1", "/reset-password/[Filtered]/[Filtered]"),
+    ] {
+        let secrets = ["secret-1", "secret-2"];
+        let request = app.get(path).header("x-break", "unrouted");
+        for item in sent_without(request, &fake, &secrets).await {
+            assert_eq!(item["request"]["url"], format!("http://localhost{filtered}"), "{path}");
+        }
+
+        let (address, query) = path.split_once('?').unwrap_or((path, ""));
+        app.get(format!("{address}/unknown?{query}")).await.assert_status(404);
+        let trace = only_trace(&fake);
+        assert!(!trace.to_string().contains("secret-"), "{path}: {trace:#}");
+        assert_eq!(trace["transaction"], "GET /{fallback}", "{path}");
+
+        let request = app
+            .get("/sentry-probe/42")
+            .header("referer", format!("http://localhost{path}"));
+        for item in sent_without(request, &fake, &secrets).await {
+            assert_eq!(
+                item["request"]["headers"]["referer"],
+                format!("http://localhost{filtered}"),
+                "{path}"
+            );
+        }
+    }
+
+    Ok(())
+}
+
+#[laravel::test(app = with_sentry)]
+async fn searches_and_the_headers_that_hold_a_secret_are_not_sent(app: Application) -> laravel::Result<()> {
+    let fake = laravel::resolve::<FakeSentry>().await?;
+    let _logging = tracing::subscriber::set_default(tracing_subscriber::registry().with(ErrorTracker::traces()));
+
+    let request = app
+        .get("/transactions?search=private+text&page=2")
+        .header("x-break", "routed")
+        .header("referer", "private")
+        .header("x-xsrf-token", "private")
+        .header("x-csrf-token", "private")
+        .header("stripe-signature", "private");
+    for item in sent_without(request, &fake, &["private"]).await {
+        assert_eq!(item["request"]["query_string"], "search=[Filtered]&page=[Filtered]");
+        for header in ["referer", "x-xsrf-token", "x-csrf-token", "stripe-signature"] {
+            assert_eq!(item["request"]["headers"][header], "[Filtered]", "{header}");
+        }
+    }
+
+    Ok(())
+}
+
+#[laravel::test(app = with_sentry)]
+async fn the_secrets_of_the_calls_a_request_makes_are_not_in_its_trace(app: Application) -> laravel::Result<()> {
+    let fake = laravel::resolve::<FakeSentry>().await?;
+    let _logging = tracing::subscriber::set_default(tracing_subscriber::registry().with(ErrorTracker::traces()));
+
+    app.get("/sentry-calls").await.assert_ok();
+    let trace = only_trace(&fake);
+    let urls = trace["spans"]
+        .as_array()
+        .expect("the spans")
+        .iter()
+        .filter(|span| span["op"] == "http.client")
+        .map(|span| span["data"]["url.full"].as_str().expect("the URL"))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        urls,
+        [
+            "https://api.enablebanking.com/sessions/[Filtered]",
+            "https://discord.com/api/webhooks/[Filtered]/[Filtered]",
+            "https://api.stripe.com/v1/payment_intents/[Filtered]?expand=[Filtered]",
+        ]
+    );
+    assert!(!trace.to_string().contains("secret-1"), "{trace:#}");
 
     Ok(())
 }

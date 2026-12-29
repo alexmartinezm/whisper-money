@@ -369,6 +369,10 @@ sync and import jobs set. It reads `SENTRY_RELEASE`, `SENTRY_ENVIRONMENT`,
 
 - an error's type is its Rust type, and it is always marked unhandled;
 - the request's body is left out, as it holds whatever the user typed;
+- so are the values of its query, whatever the parameter, and all that follows the
+  fixed part of a path like `/s/{token}`, in its URL, its `referer`, the spans and the errors' messages
+  (`src/services/telemetry_filter.rs`): the fixed part of a new path with a secret, ours or of a service
+  we call, goes in `BEFORE_A_SECRET`;
 - a trace is named with its method and route (`GET /accounts/{account}`) and doesn't continue the one of an
   incoming `sentry-trace` header;
 - breadcrumbs, feature flags and profiles are not sent, and `SENTRY_PROFILES_SAMPLE_RATE` and the
