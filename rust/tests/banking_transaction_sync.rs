@@ -844,6 +844,328 @@ async fn sync_waits_for_the_booked_copy_of_a_pending_purchase(_app: Application)
     Ok(())
 }
 
+fn pending_purchase(extra: &Value) -> Value {
+    let mut purchase = json!({
+        "transaction_amount": { "amount": "31.23", "currency": "EUR" },
+        "credit_debit_indicator": "DBIT",
+        "booking_date": "2026-09-04",
+        "status": "PDNG",
+        "creditor": { "name": "Corner Shop" },
+        "remittance_information": ["Corner Shop"],
+    });
+    for (key, value) in extra.as_object().into_iter().flatten() {
+        purchase[key] = value.clone();
+    }
+
+    purchase
+}
+
+fn booked_copy(pending: &Value) -> Value {
+    let mut settled = pending.clone();
+    settled["status"] = json!("BOOK");
+    settled["creditor"] = json!({ "name": "CORNER SHOP LTD" });
+    settled["remittance_information"] = json!(["CORNER SHOP LTD"]);
+
+    settled
+}
+
+#[laravel::test]
+async fn sync_imports_a_pending_revolut_purchase_and_dedupes_its_booked_copy(_app: Application) -> laravel::Result<()> {
+    for (bank, extra) in [
+        ("Revolut", json!({ "transaction_id": "rev-1" })),
+        ("Revolut", json!({ "entry_reference": "rev-ref-1" })),
+        ("Revolut", json!({ "transaction_id": "rev-1", "status": "HOLD" })),
+        ("Revolut", json!({ "transaction_id": "rev-1", "status": "SCHD" })),
+        ("revolut", json!({ "transaction_id": "rev-1" })),
+    ] {
+        let mut account = account_at(Some(bank), "ES").await?;
+        let pending = pending_purchase(&extra);
+        let settled = booked_copy(&pending);
+        let _fake = http::fake().with(
+            TRANSACTIONS,
+            http::sequence()
+                .push(page(json!([pending]), None))
+                .push(page(json!([settled]), None)),
+        );
+
+        assert_eq!(
+            sync(&mut account, "2026-09-01", "2026-09-05").await?,
+            1,
+            "{bank} {extra}"
+        );
+        assert_eq!(
+            sync(&mut account, "2026-09-01", "2026-09-05").await?,
+            0,
+            "{bank} {extra}"
+        );
+
+        let stored = transactions_of(&account).await?;
+        assert_eq!(stored.len(), 1, "{bank} {extra}");
+        assert_eq!(stored[0].amount, -3123, "{bank} {extra}");
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn sync_holds_back_a_delivery_whose_booked_copy_would_not_dedupe_against_it(
+    _app: Application,
+) -> laravel::Result<()> {
+    for (bank, extra) in [
+        (Some("Revolut"), json!({})),
+        (Some("Revolut"), json!({ "entry_reference": "2026-09-04.1" })),
+        (Some("Revolut"), json!({ "transaction_id": "rev-1", "status": "CNCL" })),
+        (Some("Revolut"), json!({ "transaction_id": "rev-1", "status": "RJCT" })),
+        (Some("Santander"), json!({ "transaction_id": "san-1" })),
+        (Some("N26"), json!({ "transaction_id": "n26-1" })),
+        (None, json!({ "transaction_id": "txn-1" })),
+    ] {
+        let mut account = account_at(bank, "ES").await?;
+        let _fake = http::fake().with(TRANSACTIONS, page(json!([pending_purchase(&extra)]), None));
+
+        assert_eq!(
+            sync(&mut account, "2026-09-01", "2026-09-05").await?,
+            0,
+            "{bank:?} {extra}"
+        );
+        assert!(with_trashed(&account).await?.is_empty(), "{bank:?} {extra}");
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn sync_holds_back_a_pending_purchase_whose_id_identifies_nothing(_app: Application) -> laravel::Result<()> {
+    for ids in [
+        json!({ "transaction_id": "" }),
+        json!({ "transaction_id": "  " }),
+        json!({ "entry_reference": "   " }),
+        json!({ "transaction_id": true }),
+        json!({ "transaction_id": "", "entry_reference": "rev-ref-1" }),
+    ] {
+        let mut account = account_at(Some("Revolut"), "ES").await?;
+        let first = pending_purchase(&ids);
+        let mut second = first.clone();
+        second["transaction_amount"]["amount"] = json!("12.50");
+        let settled = booked("rev-2", "8.40", "DBIT", "2026-09-04", "Bakery");
+        let _fake = http::fake().with(TRANSACTIONS, page(json!([first, second, settled]), None));
+
+        assert_eq!(sync(&mut account, "2026-09-01", "2026-09-05").await?, 1, "{ids}");
+        let stored = with_trashed(&account).await?;
+        assert_eq!(stored.len(), 1, "{ids}");
+        assert_eq!(stored[0].amount, -840, "{ids}");
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn sync_goes_on_past_a_pending_purchase_whose_id_is_no_text(_app: Application) -> laravel::Result<()> {
+    for ids in [
+        json!({ "transaction_id": [] }),
+        json!({ "transaction_id": { "id": "rev-1" } }),
+        json!({ "transaction_id": [], "entry_reference": "rev-ref-1" }),
+        json!({ "entry_reference": ["rev-ref-1"] }),
+    ] {
+        let mut account = account_at(Some("Revolut"), "ES").await?;
+        let settled = booked("rev-2", "8.40", "DBIT", "2026-09-04", "Bakery");
+        let _fake = http::fake().with(TRANSACTIONS, page(json!([pending_purchase(&ids), settled]), None));
+
+        assert_eq!(sync(&mut account, "2026-09-01", "2026-09-05").await?, 1, "{ids}");
+        let stored = with_trashed(&account).await?;
+        assert_eq!(stored.len(), 1, "{ids}");
+        assert_eq!(stored[0].amount, -840, "{ids}");
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn sync_waits_for_the_amount_of_a_pending_purchase_that_has_none(_app: Application) -> laravel::Result<()> {
+    let mut account = account_at(Some("Revolut"), "ES").await?;
+    let settled = booked("rev-1", "31.23", "DBIT", "2026-09-04", "Corner Shop");
+    let pending = pending_purchase(&json!({ "transaction_id": "rev-1", "transaction_amount": null }));
+    let _fake = http::fake().with(
+        TRANSACTIONS,
+        http::sequence()
+            .push(page(json!([pending]), None))
+            .push(page(json!([settled]), None)),
+    );
+
+    assert_eq!(sync(&mut account, "2026-09-01", "2026-09-05").await?, 0);
+    assert_eq!(sync(&mut account, "2026-09-01", "2026-09-05").await?, 1);
+
+    let stored = with_trashed(&account).await?;
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].amount, -3123);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn sync_goes_on_past_an_incomplete_pending_purchase(_app: Application) -> laravel::Result<()> {
+    let amount = |amount: Value| json!({ "transaction_amount": { "amount": amount, "currency": "EUR" } });
+    let currency = |currency: Value| json!({ "transaction_amount": { "amount": "31.23", "currency": currency } });
+
+    for flaw in [
+        json!({ "transaction_id": "r".repeat(256) }),
+        json!({ "transaction_amount": null }),
+        json!({ "transaction_amount": { "currency": "EUR" } }),
+        amount(json!(null)),
+        amount(json!("")),
+        amount(json!("abc")),
+        amount(json!("31.23abc")),
+        amount(json!("1e999")),
+        amount(json!(true)),
+        amount(json!(["31.23"])),
+        currency(json!("EURO")),
+        currency(json!("")),
+        currency(json!(978)),
+        currency(json!(["EUR"])),
+        json!({ "credit_debit_indicator": null }),
+        json!({ "credit_debit_indicator": "dbit" }),
+        json!({ "credit_debit_indicator": ["DBIT"] }),
+        json!({ "booking_date": null }),
+        json!({ "booking_date": "not-a-date" }),
+        json!({ "booking_date": "2026-09-31" }),
+        json!({ "booking_date": ["2026-09-04"] }),
+        json!({ "remittance_information": "Corner Shop" }),
+        json!({ "remittance_information": [["Corner Shop"]] }),
+        json!({ "remittance_information": [], "creditor": { "name": ["Corner Shop"] } }),
+        json!({ "remittance_information": [], "creditor": null, "debtor": { "name": {} } }),
+    ] {
+        let mut account = account_at(Some("Revolut"), "ES").await?;
+        let mut pending = pending_purchase(&json!({ "transaction_id": "rev-1" }));
+        for (key, value) in flaw.as_object().expect("an object") {
+            pending[key] = value.clone();
+        }
+        let settled = booked("rev-2", "8.40", "DBIT", "2026-09-04", "Bakery");
+        let _fake = http::fake().with(TRANSACTIONS, page(json!([pending, settled]), None));
+
+        let created = sync(&mut account, "2026-09-01", "2026-09-05").await;
+        assert!(matches!(created, Ok(1)), "{flaw}: {created:?}");
+        let stored = with_trashed(&account).await?;
+        assert_eq!(stored.len(), 1, "{flaw}");
+        assert_eq!(stored[0].amount, -840, "{flaw}");
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn sync_imports_a_pending_purchase_that_is_barely_complete(_app: Application) -> laravel::Result<()> {
+    let zero = json!({ "amount": "0.00", "currency": "EUR" });
+    for (extra, amount) in [
+        (json!({ "transaction_id": "r".repeat(255) }), -3123),
+        (json!({ "transaction_id": "é".repeat(255) }), -3123),
+        (json!({ "transaction_id": 123 }), -3123),
+        (json!({ "transaction_id": "rev-1", "transaction_amount": zero }), 0),
+        (
+            json!({ "transaction_id": "rev-1", "transaction_amount": { "amount": 31.23 } }),
+            -3123,
+        ),
+        (
+            json!({ "transaction_id": "rev-1", "credit_debit_indicator": "CRDT" }),
+            3123,
+        ),
+        (
+            json!({ "transaction_id": "rev-1", "booking_date": null, "value_date": "2026-09-04T10:00:00" }),
+            -3123,
+        ),
+    ] {
+        let mut account = account_at(Some("Revolut"), "ES").await?;
+        let _fake = http::fake().with(TRANSACTIONS, page(json!([pending_purchase(&extra)]), None));
+
+        assert_eq!(sync(&mut account, "2026-09-01", "2026-09-05").await?, 1, "{extra}");
+        let stored = with_trashed(&account).await?;
+        assert_eq!(stored.len(), 1, "{extra}");
+        assert_eq!(stored[0].amount, amount, "{extra}");
+        assert_eq!(stored[0].currency_code, "EUR", "{extra}");
+        assert_eq!(stored[0].transaction_date.to_string(), "2026-09-04", "{extra}");
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_cut_short_run_does_not_resume_from_the_unreadable_date_of_a_pending_purchase(
+    _app: Application,
+) -> laravel::Result<()> {
+    let mut account = account_at(Some("Revolut"), "ES").await?;
+    let pending = pending_purchase(&json!({ "transaction_id": "rev-1", "booking_date": "04/09/2026" }));
+    let settled = booked("rev-2", "8.40", "DBIT", "2026-09-04", "Bakery");
+    let _fake = http::fake().with(TRANSACTIONS, page(json!([pending, settled]), Some("key-1")));
+
+    let created = transaction_sync::sync(
+        &provider(),
+        &mut account,
+        SyncWindow {
+            page_budget: 1,
+            ..window("2026-09-01", "2026-09-05")
+        },
+    )
+    .await?;
+
+    assert_eq!(created, 1);
+    assert_eq!(marker(&account).await?.as_deref(), Some("2026-09-04"));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn sync_closes_no_day_on_the_balance_of_a_pending_purchase(_app: Application) -> laravel::Result<()> {
+    let mut account = account_at(Some("Revolut"), "ES").await?;
+    let pending = pending_purchase(&json!({
+        "transaction_id": "rev-1",
+        "balance_after_transaction": { "amount": "950.00", "currency": "EUR" },
+    }));
+    let settled = booked_copy(&pending);
+    let _fake = http::fake().with(
+        TRANSACTIONS,
+        http::sequence()
+            .push(page(json!([pending]), None))
+            .push(page(json!([pending]), None))
+            .push(page(json!([settled]), None)),
+    );
+
+    assert_eq!(sync(&mut account, "2026-09-01", "2026-09-05").await?, 1);
+    assert_eq!(balances_of(&account).await?, []);
+
+    assert_eq!(sync(&mut account, "2026-09-01", "2026-09-05").await?, 0);
+    assert_eq!(balances_of(&account).await?, []);
+
+    assert_eq!(sync(&mut account, "2026-09-01", "2026-09-05").await?, 0);
+    assert_eq!(balances_of(&account).await?, owned(&[("2026-09-04", 95_000, false)]));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn sync_does_not_recreate_a_pending_purchase_the_user_deleted(_app: Application) -> laravel::Result<()> {
+    let mut account = account_at(Some("Revolut"), "ES").await?;
+    let pending = pending_purchase(&json!({ "transaction_id": "rev-1" }));
+    let settled = booked_copy(&pending);
+    let _fake = http::fake().with(
+        TRANSACTIONS,
+        http::sequence()
+            .push(page(json!([pending]), None))
+            .push(page(json!([settled]), None)),
+    );
+
+    assert_eq!(sync(&mut account, "2026-09-01", "2026-09-05").await?, 1);
+    let mut imported = transactions_of(&account).await?.remove(0);
+    update!(imported {
+        deleted_at: Some(laravel::now().timestamp())
+    })
+    .await?;
+
+    assert_eq!(sync(&mut account, "2026-09-01", "2026-09-05").await?, 0);
+    assert!(transactions_of(&account).await?.is_empty());
+    assert_eq!(with_trashed(&account).await?.len(), 1);
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn sync_does_not_recreate_a_transaction_the_user_split(_app: Application) -> laravel::Result<()> {
     let mut account = account().await?;

@@ -39,20 +39,12 @@ pub fn for_transaction(
     bank_name: Option<&str>,
     country: Option<&str>,
 ) -> Result<String, UnhashableField> {
-    let content_only = has_unstable_ids(bank_name, country);
-
-    if !content_only && !data["transaction_id"].is_null() {
-        return hash(&[text("transaction_id"), data["transaction_id"].clone()]);
-    }
-    if let Some(reference) = present(&data["entry_reference"])
-        && !content_only
-        && !reference.as_str().is_some_and(is_positional_reference)
-    {
-        return hash(&[text("entry_reference"), reference.clone()]);
+    if let Some((field, id)) = upstream_id(data, bank_name, country) {
+        return hash(&[text(field), id.clone()]);
     }
 
     let card_code = card_code(data)?;
-    let card_code = if content_only {
+    let card_code = if has_unstable_ids(bank_name, country) {
         canonical_card_code(card_code)
     } else {
         card_code
@@ -75,6 +67,32 @@ pub fn for_transaction(
     parts.push(remittance(&data["remittance_information"])?);
 
     hash(&parts)
+}
+
+#[must_use]
+pub fn is_keyed_by_upstream_id(data: &Value, bank_name: Option<&str>, country: Option<&str>) -> bool {
+    upstream_id(data, bank_name, country).is_some_and(|(_, id)| match id {
+        Value::String(id) => !id.trim().is_empty(),
+        Value::Number(_) => true,
+        _ => false,
+    })
+}
+
+fn upstream_id<'a>(
+    data: &'a Value,
+    bank_name: Option<&str>,
+    country: Option<&str>,
+) -> Option<(&'static str, &'a Value)> {
+    if has_unstable_ids(bank_name, country) {
+        return None;
+    }
+    if let Some(id) = present(&data["transaction_id"]) {
+        return Some(("transaction_id", id));
+    }
+
+    present(&data["entry_reference"])
+        .filter(|reference| !reference.as_str().is_some_and(is_positional_reference))
+        .map(|reference| ("entry_reference", reference))
 }
 
 fn has_unstable_ids(bank_name: Option<&str>, country: Option<&str>) -> bool {
