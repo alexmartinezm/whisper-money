@@ -36,18 +36,22 @@ use crate::config::sentry::Sentry;
 use crate::models::User;
 use crate::services::banking::BankingError;
 use crate::services::memory_usage::MemoryUsage;
+use crate::services::telemetry_filter::{self, FilteringTransport};
 
 /// The hidden context value the scope is kept in.
 const SCOPE: &str = "sentry";
 
 /// Headers whose value is not sent: credentials, cookies and the user's IP address.
-const FILTERED_HEADERS: [&str; 6] = [
+const FILTERED_HEADERS: [&str; 9] = [
     "authorization",
     "proxy-authorization",
     "cookie",
     "set-cookie",
     "x-forwarded-for",
     "x-real-ip",
+    "x-xsrf-token",
+    "x-csrf-token",
+    "stripe-signature",
 ];
 
 /// What the current request or job adds to everything it sends.
@@ -88,20 +92,20 @@ fn current_span() -> Option<TransactionOrSpan> {
 pub fn set_request(request: &Request) {
     record(|recorded| {
         let request = protocol::Request {
-            url: request.full_url().parse().ok(),
+            url: telemetry_filter::location(&request.full_url()).parse().ok(),
             method: Some(request.method().to_string()),
-            query_string: request.uri().query().map(str::to_owned),
+            query_string: request.uri().query().map(telemetry_filter::query),
             headers: request
                 .headers()
                 .iter()
                 .map(|(name, value)| {
                     let value = if FILTERED_HEADERS.contains(&name.as_str()) {
-                        "[Filtered]".into()
+                        telemetry_filter::FILTERED.to_owned()
                     } else {
-                        String::from_utf8_lossy(value.as_bytes())
+                        telemetry_filter::header(name.as_str(), &String::from_utf8_lossy(value.as_bytes()))
                     };
 
-                    (name.to_string(), value.into_owned())
+                    (name.to_string(), value)
                 })
                 .collect(),
             ..protocol::Request::default()
@@ -317,7 +321,7 @@ impl TransportFactory for BoundedTransport {
             Err(error) => tracing::warn!(%error, "Sentry's HTTP client couldn't be given its time limits"),
         }
 
-        Arc::new(transport.build())
+        Arc::new(FilteringTransport(Arc::new(transport.build())))
     }
 }
 
