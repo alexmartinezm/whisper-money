@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 use crate::config::ai_monthly_summary::AiMonthlySummary;
 use crate::models::{MonthlySummary, User};
 use crate::services::ai::client::{self, Prompt};
-use crate::services::monthly_summary::{analysis_eligible, as_float, as_int, as_text};
+use crate::services::monthly_summary::{analysis_eligible, as_float, as_int, as_text, one_at_a_time};
 use crate::support::{dates, figures, json_encoding, strings};
 
 /// The model's instructions, with `{language}` and `{month}` to fill in.
@@ -84,6 +84,19 @@ pub async fn write(summary: &mut MonthlySummary, user: &User) -> laravel::Result
     if summary.ai_analysis.is_some() {
         return Ok(summary.ai_analysis.clone());
     }
+
+    one_at_a_time(user.id, write_alone(summary, user)).await
+}
+
+async fn write_alone(summary: &mut MonthlySummary, user: &User) -> laravel::Result<Option<String>> {
+    let Some(stored) = MonthlySummary::find(summary.id).await? else {
+        return Ok(None);
+    };
+    *summary = stored;
+    if summary.ai_analysis.is_some() {
+        return Ok(summary.ai_analysis.clone());
+    }
+    // Checked after the wait for the lock: the consent may be withdrawn meanwhile.
     if !enabled().await? || !analysis_eligible(user).await? {
         return Ok(None);
     }

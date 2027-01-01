@@ -68,6 +68,8 @@ mod monthly_summary_analysis;
 mod monthly_summary_cards;
 #[path = "../monthly_summary_email.rs"]
 mod monthly_summary_email;
+#[path = "../monthly_summary_on_demand.rs"]
+mod monthly_summary_on_demand;
 #[path = "../monthly_summary_pages.rs"]
 mod monthly_summary_pages;
 #[path = "../monthly_summary_preview.rs"]

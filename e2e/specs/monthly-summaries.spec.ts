@@ -1,8 +1,11 @@
 import {
     config,
     containing,
+    createAccount,
     createAchievement,
+    createCategory,
     createMonthlySummary,
+    createTransaction,
     createUser,
     day,
     dontSee,
@@ -11,9 +14,12 @@ import {
     fakeCardBrowser,
     forgetStoredCards,
     fresh,
+    iPhone14Pro,
     loginAs,
     now,
+    type Page,
     type Row,
+    screenshot,
     see,
     test,
     travelTo,
@@ -324,4 +330,85 @@ test('walks from the dashboard notice into the month and back to the history', a
     await see(page, 'Monthly summaries');
     await expectPath(page, '/summaries');
     await see(page, 'February 2026');
+});
+
+async function readerWhoSpentOn(...days: string[]): Promise<Row> {
+    const user = await summaryReader();
+    const account = await createAccount({
+        user_id: user.id,
+        currency_code: 'EUR',
+    });
+    const category = await createCategory({ user_id: user.id });
+    for (const transaction_date of days) {
+        await createTransaction({
+            user_id: user.id,
+            account_id: account.id,
+            category_id: category.id,
+            currency_code: 'EUR',
+            amount: -5000,
+            transaction_date,
+        });
+    }
+
+    return user;
+}
+
+// Readers keep the address the PHP app served in their bookmarks.
+async function opensClosedMonthsByTheirOldAddress(page: Page, size: string) {
+    await travelTo(day('2027-01-01 12:00:00'));
+    const user = await readerWhoSpentOn('2026-12-05', '2027-01-01');
+    await sentSummaryFor(user, '2026-11');
+    await loginAs(page, user);
+
+    await page.goto('/monthly-summary?period=2026-11');
+    await expectPath(page, /^\/summaries\/.+/);
+    await see(page, 'November 2026');
+
+    await page.goto('/monthly-summary?period=2026-12');
+    await see(page, 'December 2026');
+    await see(page, 'This month has not been analysed yet.');
+    await screenshot(page, `monthly-summary-month-${size}`);
+    await page.getByRole('button', { name: 'Analyse this month' }).click();
+    await expectPath(page, /^\/summaries\/.+/);
+    await see(page, 'December 2026');
+    await see(page, 'The figures');
+
+    await page.goto('/monthly-summary?period=2026-12');
+    await expectPath(page, /^\/summaries\/.+/);
+
+    await page.goto('/summaries');
+    await expect(page.locator('[data-testid="summary-row"]')).toHaveCount(2);
+    await expect(page.locator('[data-testid="pending-month"]')).toHaveCount(0);
+}
+
+test('opens closed months by their old address, working out a missing one', async ({
+    page,
+}) => {
+    await opensClosedMonthsByTheirOldAddress(page, 'desktop');
+});
+
+test('offers the last closed month in the history', async ({ page }) => {
+    const user = await readerWhoSpentOn('2026-02-05', '2026-03-01');
+    await sentSummaryFor(user, '2026-01');
+    await loginAs(page, user);
+
+    await page.goto('/summaries');
+    await screenshot(page, 'monthly-summaries-pending');
+    await page
+        .locator('[data-testid="pending-month"]')
+        .getByRole('button', { name: 'Analyse this month' })
+        .click();
+
+    await expectPath(page, /^\/summaries\/.+/);
+    await see(page, 'February 2026');
+});
+
+test.describe('on a phone', () => {
+    test.use(iPhone14Pro);
+
+    test('opens closed months by their old address, working out a missing one', async ({
+        page,
+    }) => {
+        await opensClosedMonthsByTheirOldAddress(page, 'phone');
+    });
 });

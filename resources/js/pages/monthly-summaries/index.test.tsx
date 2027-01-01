@@ -10,6 +10,7 @@ import MonthlySummariesIndex from './index';
 
 vi.mock('@inertiajs/react', () => ({
     Head: () => null,
+    router: { post: vi.fn() },
     Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
     usePage: () => ({ props: { locale: 'en' } }),
 }));
@@ -31,7 +32,7 @@ const summary = {
 describe('MonthlySummariesIndex', () => {
     it('renders without a DOM, as the SSR server does', () => {
         const html = renderToStaticMarkup(
-            <MonthlySummariesIndex summaries={[summary]} />,
+            <MonthlySummariesIndex summaries={[summary]} pending={null} />,
         );
 
         expect(html).toContain('January 2026');
@@ -40,9 +41,20 @@ describe('MonthlySummariesIndex', () => {
 
     it('renders the empty state without a DOM', () => {
         const html = renderToStaticMarkup(
-            <MonthlySummariesIndex summaries={[]} />,
+            <MonthlySummariesIndex summaries={[]} pending={null} />,
         );
 
         expect(html).toContain('Nothing here yet');
+    });
+
+    it('offers the last closed month while it has no report', () => {
+        const html = renderToStaticMarkup(
+            <MonthlySummariesIndex summaries={[summary]} pending="2026-02" />,
+        );
+
+        expect(html).toContain('February 2026');
+        expect(html).toContain('Analyse this month');
+        expect(html).toContain('January 2026');
+        expect(html).not.toContain('Nothing here yet');
     });
 });

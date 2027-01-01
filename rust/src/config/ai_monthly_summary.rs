@@ -35,6 +35,15 @@ impl AiMonthlySummary {
         }
     }
 
+    /// The most an analysis can take: the client may try each attempt twice, up to ten seconds
+    /// apart, and attempt `n` ends with a pause of `n` half seconds.
+    #[must_use]
+    pub const fn longest_seconds(&self) -> i64 {
+        let attempts = if self.attempts > 1 { self.attempts } else { 1 };
+
+        attempts * (2 * self.timeout + 10 + attempts)
+    }
+
     /// Whether the analysis is written, with a test's override when the test hooks are on.
     ///
     /// # Errors
@@ -62,5 +71,26 @@ impl AiMonthlySummary {
             attempts: parity::config("ai_monthly_summary.attempts", || config.attempts).await?,
             max_length: parity::config("ai_monthly_summary.max_length", || config.max_length).await?,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_longest_analysis_follows_the_configured_timeout_and_attempts() {
+        let config = |timeout, attempts| AiMonthlySummary {
+            enabled: true,
+            provider: "gemini".to_owned(),
+            model: "model".to_owned(),
+            timeout,
+            attempts,
+            max_length: 900,
+        };
+
+        assert_eq!(config(30, 3).longest_seconds(), 219);
+        assert_eq!(config(360, 1).longest_seconds(), 731);
+        assert_eq!(config(30, 0).longest_seconds(), 71);
     }
 }

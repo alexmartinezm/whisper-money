@@ -9,7 +9,8 @@
 use laravel::model::{create, update};
 use laravel::time::civil::Date;
 
-use super::{builder, card, card_picker};
+use super::{builder, card, card_picker, has_data_for, one_at_a_time};
+use crate::enums::MonthlySummaryCard;
 use crate::models::{MonthlySummary, User};
 use crate::support::dates::year_month;
 
@@ -33,15 +34,39 @@ pub async fn find(user: &User, month: Date) -> laravel::Result<Option<MonthlySum
 /// Fails when the month can't be read, the summary can't be saved or an outdated card can't be
 /// thrown away.
 pub async fn freeze(user: &mut User, month: Date, complete: bool) -> laravel::Result<Option<MonthlySummary>> {
+    one_at_a_time(user.id, freeze_alone(user, month, complete, false)).await
+}
+
+/// [`freeze`] for a reader who asked: a month of transfers alone isn't worth an email, but it is
+/// still their month, so it gets its report.
+///
+/// # Errors
+///
+/// As [`freeze`].
+pub async fn freeze_on_demand(user: &mut User, month: Date, complete: bool) -> laravel::Result<Option<MonthlySummary>> {
+    one_at_a_time(user.id, freeze_alone(user, month, complete, true)).await
+}
+
+async fn freeze_alone(
+    user: &mut User,
+    month: Date,
+    complete: bool,
+    on_demand: bool,
+) -> laravel::Result<Option<MonthlySummary>> {
     let existing = find(user, month).await?;
     if let Some(existing) = existing.as_ref().filter(|summary| !worth_refreezing(summary, complete)) {
         return Ok(Some(existing.clone()));
     }
 
+    if on_demand && !has_data_for(user.id, month).await? {
+        return Ok(None);
+    }
+
     let payload = builder::build(user, month, complete).await?;
     let goal_name = payload["goal"]["name"].as_str().map(str::to_owned);
     let previous_goal_percent = builder::previous_goal_percent(user, month, goal_name.as_deref()).await?;
-    let Some(card) = card_picker::pick(&payload, previous_goal_percent) else {
+    let fallback = on_demand.then_some(MonthlySummaryCard::NetWorth);
+    let Some(card) = card_picker::pick(&payload, previous_goal_percent).or(fallback) else {
         return Ok(None);
     };
     let space_id = user.active_space().await?.id;
@@ -53,6 +78,9 @@ pub async fn freeze(user: &mut User, month: Date, complete: bool) -> laravel::Re
                 payload: payload,
                 card: card,
                 complete: complete,
+                // It explained the figures being replaced.
+                ai_analysis: None,
+                ai_generated_at: None,
             })
             .await?;
             // The figures changed, so yesterday's picture is a lie.

@@ -211,6 +211,7 @@ export function getOrganizeNavItems(): NavItem[] {
             id: 'monthly-summaries',
             title: 'Monthly summaries',
             href: monthlySummariesIndex(),
+            activePaths: ['/monthly-summary'],
             icon: FileText,
             description: "Each month's figures, with a card to share",
         },

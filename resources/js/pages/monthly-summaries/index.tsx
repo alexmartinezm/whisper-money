@@ -3,10 +3,12 @@ import {
     show,
 } from '@/actions/App/Http/Controllers/MonthlySummaryController';
 import { PageHeader } from '@/components/page-header';
+import { AnalyseMonthButton } from '@/components/summaries/analyse-month-button';
 import { Card } from '@/components/ui/card';
 import { EmptyState, EmptyStateDescription } from '@/components/ui/empty-state';
 import { useLocale } from '@/hooks/use-locale';
 import AppLayout from '@/layouts/app-layout';
+import { monthLabel } from '@/lib/month-label';
 import { type BreadcrumbItem } from '@/types';
 import { __ } from '@/utils/i18n';
 import { Head, Link } from '@inertiajs/react';
@@ -34,22 +36,14 @@ type SummaryRow = {
 
 interface Props {
     summaries: SummaryRow[];
+    pending: string | null;
 }
 
 const breadcrumbs: BreadcrumbItem[] = [
     { title: 'Summaries', href: index().url },
 ];
 
-function monthLabel(period: string, locale: string): string {
-    const [year, month] = period.split('-').map(Number);
-
-    return new Date(year, month - 1, 1).toLocaleDateString(locale, {
-        month: 'long',
-        year: 'numeric',
-    });
-}
-
-export default function MonthlySummariesIndex({ summaries }: Props) {
+export default function MonthlySummariesIndex({ summaries, pending }: Props) {
     const locale = useLocale();
 
     return (
@@ -64,7 +58,28 @@ export default function MonthlySummariesIndex({ summaries }: Props) {
                     )}
                 />
 
-                {summaries.length === 0 ? (
+                {pending !== null && (
+                    <Card size="flush">
+                        <div
+                            data-testid="pending-month"
+                            className="flex flex-wrap items-center justify-between gap-4 p-4"
+                        >
+                            <div className="flex flex-col gap-0.5">
+                                <span className="font-medium capitalize">
+                                    {monthLabel(pending, locale)}
+                                </span>
+                                <span className="text-sm text-muted-foreground">
+                                    {__(
+                                        'This month has not been analysed yet. Nothing is computed until you ask.',
+                                    )}
+                                </span>
+                            </div>
+                            <AnalyseMonthButton period={pending} />
+                        </div>
+                    </Card>
+                )}
+
+                {summaries.length === 0 && pending === null && (
                     <EmptyState>
                         <EmptyStateDescription>
                             {__(
@@ -72,7 +87,9 @@ export default function MonthlySummariesIndex({ summaries }: Props) {
                             )}
                         </EmptyStateDescription>
                     </EmptyState>
-                ) : (
+                )}
+
+                {summaries.length > 0 && (
                     <Card size="flush">
                         <ul className="divide-y overflow-hidden rounded-[inherit]">
                             {summaries.map((summary) => (

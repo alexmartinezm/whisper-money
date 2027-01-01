@@ -156,6 +156,9 @@ describe('menu item provider', () => {
         ).toBe(true);
         expect(isNavItemActive('/settings/labels', categorization)).toBe(true);
         expect(isNavItemActive('/summaries/abc', summaries)).toBe(true);
+        expect(
+            isNavItemActive('/monthly-summary?period=2026-12', summaries),
+        ).toBe(true);
         expect(isNavItemActive('/settings/appearance', categorization)).toBe(
             false,
         );
