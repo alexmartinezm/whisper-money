@@ -187,6 +187,15 @@ function openMoreActions() {
     );
 }
 
+// The copy leaves the year out of this year's dates.
+beforeEach(() => {
+    vi.setSystemTime(new Date('2026-12-15T12:00:00'));
+});
+
+afterEach(() => {
+    vi.useRealTimers();
+});
+
 describe('EditTransactionDialog', () => {
     beforeEach(() => {
         globalThis.ResizeObserver = class {

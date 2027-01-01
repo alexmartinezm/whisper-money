@@ -1,6 +1,6 @@
 import { type FirstDashboardState } from '@/types/dashboard';
 import { formatMonthName, previousYearMonth } from '@/utils/date';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { firstDashboardDescription } from './first-dashboard-copy';
 
 const header = {
@@ -25,6 +25,15 @@ function estimates(month: string): FirstDashboardState {
         },
     };
 }
+
+// The copy leaves the year out of this year's dates.
+beforeEach(() => {
+    vi.setSystemTime(new Date('2026-11-25T12:00:00'));
+});
+
+afterEach(() => {
+    vi.useRealTimers();
+});
 
 describe('firstDashboardDescription', () => {
     it('says since today, one account and last month in round figures', () => {

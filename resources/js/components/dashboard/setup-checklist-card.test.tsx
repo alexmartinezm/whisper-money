@@ -2,7 +2,7 @@ import { PrivacyModeProvider } from '@/contexts/privacy-mode-context';
 import { type BalanceDialogAccount } from '@/types/account';
 import { type SetupChecklistStep } from '@/types/dashboard';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SetupChecklistCard } from './setup-checklist-card';
 
 const post = vi.fn();
@@ -90,6 +90,15 @@ function tile(title: string): HTMLElement {
         .map((node) => node.closest('li'))
         .find((node): node is HTMLLIElement => node !== null)!;
 }
+
+// The copy leaves the year out of this year's dates.
+beforeEach(() => {
+    vi.setSystemTime(new Date('2026-11-25T12:00:00'));
+});
+
+afterEach(() => {
+    vi.useRealTimers();
+});
 
 describe('SetupChecklistCard', () => {
     beforeEach(() => {

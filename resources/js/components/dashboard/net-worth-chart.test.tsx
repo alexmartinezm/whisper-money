@@ -1,6 +1,6 @@
 import { type NetWorthEvolutionData } from '@/hooks/use-dashboard-data';
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NetWorthChart } from './net-worth-chart';
 
 vi.mock(
@@ -88,6 +88,15 @@ function evolution(values: Array<number | null>): NetWorthEvolutionData {
         currency_code: 'EUR',
     };
 }
+
+// The copy leaves the year out of this year's dates.
+beforeEach(() => {
+    vi.setSystemTime(new Date('2026-12-15T12:00:00'));
+});
+
+afterEach(() => {
+    vi.useRealTimers();
+});
 
 describe('NetWorthChart', () => {
     it('draws no bars before the first month with data and says why', () => {
