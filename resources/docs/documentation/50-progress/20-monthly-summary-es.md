@@ -92,6 +92,13 @@ Un mes sin nada dentro no genera informe. Un primer mes recibe uno más simple,
 porque medio informe son comparaciones y todavía no hay nada con lo que
 comparar.
 
+### Pedir un mes por tu cuenta
+
+No hace falta esperar al correo, ni tenerlo activado. **Resúmenes mensuales**
+ofrece el último mes cerrado mientras no tenga informe: pulsa **Analizar este
+mes** y se escribe en ese momento. Con un plan de pago y el consentimiento de
+IA, **Explicar este mes** pide el análisis escrito desde el propio informe.
+
 ## Las cifras están congeladas
 
 Un informe se escribe una vez. Lo que lees en él es lo que era cierto el día que

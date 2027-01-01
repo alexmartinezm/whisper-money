@@ -102,6 +102,26 @@ impl MonthlySummary {
         Ok(())
     }
 
+    /// The notice counts as seen because the reader who asked is looking at the report.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the row can't be written.
+    pub async fn publish(&mut self) -> laravel::Result<()> {
+        if self.sent_at.is_some() {
+            return Ok(());
+        }
+        let now = crate::support::dates::now_seconds()?;
+
+        update!(self {
+            sent_at: Some(now),
+            dismissed_at: Some(now),
+        })
+        .await?;
+
+        Ok(())
+    }
+
     /// Puts the dashboard notice away, on every device (`dismiss`).
     ///
     /// # Errors

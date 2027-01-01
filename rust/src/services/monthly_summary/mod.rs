@@ -16,10 +16,28 @@ pub mod summaries;
 
 pub use readiness::{has_data_for, has_history_before};
 
+use laravel::cache;
+use laravel::str::Uuid;
+use laravel::time::ToSpan;
 use serde_json::{Value, json};
 
+use crate::config::ai_monthly_summary::AiMonthlySummary;
 use crate::http::middleware::current_language;
 use crate::models::{MonthlySummary, User};
+
+/// Runs `work` while nothing else freezes or explains a month of the user: two tabs, or a tab and
+/// the email's job, would otherwise insert the month twice or pay for two analyses.
+pub(super) async fn one_at_a_time<T>(
+    user_id: Uuid,
+    work: impl Future<Output = laravel::Result<T>>,
+) -> laravel::Result<T> {
+    let hold = (AiMonthlySummary::current().await?.longest_seconds() + 60).seconds();
+
+    cache::lock(&format!("monthly-summary:{user_id}"), hold)?
+        .block(2.minutes())
+        .get(|| work)
+        .await
+}
 
 /// A payload figure as an integer: `0` for `null` and anything without a number.
 #[must_use]

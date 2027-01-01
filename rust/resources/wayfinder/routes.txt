@@ -176,6 +176,9 @@ POST /widgets/{widget:id}/errors widgets.errors.store App\Http\Controllers\Widge
 POST /widgets/{widget:id}/revert widgets.revert App\Http\Controllers\Widgets\WidgetRevisionController@revert
 PATCH /widgets/{widget:id}/state widgets.state.update App\Http\Controllers\Widgets\WidgetStateController@update
 GET|HEAD /summaries monthly-summaries.index App\Http\Controllers\MonthlySummaryController@index
+GET|HEAD /monthly-summary monthly-summaries.month App\Http\Controllers\MonthlySummaryController@month
+POST /monthly-summary monthly-summaries.store App\Http\Controllers\MonthlySummaryController@store
+POST /summaries/{summary:id}/analysis monthly-summaries.analyse App\Http\Controllers\MonthlySummaryController@analyse
 GET|HEAD /summaries/{summary:id} monthly-summaries.show App\Http\Controllers\MonthlySummaryController@show
 GET|HEAD /summaries/{summary:id}/card/{card}/{format}/{theme} monthly-summaries.card App\Http\Controllers\MonthlySummaryController@card
 POST /summaries/{summary:id}/share monthly-summaries.share App\Http\Controllers\MonthlySummaryController@share

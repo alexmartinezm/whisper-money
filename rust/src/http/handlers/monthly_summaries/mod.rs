@@ -3,6 +3,7 @@
 
 pub mod card;
 pub mod dismissal;
+pub mod on_demand;
 pub mod share;
 pub mod shared;
 
@@ -14,17 +15,18 @@ use crate::enums::MonthlySummaryCard;
 use crate::http::middleware::current_language;
 use crate::models::{MonthlySummary, User, array_json, model_date};
 use crate::services::monthly_summary::report::Report;
-use crate::services::monthly_summary::{achievements, analysis_eligible, card_picker};
+use crate::services::monthly_summary::{achievements, analysis, analysis_eligible, card_picker};
 use crate::services::notification_feed;
 
-/// The months that have been sent, newest first.
 pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
     let summaries = MonthlySummary::sent_to(&user).get().await?;
+    let pending = on_demand::pending_month(&user, &summaries).await?;
 
     Ok(inertia::render(
         "monthly-summaries/index",
         props! {
             summaries => summaries.iter().map(list_row).collect::<Vec<_>>(),
+            pending => pending,
         },
     ))
 }
@@ -47,6 +49,7 @@ pub async fn show(Authenticated(user): Authenticated<User>, monthly_summary: Mon
             summary => list_row(&monthly_summary),
             report => report,
             analysis => monthly_summary.ai_analysis.clone(),
+            canAnalyse => pro && monthly_summary.ai_analysis.is_none() && analysis::enabled().await?,
             achievements => achievements,
             cards => card_options(&monthly_summary),
             shareUrl => monthly_summary

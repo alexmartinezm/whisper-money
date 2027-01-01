@@ -413,6 +413,14 @@ pub fn routes(route: &mut Router) {
             );
         });
         route.get("/summaries", monthly_summaries::index);
+        route.get("/monthly-summary", monthly_summaries::on_demand::show);
+        route.middleware(block_shared).group(|route| {
+            route.post("/monthly-summary", monthly_summaries::on_demand::store);
+            route.post(
+                "/summaries/{monthly_summary}/analysis",
+                monthly_summaries::on_demand::analyse,
+            );
+        });
         route.get("/summaries/{monthly_summary}", monthly_summaries::show);
         route.get(
             "/summaries/{summary}/card/{card}/{format}/{theme}",

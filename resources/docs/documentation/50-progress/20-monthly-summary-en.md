@@ -87,6 +87,13 @@ A month with nothing in it produces no report at all. A first month gets a
 simpler one, since half the report is comparisons and there is nothing yet to
 compare against.
 
+### Asking for a month yourself
+
+You do not have to wait for the email, or have it on. **Monthly summaries**
+offers the last month that closed while it has no report: press **Analyse this
+month** and it is written there and then. With a paid plan and AI consent,
+**Explain this month** inside the report asks for its written analysis.
+
 ## The figures are frozen
 
 A report is written once. What you read in it is what was true on the day it was

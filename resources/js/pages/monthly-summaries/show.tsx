@@ -1,9 +1,11 @@
 import {
+    analyse,
     index,
     revoke,
     share,
     show,
 } from '@/actions/App/Http/Controllers/MonthlySummaryController';
+import { toastFlash } from '@/components/admin/newsletters/toast-flash';
 import { ShareSummaryCardDialog } from '@/components/summaries/share-summary-card-dialog';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -41,6 +43,7 @@ interface Props {
         todos: Todo[];
     };
     analysis: string | null;
+    canAnalyse: boolean;
     // Null when the month earned nothing and nothing is close enough to name a
     // distance to.
     achievements: AchievementGroup[] | null;
@@ -120,11 +123,13 @@ export default function MonthlySummaryShow({
     summary,
     report,
     analysis,
+    canAnalyse,
     achievements,
     cards,
     shareUrl,
 }: Props) {
     const [copied, setCopied] = useState(false);
+    const [analysing, setAnalysing] = useState(false);
 
     const breadcrumbs: BreadcrumbItem[] = [
         { title: 'Summaries', href: index().url },
@@ -139,6 +144,19 @@ export default function MonthlySummaryShow({
         await navigator.clipboard.writeText(shareUrl);
         setCopied(true);
         window.setTimeout(() => setCopied(false), 2000);
+    };
+
+    const requestAnalysis = () => {
+        setAnalysing(true);
+        router.post(
+            analyse(summary.id).url,
+            {},
+            {
+                preserveScroll: true,
+                onSuccess: toastFlash,
+                onFinish: () => setAnalysing(false),
+            },
+        );
     };
 
     return (
@@ -177,6 +195,24 @@ export default function MonthlySummaryShow({
                                 {paragraph.trim()}
                             </p>
                         ))}
+                    </div>
+                )}
+
+                {canAnalyse && (
+                    <div className="flex flex-col items-start gap-3">
+                        <p className="text-sm text-muted-foreground">
+                            {__(
+                                'Ask for a short written read of what moved this month, and what is going to repeat.',
+                            )}
+                        </p>
+                        <Button
+                            variant="outline"
+                            onClick={requestAnalysis}
+                            disabled={analysing}
+                        >
+                            <SparklesIcon />
+                            {__('Explain this month')}
+                        </Button>
                     </div>
                 )}
 
